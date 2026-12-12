@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #090b10;
+    color: #e6edf8;
+    font-family: var(--font-sans);
+    overflow: hidden;
+  }
+}
+
+.hud-text-shadow {
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.95);
+}
+
+.cyber-panel {
+  background-color: rgba(11, 15, 25, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(148, 163, 184, 0.08);
+}
+
+.cyber-hud-cluster {
+  background-color: rgba(9, 12, 20, 0.86);
+  border: 1px solid rgba(71, 85, 105, 0.42);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+@keyframes minimap-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+.animate-minimap-current {
+  animation: minimap-pulse 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-minimap-current {
+    animation: none;
+  }
+}

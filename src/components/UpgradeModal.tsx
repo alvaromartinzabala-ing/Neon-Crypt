@@ -1,0 +1,83 @@
+import type { UpgradeDefinition, UpgradeId } from '../game/types';
+import { UpgradeIcon } from './Icons';
+
+interface UpgradeModalProps {
+  choices: UpgradeDefinition[];
+  onSelect: (id: UpgradeId) => void;
+}
+
+export function UpgradeModal({ choices, onSelect }: UpgradeModalProps) {
+  return (
+    <div
+      className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="upgrade-modal-title"
+    >
+      <div className="w-full max-w-3xl cyber-panel rounded-lg p-6 sm:p-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-5 border-b border-slate-800">
+          <div>
+            <h2
+              id="upgrade-modal-title"
+              className="text-3xl sm:text-4xl font-extrabold tracking-wide text-amber-300"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              SELECCIONA UNA MEJORA
+            </h2>
+            <p className="text-sm text-slate-400 mt-1">
+              Las mejoras pasivas se acumulan durante toda la incursión.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-400">
+            Haz clic o pulsa [1] · [2] · [3]
+          </span>
+        </div>
+
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+          {choices.map((upgrade, index) => (
+            <button
+              key={upgrade.id}
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onSelect(upgrade.id);
+              }}
+              className="group text-left rounded-md bg-[#111726] hover:bg-[#162033] border border-slate-700/80 hover:border-sky-400/80 p-5 flex flex-col justify-between transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    className="w-10 h-10 rounded-md flex items-center justify-center bg-[#090b10] border border-slate-700/80"
+                    style={{ borderColor: `${upgrade.accent}55` }}
+                  >
+                    <UpgradeIcon id={upgrade.id} color={upgrade.accent} className="w-6 h-6" />
+                  </div>
+                  <span className="text-xs font-mono text-slate-400 group-hover:text-sky-300">
+                    [{index + 1}]
+                  </span>
+                </div>
+
+                <h3
+                  className="mt-4 text-xl font-bold tracking-wide text-slate-100"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  {upgrade.name}
+                </h3>
+                <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+                  {upgrade.description}
+                </p>
+              </div>
+
+              <div
+                className="mt-5 pt-3 border-t border-slate-800 text-xs font-mono font-semibold"
+                style={{ color: upgrade.accent }}
+              >
+                {upgrade.effectText}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

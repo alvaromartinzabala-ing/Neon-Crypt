@@ -1,0 +1,286 @@
+import { Direction, Obstacle, Rect, Vec2, WORLD } from './types';
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export function distSq(ax: number, ay: number, bx: number, by: number): number {
+  const dx = ax - bx;
+  const dy = ay - by;
+  return dx * dx + dy * dy;
+}
+
+export function dist(ax: number, ay: number, bx: number, by: number): number {
+  return Math.hypot(ax - bx, ay - by);
+}
+
+export function normalizeAngle(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function steerVelocityToward(
+  vx: number,
+  vy: number,
+  fromX: number,
+  fromY: number,
+  targetX: number,
+  targetY: number,
+  maxTurnRate: number,
+  dt: number
+): Vec2 {
+  const speed = Math.hypot(vx, vy);
+  if (speed <= 0.0001 || maxTurnRate <= 0) {
+    return { x: vx, y: vy };
+  }
+  const currentAngle = Math.atan2(vy, vx);
+  const desiredAngle = Math.atan2(targetY - fromY, targetX - fromX);
+  const diff = normalizeAngle(desiredAngle - currentAngle);
+  const maxStep = maxTurnRate * dt;
+  const applied = clamp(diff, -maxStep, maxStep);
+  const nextAngle = currentAngle + applied;
+  return {
+    x: Math.cos(nextAngle) * speed,
+    y: Math.sin(nextAngle) * speed,
+  };
+}
+
+export interface CircleRectHit {
+  collided: boolean;
+  pushX: number;
+  pushY: number;
+  normalX: number;
+  normalY: number;
+}
+
+export function resolveCircleRect(
+  cx: number,
+  cy: number,
+  radius: number,
+  rect: Rect
+): CircleRectHit {
+  const closestX = clamp(cx, rect.x, rect.x + rect.w);
+  const closestY = clamp(cy, rect.y, rect.y + rect.h);
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  const dSq = dx * dx + dy * dy;
+
+  if (dSq >= radius * radius) {
+    return { collided: false, pushX: 0, pushY: 0, normalX: 0, normalY: 0 };
+  }
+
+  if (dSq > 0.00001) {
+    const d = Math.sqrt(dSq);
+    const nx = dx / d;
+    const ny = dy / d;
+    const overlap = radius - d;
+    return {
+      collided: true,
+      pushX: nx * overlap,
+      pushY: ny * overlap,
+      normalX: nx,
+      normalY: ny,
+    };
+  }
+
+  // Circle center is inside the rectangle; push out along shallowest axis
+  const leftPen = cx - rect.x;
+  const rightPen = rect.x + rect.w - cx;
+  const topPen = cy - rect.y;
+  const bottomPen = rect.y + rect.h - cy;
+  const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+
+  if (minPen === leftPen) {
+    return { collided: true, pushX: -(leftPen + radius), pushY: 0, normalX: -1, normalY: 0 };
+  }
+  if (minPen === rightPen) {
+    return { collided: true, pushX: rightPen + radius, pushY: 0, normalX: 1, normalY: 0 };
+  }
+  if (minPen === topPen) {
+    return { collided: true, pushX: 0, pushY: -(topPen + radius), normalX: 0, normalY: -1 };
+  }
+  return { collided: true, pushX: 0, pushY: bottomPen + radius, normalX: 0, normalY: 1 };
+}
+
+export function reflectVelocity(vx: number, vy: number, nx: number, ny: number): Vec2 {
+  const dot = vx * nx + vy * ny;
+  return {
+    x: vx - 2 * dot * nx,
+    y: vy - 2 * dot * ny,
+  };
+}
+
+export function segmentIntersectsRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  rect: Rect
+): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  const p = [-dx, dx, -dy, dy];
+  const q = [
+    x1 - rect.x,
+    rect.x + rect.w - x1,
+    y1 - rect.y,
+    rect.y + rect.h - y1,
+  ];
+
+  for (let i = 0; i < 4; i++) {
+    if (Math.abs(p[i]) < 1e-8) {
+      if (q[i] < 0) return false;
+    } else {
+      const t = q[i] / p[i];
+      if (p[i] < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+export function hasLineOfSight(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  obstacles: Obstacle[]
+): boolean {
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
+    if (segmentIntersectsRect(x1, y1, x2, y2, o)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function getDoorRect(dir: Direction): Rect {
+  const cx = WORLD.ROOM_WIDTH / 2;
+  const cy = WORLD.ROOM_HEIGHT / 2;
+  const wt = WORLD.WALL_THICKNESS;
+  const dw = WORLD.DOOR_WIDTH;
+
+  switch (dir) {
+    case 'north':
+      return { x: cx - dw / 2, y: 0, w: dw, h: wt };
+    case 'south':
+      return { x: cx - dw / 2, y: WORLD.ROOM_HEIGHT - wt, w: dw, h: wt };
+    case 'west':
+      return { x: 0, y: cy - dw / 2, w: wt, h: dw };
+    case 'east':
+      return { x: WORLD.ROOM_WIDTH - wt, y: cy - dw / 2, w: wt, h: dw };
+  }
+}
+
+export function getOppositeDirection(dir: Direction): Direction {
+  switch (dir) {
+    case 'north':
+      return 'south';
+    case 'south':
+      return 'north';
+    case 'east':
+      return 'west';
+    case 'west':
+      return 'east';
+  }
+}
+
+export function getEntryPositionForDoor(fromDir: Direction): Vec2 {
+  // Player exits through `fromDir`, so enters the next room from the opposite wall
+  const entryWall = getOppositeDirection(fromDir);
+  const cx = WORLD.ROOM_WIDTH / 2;
+  const cy = WORLD.ROOM_HEIGHT / 2;
+  const inset = WORLD.WALL_THICKNESS + 44;
+
+  switch (entryWall) {
+    case 'north':
+      return { x: cx, y: inset };
+    case 'south':
+      return { x: cx, y: WORLD.ROOM_HEIGHT - inset };
+    case 'west':
+      return { x: inset, y: cy };
+    case 'east':
+      return { x: WORLD.ROOM_WIDTH - inset, y: cy };
+  }
+}
+
+export function checkDoorTransition(
+  x: number,
+  y: number,
+  radius: number,
+  doors: Record<Direction, boolean>,
+  doorsLocked: boolean
+): Direction | null {
+  if (doorsLocked) return null;
+
+  const cx = WORLD.ROOM_WIDTH / 2;
+  const cy = WORLD.ROOM_HEIGHT / 2;
+  const halfDoor = WORLD.DOOR_WIDTH / 2 - 10;
+  const wt = WORLD.WALL_THICKNESS;
+
+  if (doors.north && Math.abs(x - cx) < halfDoor && y - radius <= wt + 4) {
+    return 'north';
+  }
+  if (
+    doors.south &&
+    Math.abs(x - cx) < halfDoor &&
+    y + radius >= WORLD.ROOM_HEIGHT - wt - 4
+  ) {
+    return 'south';
+  }
+  if (doors.west && Math.abs(y - cy) < halfDoor && x - radius <= wt + 4) {
+    return 'west';
+  }
+  if (
+    doors.east &&
+    Math.abs(y - cy) < halfDoor &&
+    x + radius >= WORLD.ROOM_WIDTH - wt - 4
+  ) {
+    return 'east';
+  }
+  return null;
+}
+
+export function clampEntityToRoom(
+  x: number,
+  y: number,
+  radius: number,
+  doors: Record<Direction, boolean>,
+  doorsLocked: boolean
+): Vec2 {
+  const wt = WORLD.WALL_THICKNESS;
+  const cx = WORLD.ROOM_WIDTH / 2;
+  const cy = WORLD.ROOM_HEIGHT / 2;
+  const halfDoor = WORLD.DOOR_WIDTH / 2 - radius * 0.4;
+
+  const inVerticalDoorCorridor = Math.abs(x - cx) < halfDoor;
+  const inHorizontalDoorCorridor = Math.abs(y - cy) < halfDoor;
+
+  let minX = wt + radius;
+  let maxX = WORLD.ROOM_WIDTH - wt - radius;
+  let minY = wt + radius;
+  let maxY = WORLD.ROOM_HEIGHT - wt - radius;
+
+  if (!doorsLocked) {
+    if (doors.north && inVerticalDoorCorridor) minY = wt - 12;
+    if (doors.south && inVerticalDoorCorridor) maxY = WORLD.ROOM_HEIGHT - wt + 12;
+    if (doors.west && inHorizontalDoorCorridor) minX = wt - 12;
+    if (doors.east && inHorizontalDoorCorridor) maxX = WORLD.ROOM_WIDTH - wt + 12;
+  }
+
+  return {
+    x: clamp(x, minX, maxX),
+    y: clamp(y, minY, maxY),
+  };
+}

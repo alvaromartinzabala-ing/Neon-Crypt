@@ -1,0 +1,206 @@
+import type { UpgradeId } from '../game/types';
+
+export function HeartSocketIcon({ state }: { state: 'full' | 'half' | 'empty' }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="w-6 h-6 shrink-0"
+      aria-hidden="true"
+    >
+      {/* Dark outer silhouette socket */}
+      <path
+        d="M12 21.2 4.1 13.5C1.9 11.3 1.9 7.6 4.1 5.4c2.1-2.1 5.4-2.1 7.5 0l.4.4.4-.4c2.1-2.1 5.4-2.1 7.5 0 2.2 2.2 2.2 5.9 0 8.1L12 21.2Z"
+        fill="#0b101b"
+        stroke={state === 'empty' ? '#334155' : '#ff2a5f'}
+        strokeWidth="1.8"
+      />
+      {state === 'full' && (
+        <>
+          <path
+            d="M12 19.2 5.4 12.7c-1.5-1.5-1.5-4 0-5.5 1.4-1.4 3.6-1.4 5 0l1.6 1.6 1.6-1.6c1.4-1.4 3.6-1.4 5 0 1.5 1.5 1.5 4 0 5.5L12 19.2Z"
+            fill="#ff2a5f"
+          />
+          <path
+            d="M6.4 8.2c.6-.8 1.5-1.2 2.4-1.2"
+            stroke="#fda4af"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      )}
+      {state === 'half' && (
+        <>
+          <path
+            d="M12 19.2 5.4 12.7c-1.5-1.5-1.5-4 0-5.5 1.4-1.4 3.6-1.4 5 0l1.6 1.6v10.4Z"
+            fill="#ff2a5f"
+          />
+          <path
+            d="M12 8.8v10.4"
+            stroke="#fecdd3"
+            strokeWidth="1.2"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function UpgradeIcon({
+  id,
+  className = 'w-5 h-5',
+  color,
+}: {
+  id: UpgradeId;
+  className?: string;
+  color: string;
+}) {
+  switch (id) {
+    case 'multishot':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path d="M4 18 12 6l8 12" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M12 6v14" stroke={color} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="12" cy="5" r="2" fill={color} />
+          <circle cx="5" cy="17" r="2" fill={color} />
+          <circle cx="19" cy="17" r="2" fill={color} />
+        </svg>
+      );
+    case 'ricochet':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path d="M3 19 10 5l5 12 6-10" stroke={color} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M17 7h4v4" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'piercing':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="5" stroke="#64748b" strokeWidth="1.8" />
+          <path d="M3 12h18" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
+          <path d="m17 8 4 4-4 4" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'homing':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="7.5" stroke={color} strokeWidth="1.8" strokeDasharray="3 3" />
+          <circle cx="12" cy="12" r="2.6" fill={color} />
+          <path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'heavy':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <polygon points="12,3 20,8 20,16 12,21 4,16 4,8" stroke={color} strokeWidth="2" fill="rgba(255,122,24,0.18)" />
+          <circle cx="12" cy="12" r="3.5" fill={color} />
+        </svg>
+      );
+    case 'overclock':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path d="M13 2 5 13h6l-1 9 9-12h-6l0-8Z" stroke={color} strokeWidth="2" fill="rgba(250,204,21,0.18)" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'vitality':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path
+            d="M12 20.5 4.6 13.3C2.6 11.3 2.6 8 4.6 6c1.9-1.9 5-1.9 6.9 0l.5.5.5-.5c1.9-1.9 5-1.9 6.9 0 2 2 2 5.3 0 7.3L12 20.5Z"
+            stroke={color}
+            strokeWidth="2"
+            fill="rgba(255,42,95,0.2)"
+          />
+          <path d="M12 9v6M9 12h6" stroke="#fff1f2" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}
+
+export function SoundIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
+      <path
+        d="M11 5 6 9H3v6h3l5 4V5Z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      {muted ? (
+        <path d="m16 9 5 6M21 9l-5 6" stroke="#ff2a5f" strokeWidth="2" strokeLinecap="round" />
+      ) : (
+        <>
+          <path d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
+          <path d="M18.3 6a8.2 8.2 0 0 1 0 12" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function PauseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
+      <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
+      <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function TitleEmblemSvg() {
+  return (
+    <svg
+      viewBox="0 0 520 116"
+      className="w-full max-w-[490px] h-auto"
+      role="img"
+      aria-label="NEON CRYPT"
+    >
+      {/* Left geometric cyber crest */}
+      <g transform="translate(8, 14)">
+        <polygon
+          points="42,2 80,22 80,64 42,84 4,64 4,22"
+          fill="#0f172a"
+          stroke="#2dd4bf"
+          strokeWidth="2.5"
+        />
+        <polygon
+          points="42,16 66,30 66,56 42,70 18,56 18,30"
+          fill="#1b0a14"
+          stroke="#ff2a5f"
+          strokeWidth="2"
+        />
+        <polygon points="42,28 54,43 42,58 30,43" fill="#38bdf8" />
+        <circle cx="42" cy="43" r="4.5" fill="#090b10" />
+      </g>
+
+      {/* Crisp display typography lockup */}
+      <text
+        x="108"
+        y="68"
+        fill="#f8fafc"
+        fontFamily="'Barlow Condensed', system-ui, sans-serif"
+        fontWeight="800"
+        fontSize="68"
+        letterSpacing="4"
+      >
+        NEON CRYPT
+      </text>
+
+      {/* Architectural accent line under wordmark */}
+      <line x1="108" y1="84" x2="380" y2="84" stroke="#2dd4bf" strokeWidth="2.5" />
+      <line x1="390" y1="84" x2="438" y2="84" stroke="#ff2a5f" strokeWidth="2.5" />
+
+      <text
+        x="108"
+        y="106"
+        fill="#94a3b8"
+        fontFamily="'JetBrains Mono', monospace"
+        fontWeight="600"
+        fontSize="13"
+        letterSpacing="3.5"
+      >
+        TWIN-STICK CYBER-DUNGEON ROGUELIKE
+      </text>
+    </svg>
+  );
+}
