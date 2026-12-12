@@ -56,6 +56,14 @@ export default function App() {
     engineRef.current?.selectUpgrade(id);
   }, []);
 
+  const handleTeleportRoom = useCallback((roomKey: string) => {
+    engineRef.current?.teleportToRoom(roomKey);
+  }, []);
+
+  const handleSelectWeapon = useCallback((slotIndex: number) => {
+    engineRef.current?.selectWeaponSlot(slotIndex);
+  }, []);
+
   const isPlaying = hud?.phase === 'playing';
 
   return (
@@ -78,6 +86,8 @@ export default function App() {
           hud={hud}
           onToggleMute={handleToggleMute}
           onTogglePause={handleTogglePause}
+          onTeleportRoom={handleTeleportRoom}
+          onSelectWeapon={handleSelectWeapon}
         />
       )}
 

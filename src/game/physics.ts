@@ -104,6 +104,104 @@ export function resolveCircleRect(
   return { collided: true, pushX: 0, pushY: bottomPen + radius, normalX: 0, normalY: 1 };
 }
 
+export interface SlideResolutionResult {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  collided: boolean;
+}
+
+/**
+ * Smooth multi-pass circle vs obstacle + wall resolution with tangential velocity sliding
+ * and gentle corner-nudging so the player glides cleanly past pillar edges and doorways.
+ */
+export function resolveEntitySlidingCollisions(
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  radius: number,
+  obstacles: Rect[],
+  doors: Record<Direction, boolean>,
+  doorsLocked: boolean
+): SlideResolutionResult {
+  let px = x;
+  let py = y;
+  let nvx = vx;
+  let nvy = vy;
+  let collided = false;
+
+  // 2 passes handle tight corners between adjacent crates/pillars smoothly
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < obstacles.length; i++) {
+      const rect = obstacles[i];
+      const hit = resolveCircleRect(px, py, radius, rect);
+      if (!hit.collided) continue;
+      collided = true;
+
+      px += hit.pushX;
+      py += hit.pushY;
+
+      // Project velocity onto tangent if moving into the surface so player slides smoothly
+      const vn = nvx * hit.normalX + nvy * hit.normalY;
+      if (vn < 0) {
+        nvx -= vn * hit.normalX;
+        nvy -= vn * hit.normalY;
+      }
+
+      // Corner nudge: if grazing an obstacle corner cleanly, apply slight tangential glide
+      const isCornerNormal =
+        Math.abs(hit.normalX) > 0.2 && Math.abs(hit.normalY) > 0.2;
+      if (isCornerNormal) {
+        const tx = -hit.normalY;
+        const ty = hit.normalX;
+        const vt = vx * tx + vy * ty;
+        const sign = vt >= 0 ? 1 : -1;
+        px += tx * sign * 0.65;
+        py += ty * sign * 0.65;
+      }
+    }
+
+    // Smooth wall + doorway funneling clamp
+    const clamped = clampEntityToRoom(px, py, radius, doors, doorsLocked);
+    if (clamped.x !== px) {
+      collided = true;
+      // Gently funnel toward open east/west doorway center if close to door jamb
+      if (!doorsLocked) {
+        const cy = WORLD.ROOM_HEIGHT / 2;
+        const nearEast = doors.east && px > WORLD.ROOM_WIDTH / 2;
+        const nearWest = doors.west && px < WORLD.ROOM_WIDTH / 2;
+        if ((nearEast || nearWest) && Math.abs(py - cy) < WORLD.DOOR_WIDTH * 0.72) {
+          py += Math.sign(cy - py) * Math.min(2.2, Math.abs(cy - py));
+        }
+      }
+      if ((clamped.x < px && nvx > 0) || (clamped.x > px && nvx < 0)) {
+        nvx = 0;
+      }
+      px = clamped.x;
+    }
+    if (clamped.y !== py) {
+      collided = true;
+      // Gently funnel toward open north/south doorway center if close to door jamb
+      if (!doorsLocked) {
+        const cx = WORLD.ROOM_WIDTH / 2;
+        const nearNorth = doors.north && py < WORLD.ROOM_HEIGHT / 2;
+        const nearSouth = doors.south && py > WORLD.ROOM_HEIGHT / 2;
+        if ((nearNorth || nearSouth) && Math.abs(px - cx) < WORLD.DOOR_WIDTH * 0.72) {
+          px += Math.sign(cx - px) * Math.min(2.2, Math.abs(cx - px));
+        }
+      }
+      if ((clamped.y < py && nvy > 0) || (clamped.y > py && nvy < 0)) {
+        nvy = 0;
+      }
+      py = clamped.y;
+    }
+  }
+
+  return { x: px, y: py, vx: nvx, vy: nvy, collided };
+}
+
 export function reflectVelocity(vx: number, vy: number, nx: number, ny: number): Vec2 {
   const dot = vx * nx + vy * ny;
   return {
@@ -147,6 +245,82 @@ export function segmentIntersectsRect(
     }
   }
   return t0 <= t1;
+}
+
+export function distancePointToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-8) return Math.hypot(px - x1, py - y1);
+  const t = clamp(((px - x1) * dx + (py - y1) * dy) / lenSq, 0, 1);
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export function raycastRoomEndpoint(
+  startX: number,
+  startY: number,
+  angle: number,
+  obstacles: Obstacle[]
+): { x: number; y: number; hitObstacle: Obstacle | null } {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const wt = WORLD.WALL_THICKNESS;
+  const minX = wt;
+  const maxX = WORLD.ROOM_WIDTH - wt;
+  const minY = wt;
+  const maxY = WORLD.ROOM_HEIGHT - wt;
+
+  // Compute distance to room inner wall
+  let bestT = 1400;
+  if (dx > 1e-6) bestT = Math.min(bestT, (maxX - startX) / dx);
+  else if (dx < -1e-6) bestT = Math.min(bestT, (minX - startX) / dx);
+  if (dy > 1e-6) bestT = Math.min(bestT, (maxY - startY) / dy);
+  else if (dy < -1e-6) bestT = Math.min(bestT, (minY - startY) / dy);
+
+  let hitObstacle: Obstacle | null = null;
+
+  // Indestructible pillars stop the railgun beam; crates/barrels are pierced & damaged
+  for (const o of obstacles) {
+    if (o.destructible) continue;
+    let tmin = 0;
+    let tmax = bestT;
+
+    if (Math.abs(dx) < 1e-8) {
+      if (startX < o.x || startX > o.x + o.w) continue;
+    } else {
+      const tx1 = (o.x - startX) / dx;
+      const tx2 = (o.x + o.w - startX) / dx;
+      tmin = Math.max(tmin, Math.min(tx1, tx2));
+      tmax = Math.min(tmax, Math.max(tx1, tx2));
+    }
+
+    if (Math.abs(dy) < 1e-8) {
+      if (startY < o.y || startY > o.y + o.h) continue;
+    } else {
+      const ty1 = (o.y - startY) / dy;
+      const ty2 = (o.y + o.h - startY) / dy;
+      tmin = Math.max(tmin, Math.min(ty1, ty2));
+      tmax = Math.min(tmax, Math.max(ty1, ty2));
+    }
+
+    if (tmax >= tmin && tmin >= 0 && tmin < bestT) {
+      bestT = tmin;
+      hitObstacle = o;
+    }
+  }
+
+  return {
+    x: startX + dx * bestT,
+    y: startY + dy * bestT,
+    hitObstacle,
+  };
 }
 
 export function hasLineOfSight(
@@ -197,7 +371,6 @@ export function getOppositeDirection(dir: Direction): Direction {
 }
 
 export function getEntryPositionForDoor(fromDir: Direction): Vec2 {
-  // Player exits through `fromDir`, so enters the next room from the opposite wall
   const entryWall = getOppositeDirection(fromDir);
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;

@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateDungeonFloor, getNeighborRoom } from './dungeon';
+import { createShopPedestals, generateDungeonFloor, getNeighborRoom } from './dungeon';
 import {
   checkDoorTransition,
+  distancePointToSegment,
   getEntryPositionForDoor,
   hasLineOfSight,
+  raycastRoomEndpoint,
   reflectVelocity,
   resolveCircleRect,
+  resolveEntitySlidingCollisions,
   steerVelocityToward,
 } from './physics';
 import {
@@ -14,10 +17,16 @@ import {
   createBasePlayerStats,
   rollUpgradeChoices,
 } from './upgrades';
+import {
+  WEAPON_CATALOG,
+  createWeaponInstance,
+  cycleWeaponIndex,
+  equipOrReplaceSpecialWeapon,
+} from './weapons';
 import { ParticlePool } from './entities';
 import { Direction, Obstacle, WORLD } from './types';
 
-test('procedural 7x7 dungeon invariants hold across 25 random seeds', () => {
+test('procedural 7x7 dungeon invariants hold across 25 random seeds including Shop & explosive barrels', () => {
   const dirs: Direction[] = ['north', 'south', 'east', 'west'];
 
   for (let seed = 1001; seed <= 1025; seed++) {
@@ -35,10 +44,11 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds', () => {
     assert.equal(startRoom.type, 'start');
     assert.equal(startRoom.cleared, true);
 
-    // Count room types
     let bossCount = 0;
     let treasureCount = 0;
+    let shopCount = 0;
     let combatCount = 0;
+    let totalBarrels = 0;
     let maxDist = 0;
 
     for (const room of floor.rooms.values()) {
@@ -47,11 +57,28 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds', () => {
       if (room.type === 'boss') bossCount++;
       if (room.type === 'treasure') {
         treasureCount++;
-        assert.ok(room.pedestal, 'Treasure room must have a pedestal');
+        assert.ok(
+          room.pedestals.length >= 2,
+          'Treasure room must have upgrade and weapon pedestals'
+        );
+      }
+      if (room.type === 'shop') {
+        shopCount++;
+        assert.equal(room.cleared, true, 'Shop room starts cleared');
+        const kinds = new Set(room.pedestals.map((p) => p.kind));
+        assert.ok(kinds.has('shop_heal'), 'Shop must offer heal');
+        assert.ok(kinds.has('shop_shield'), 'Shop must offer energy shield');
+        assert.ok(kinds.has('shop_upgrade'), 'Shop must offer passive upgrade');
+        assert.ok(kinds.has('shop_weapon'), 'Shop must offer special weapon');
+        assert.ok(kinds.has('shop_reroll'), 'Shop must offer reroll terminal');
+        for (const p of room.pedestals) {
+          assert.ok(p.cost > 0, 'All shop pedestals must cost shards');
+        }
       }
       if (room.type === 'combat') {
         combatCount++;
         assert.ok(room.spawns.length >= 2, 'Combat room must have enemies');
+        totalBarrels += room.obstacles.filter((o) => o.kind === 'barrel').length;
       }
 
       // Bidirectional door symmetry
@@ -64,14 +91,17 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds', () => {
     }
 
     assert.equal(bossCount, 1, `Seed ${seed}: expected 1 boss room`);
+    assert.equal(shopCount, 1, `Seed ${seed}: expected 1 guaranteed shop room`);
+    assert.ok(floor.shopKey.length > 0 && floor.rooms.get(floor.shopKey)?.type === 'shop');
     assert.ok(
       treasureCount >= 1 && treasureCount <= 2,
       `Seed ${seed}: expected 1-2 treasure rooms, got ${treasureCount}`
     );
     assert.ok(
-      combatCount >= 6 && combatCount <= 9,
-      `Seed ${seed}: expected 6-9 combat rooms, got ${combatCount}`
+      combatCount >= 5 && combatCount <= 9,
+      `Seed ${seed}: expected 5-9 combat rooms, got ${combatCount}`
     );
+    assert.ok(totalBarrels >= combatCount, `Seed ${seed}: expected explosive barrels in combat rooms`);
 
     const bossRoom = floor.rooms.get(floor.bossKey)!;
     assert.equal(bossRoom.distance, maxDist, 'Boss room must be at maximum BFS distance from start');
@@ -92,6 +122,44 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds', () => {
     }
     assert.equal(seen.size, floor.totalRooms, `Seed ${seed}: all rooms must be connected`);
   }
+
+  // Shop reroll escalates cost properly
+  const reroll0 = createShopPedestals('3,2', 0, () => 0.25);
+  const reroll2 = createShopPedestals('3,2', 2, () => 0.75);
+  const terminal0 = reroll0.find((p) => p.kind === 'shop_reroll')!;
+  const terminal2 = reroll2.find((p) => p.kind === 'shop_reroll')!;
+  assert.ok(terminal2.cost > terminal0.cost, 'Shop reroll cost should increase per reroll');
+});
+
+test('2-weapon inventory supports equipping, ammo refill, replacing slot 2, and cycling', () => {
+  const starter = [createWeaponInstance('pulse')];
+  assert.equal(starter[0].ammo, null);
+  assert.equal(WEAPON_CATALOG.railgun.cooldown, 1.1);
+
+  // Equip Railgun into slot 2
+  const step1 = equipOrReplaceSpecialWeapon(starter, 'railgun');
+  assert.equal(step1.weapons.length, 2);
+  assert.equal(step1.activeIndex, 1);
+  assert.equal(step1.weapons[0].id, 'pulse');
+  assert.equal(step1.weapons[1].id, 'railgun');
+  assert.equal(step1.weapons[1].ammo, WEAPON_CATALOG.railgun.maxAmmo);
+
+  // Spend ammo, then picking up duplicate Railgun refills ammo
+  step1.weapons[1].ammo = 2;
+  const refilled = equipOrReplaceSpecialWeapon(step1.weapons, 'railgun');
+  assert.equal(refilled.weapons[1].ammo, WEAPON_CATALOG.railgun.maxAmmo);
+
+  // Equipping Plasma Launcher replaces slot 2 while keeping Pulse Carbine in slot 1
+  const step2 = equipOrReplaceSpecialWeapon(refilled.weapons, 'plasma_launcher');
+  assert.equal(step2.weapons.length, 2);
+  assert.equal(step2.weapons[0].id, 'pulse');
+  assert.equal(step2.weapons[1].id, 'plasma_launcher');
+
+  // Cycling wraps cleanly in both directions
+  assert.equal(cycleWeaponIndex(0, 2, 1), 1);
+  assert.equal(cycleWeaponIndex(1, 2, 1), 0);
+  assert.equal(cycleWeaponIndex(0, 2, -1), 1);
+  assert.equal(cycleWeaponIndex(0, 1, 1), 0);
 });
 
 test('all 7 passive upgrades mutate player stats accurately and stack', () => {
@@ -100,24 +168,19 @@ test('all 7 passive upgrades mutate player stats accurately and stack', () => {
   assert.equal(stats.hp, 6);
   assert.equal(stats.projectileCount, 1);
 
-  // Multishot: +1 projectile, -10% damage
   stats = applyUpgradeToStats(stats, 'multishot');
   assert.equal(stats.projectileCount, 2);
   assert.equal(stats.projectileDamage, 14.4);
 
-  // Ricochet: +2 bounces
   stats = applyUpgradeToStats(stats, 'ricochet');
   assert.equal(stats.ricochetBounces, 2);
 
-  // Piercing: +1 pierce
   stats = applyUpgradeToStats(stats, 'piercing');
   assert.equal(stats.pierceCount, 1);
 
-  // Homing: adds steering rate
   stats = applyUpgradeToStats(stats, 'homing');
   assert.ok(stats.homingStrength > 0);
 
-  // Heavy: +40% damage, +30% radius, -15% fireRate
   const prevDmg = stats.projectileDamage;
   const prevRad = stats.projectileRadius;
   const prevRate = stats.fireRate;
@@ -126,45 +189,31 @@ test('all 7 passive upgrades mutate player stats accurately and stack', () => {
   assert.ok(stats.projectileRadius > prevRad * 1.25);
   assert.ok(stats.fireRate < prevRate);
 
-  // Overclock: +35% fireRate, +20% speed
   const rateBeforeOc = stats.fireRate;
   const speedBeforeOc = stats.moveSpeed;
   stats = applyUpgradeToStats(stats, 'overclock');
   assert.ok(stats.fireRate > rateBeforeOc * 1.3);
   assert.ok(stats.moveSpeed > speedBeforeOc * 1.15);
 
-  // Vitality: +2 maxHp (1 heart) and heals +2 hp
   stats.hp = 2;
   stats = applyUpgradeToStats(stats, 'vitality');
   assert.equal(stats.maxHp, 8);
   assert.equal(stats.hp, 4);
 
-  // Rolling 3 upgrade choices yields 3 unique definitions
   const choices = rollUpgradeChoices(3);
   assert.equal(choices.length, 3);
   const uniqueIds = new Set(choices.map((c) => c.id));
   assert.equal(uniqueIds.size, 3);
 });
 
-test('physics helpers handle circle-rect collision, ricochet reflection, homing, LOS, and doors', () => {
-  // Circle-rect resolution
+test('physics helpers handle smooth sliding collisions, railgun raycast, ricochet, homing, LOS, and doors', () => {
   const hit = resolveCircleRect(95, 120, 15, { x: 100, y: 100, w: 50, h: 50 });
   assert.equal(hit.collided, true);
   assert.ok(hit.pushX < 0, 'Circle to the left of rect should be pushed left');
 
-  // Velocity reflection off vertical wall normal (-1, 0)
-  const refl = reflectVelocity(100, 40, -1, 0);
-  assert.equal(refl.x, -100);
-  assert.equal(refl.y, 40);
-
-  // Homing steers velocity upward toward target above
-  const steered = steerVelocityToward(100, 0, 0, 0, 100, -100, 4, 0.1);
-  assert.ok(steered.y < 0, 'Homing should curve velocity toward negative Y');
-  assert.ok(Math.abs(Math.hypot(steered.x, steered.y) - 100) < 0.01, 'Speed preserved');
-
-  // Line of sight blocked by pillar
   const pillar: Obstacle = {
     id: 'p1',
+    kind: 'pillar',
     x: 190,
     y: 90,
     w: 40,
@@ -174,10 +223,40 @@ test('physics helpers handle circle-rect collision, ricochet reflection, homing,
     maxHp: 999,
     hitFlash: 0,
   };
+
+  // Sliding collision removes into-wall velocity while keeping tangential glide
+  const slid = resolveEntitySlidingCollisions(
+    180,
+    108,
+    200,
+    140,
+    15,
+    [pillar],
+    { north: false, south: false, east: false, west: false },
+    true
+  );
+  assert.equal(slid.collided, true);
+  assert.ok(slid.x <= 175.01, 'Player pushed outside left face of pillar');
+  assert.ok(slid.vx <= 0.01, 'Normal inward velocity removed');
+  assert.ok(slid.vy > 100, 'Tangential vertical velocity preserved for smooth slide');
+
+  // Railgun raycast stops on pillar and measures point-to-segment distance accurately
+  const ray = raycastRoomEndpoint(100, 110, 0, [pillar]);
+  assert.ok(Math.abs(ray.x - 190) < 2, `Expected ray to stop at pillar x=190, got ${ray.x}`);
+  assert.equal(ray.hitObstacle?.id, 'p1');
+  assert.ok(Math.abs(distancePointToSegment(150, 120, 100, 110, 190, 110) - 10) < 0.01);
+
+  const refl = reflectVelocity(100, 40, -1, 0);
+  assert.equal(refl.x, -100);
+  assert.equal(refl.y, 40);
+
+  const steered = steerVelocityToward(100, 0, 0, 0, 100, -100, 4, 0.1);
+  assert.ok(steered.y < 0, 'Homing should curve velocity toward negative Y');
+  assert.ok(Math.abs(Math.hypot(steered.x, steered.y) - 100) < 0.01, 'Speed preserved');
+
   assert.equal(hasLineOfSight(100, 110, 300, 110, [pillar]), false);
   assert.equal(hasLineOfSight(100, 50, 300, 50, [pillar]), true);
 
-  // Door transition works when unlocked and blocked when locked
   const doors = { north: true, south: false, east: false, west: false };
   const cx = WORLD.ROOM_WIDTH / 2;
   assert.equal(
@@ -189,7 +268,6 @@ test('physics helpers handle circle-rect collision, ricochet reflection, homing,
     null
   );
 
-  // Exiting north enters next room near south door
   const entry = getEntryPositionForDoor('north');
   assert.equal(entry.x, cx);
   assert.ok(entry.y > WORLD.ROOM_HEIGHT - 120);

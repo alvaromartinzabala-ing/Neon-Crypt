@@ -70,8 +70,11 @@ export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
           </div>
         </div>
 
-        <div className="mt-3 text-xs font-mono text-slate-500 tabular-nums">
-          Semilla del sector · #{stats.seed}
+        <div className="mt-3 flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
+          <span>
+            Data Shards · <strong className="text-emerald-300">{stats.shardsCollected}</strong>
+          </span>
+          <span className="text-slate-500">Semilla · #{stats.seed}</span>
         </div>
 
         <div className="mt-6 flex items-center gap-3">

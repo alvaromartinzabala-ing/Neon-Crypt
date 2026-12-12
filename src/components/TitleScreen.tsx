@@ -60,6 +60,12 @@ export function TitleScreen({ onStart }: TitleScreenProps) {
           ·
         </span>
         <span>
+          <strong className="text-emerald-300">Q / E · Rueda</strong> Cambiar arma
+        </span>
+        <span aria-hidden="true" className="text-slate-600">
+          ·
+        </span>
+        <span>
           <strong className="text-slate-200">P / Esc</strong> Pausa
         </span>
         <span aria-hidden="true" className="text-slate-600">

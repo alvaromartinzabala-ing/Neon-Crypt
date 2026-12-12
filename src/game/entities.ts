@@ -10,6 +10,7 @@ import {
 } from './types';
 import { clamp, dist, hasLineOfSight, resolveCircleRect } from './physics';
 import { createBasePlayerStats } from './upgrades';
+import { createWeaponInstance } from './weapons';
 
 export class ParticlePool {
   public readonly items: Particle[];
@@ -138,6 +139,11 @@ export function createPlayer(): PlayerEntity {
     radius: 15,
     aimAngle: 0,
     stats: createBasePlayerStats(),
+    shield: 0,
+    maxShield: 2,
+    shards: 0,
+    weapons: [createWeaponInstance('pulse')],
+    activeWeaponIndex: 0,
     fireCooldown: 0,
     dashCooldown: 0,
     dashMaxCooldown: 0.95,

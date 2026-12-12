@@ -204,3 +204,73 @@ export function TitleEmblemSvg() {
     </svg>
   );
 }
+
+export function ShardIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" aria-hidden="true">
+      <polygon
+        points="12,2 20,12 12,22 4,12"
+        fill="#064e3b"
+        stroke="#34d399"
+        strokeWidth="2"
+      />
+      <polygon points="12,6 16,12 12,18 8,12" fill="#a7f3d0" />
+    </svg>
+  );
+}
+
+export function ShieldSocketIcon({ active }: { active: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+      <polygon
+        points="12,2 20,6.5 20,15.5 12,22 4,15.5 4,6.5"
+        fill={active ? '#083344' : '#0b101b'}
+        stroke={active ? '#22d3ee' : '#334155'}
+        strokeWidth="1.9"
+      />
+      {active && <polygon points="12,6.5 16.5,9.2 16.5,14.2 12,17.5 7.5,14.2 7.5,9.2" fill="#22d3ee" />}
+    </svg>
+  );
+}
+
+export function WeaponIcon({
+  id,
+  color,
+  className = 'w-5 h-5',
+}: {
+  id: 'pulse' | 'railgun' | 'plasma_launcher' | 'scatter_blaster';
+  color: string;
+  className?: string;
+}) {
+  switch (id) {
+    case 'pulse':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <rect x="3" y="9" width="16" height="5" rx="1" stroke={color} strokeWidth="2" />
+          <path d="M8 14v5M19 11.5h3" stroke={color} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'railgun':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path d="M2 10h19M2 14h15M7 14v5" stroke={color} strokeWidth="2" strokeLinecap="round" />
+          <path d="M16 7l5 5-5 5" stroke="#e0f2fe" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'plasma_launcher':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <rect x="3" y="8" width="12" height="8" rx="2" stroke={color} strokeWidth="2" />
+          <circle cx="18.5" cy="12" r="3.2" fill={color} />
+          <path d="M7 16v4" stroke={color} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'scatter_blaster':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <rect x="3" y="10" width="11" height="5" rx="1" stroke={color} strokeWidth="2" />
+          <path d="M16 7l5-2M16 12h6M16 17l5 2" stroke={color} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}
