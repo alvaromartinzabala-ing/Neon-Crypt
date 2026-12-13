@@ -99,4 +99,4 @@ npm run build
 ---
 ## Contribuir, seguridad y licencia
 
-[Guía de contribución](CONTRIBUTING.md) · [Política de seguridad](SECURITY.md) · [Cambios](CHANGELOG.md) · [Licencia MIT](LICENSE)
+[Guía de contribución](CONTRIBUTING.md) · [Código de conducta](CODE_OF_CONDUCT.md) · [Política de seguridad](SECURITY.md) · [Cambios](CHANGELOG.md) · [Licencia MIT](LICENSE)
