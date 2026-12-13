@@ -34,36 +34,33 @@ export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
           }`}
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          {victory ? 'VICTORIA — SECTOR LIBERADO' : 'SISTEMA CAÍDO'}
+          {victory ? 'SECTOR LIBERADO' : 'SISTEMA CAÍDO'}
         </h2>
-        <p className="mt-1.5 text-sm text-slate-300">
-          {victory
-            ? 'Has derrotado a The Warden y limpiado el piso procedural.'
-            : 'Tu unidad fue neutralizada. Inicia una nueva semilla para reintentar.'}
+        <p className="mt-1 text-sm text-slate-300">
+          {victory ? 'The Warden fue destruido.' : 'Unidad neutralizada en combate.'}
         </p>
 
-        {/* Clean 2x2 tabular stats grid */}
-        <div className="mt-6 grid grid-cols-2 gap-3 border-y border-slate-800 py-5">
+        <div className="mt-5 grid grid-cols-2 gap-3 border-y border-slate-800 py-5">
           <div>
-            <div className="text-xs font-mono text-slate-400">Enemigos derrotados</div>
+            <div className="text-xs font-mono text-slate-400">Enemigos</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-slate-100">
               {stats.enemiesDefeated}
             </div>
           </div>
           <div>
-            <div className="text-xs font-mono text-slate-400">Salas limpiadas</div>
+            <div className="text-xs font-mono text-slate-400">Salas</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-slate-100">
               {stats.roomsCleared} / {stats.totalCombatRooms}
             </div>
           </div>
           <div>
-            <div className="text-xs font-mono text-slate-400">Tiempo de incursión</div>
+            <div className="text-xs font-mono text-slate-400">Tiempo</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-sky-300">
               {formatTime(stats.elapsedSeconds)}
             </div>
           </div>
           <div>
-            <div className="text-xs font-mono text-slate-400">Mejoras obtenidas</div>
+            <div className="text-xs font-mono text-slate-400">Mejoras</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-amber-300">
               {stats.upgradesCollected}
             </div>
@@ -72,9 +69,9 @@ export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
 
         <div className="mt-3 flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
           <span>
-            Data Shards · <strong className="text-emerald-300">{stats.shardsCollected}</strong>
+            Shards · <strong className="text-emerald-300">{stats.shardsCollected}</strong>
           </span>
-          <span className="text-slate-500">Semilla · #{stats.seed}</span>
+          <span className="text-slate-500">#{stats.seed}</span>
         </div>
 
         <div className="mt-6 flex items-center gap-3">

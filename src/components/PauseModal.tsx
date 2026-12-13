@@ -13,16 +13,16 @@ export function PauseModal({ onResume, onRestart, onTitle }: PauseModalProps) {
       aria-labelledby="pause-modal-title"
     >
       <div className="w-full max-w-sm cyber-panel rounded-lg p-6 sm:p-7">
-        <h2
-          id="pause-modal-title"
-          className="text-3xl font-extrabold tracking-wider text-slate-100"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          PAUSA
-        </h2>
-        <p className="mt-1 text-sm text-slate-400">
-          La simulación está detenida. Pulsa P o Esc para continuar.
-        </p>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2
+            id="pause-modal-title"
+            className="text-3xl font-extrabold tracking-wider text-slate-100"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            PAUSA
+          </h2>
+          <span className="text-xs font-mono text-slate-400">[P / Esc]</span>
+        </div>
 
         <div className="mt-6 flex flex-col gap-3">
           <button

@@ -1,5 +1,6 @@
 import {
   COLORS,
+  Direction,
   EnemyEntity,
   EnemyKind,
   Obstacle,
@@ -8,7 +9,14 @@ import {
   ProjectileEntity,
   WORLD,
 } from './types';
-import { clamp, dist, hasLineOfSight, resolveCircleRect } from './physics';
+import {
+  checkDoorTransition,
+  clamp,
+  dist,
+  hasLineOfSight,
+  resolveCircleRect,
+  resolveEntitySlidingCollisions,
+} from './physics';
 import { createBasePlayerStats } from './upgrades';
 import { createWeaponInstance } from './weapons';
 
@@ -155,9 +163,145 @@ export function createPlayer(): PlayerEntity {
     invulnTimer: 0,
     hitFlash: 0,
     recoilOffset: 0,
+    muzzleFlash: 0,
     walkPhase: 0,
     afterimages: [],
   };
+}
+
+export interface PlayerInputState {
+  moveX: number;
+  moveY: number;
+  aimWorldX: number;
+  aimWorldY: number;
+  firing: boolean;
+}
+
+export interface PlayerUpdateCallbacks {
+  particles: ParticlePool;
+  onDash: () => void;
+  onDoorExit: (dir: Direction) => void;
+  onFire: () => void;
+}
+
+export function updatePlayer(
+  player: PlayerEntity,
+  input: PlayerInputState,
+  obstacles: Obstacle[],
+  doors: Record<Direction, boolean>,
+  doorsLocked: boolean,
+  dt: number,
+  callbacks: PlayerUpdateCallbacks
+): void {
+  if (player.fireCooldown > 0) player.fireCooldown = Math.max(0, player.fireCooldown - dt);
+  if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+  if (player.dashBufferTimer > 0) player.dashBufferTimer = Math.max(0, player.dashBufferTimer - dt);
+  if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+  if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - dt);
+  if (player.recoilOffset > 0) player.recoilOffset = Math.max(0, player.recoilOffset - dt * 28);
+  if (player.muzzleFlash > 0) player.muzzleFlash = Math.max(0, player.muzzleFlash - dt);
+
+  // Compact active afterimages in-place without allocating a new array
+  let writeIdx = 0;
+  for (let i = 0; i < player.afterimages.length; i++) {
+    const img = player.afterimages[i];
+    img.alpha -= dt * 5.2;
+    if (img.alpha > 0) {
+      player.afterimages[writeIdx++] = img;
+    }
+  }
+  player.afterimages.length = writeIdx;
+
+  player.aimAngle = Math.atan2(input.aimWorldY - player.y, input.aimWorldX - player.x);
+
+  let ix = input.moveX;
+  let iy = input.moveY;
+  const mag = Math.hypot(ix, iy);
+  if (mag > 0) {
+    ix /= mag;
+    iy /= mag;
+  }
+
+  // 120ms input buffer fires Dash on exact first legal frame
+  if (player.dashBufferTimer > 0 && player.dashCooldown <= 0 && player.dashTimer <= 0) {
+    player.dashBufferTimer = 0;
+    player.dashTimer = player.dashDuration;
+    player.dashCooldown = player.dashMaxCooldown;
+    player.invulnTimer = Math.max(player.invulnTimer, player.dashDuration + 0.06);
+    if (mag > 0) {
+      player.dashDirX = ix;
+      player.dashDirY = iy;
+    } else {
+      player.dashDirX = Math.cos(player.aimAngle);
+      player.dashDirY = Math.sin(player.aimAngle);
+    }
+    callbacks.particles.burst(
+      player.x,
+      player.y,
+      COLORS.PLAYER,
+      10,
+      60,
+      190,
+      2.5,
+      5,
+      0.16,
+      0.34,
+      'diamond'
+    );
+    callbacks.onDash();
+  }
+
+  if (player.dashTimer > 0) {
+    player.dashTimer -= dt;
+    const dashSpeed = player.stats.moveSpeed * 2.85;
+    player.vx = player.dashDirX * dashSpeed;
+    player.vy = player.dashDirY * dashSpeed;
+    player.afterimages.push({
+      x: player.x,
+      y: player.y,
+      angle: player.aimAngle,
+      alpha: 0.72,
+    });
+  } else {
+    const targetVx = ix * player.stats.moveSpeed;
+    const targetVy = iy * player.stats.moveSpeed;
+    const accel = mag > 0 ? 15 : 13;
+    player.vx += (targetVx - player.vx) * Math.min(1, accel * dt);
+    player.vy += (targetVy - player.vy) * Math.min(1, accel * dt);
+  }
+
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
+    if (o.hitFlash > 0) o.hitFlash = Math.max(0, o.hitFlash - dt);
+  }
+
+  const nextX = player.x + player.vx * dt;
+  const nextY = player.y + player.vy * dt;
+  const resolved = resolveEntitySlidingCollisions(
+    nextX,
+    nextY,
+    player.vx,
+    player.vy,
+    player.radius,
+    obstacles,
+    doors,
+    doorsLocked
+  );
+  player.x = resolved.x;
+  player.y = resolved.y;
+  player.vx = resolved.vx;
+  player.vy = resolved.vy;
+  player.walkPhase += Math.hypot(player.vx, player.vy) * dt * 0.04;
+
+  const exitDir = checkDoorTransition(player.x, player.y, player.radius, doors, doorsLocked);
+  if (exitDir) {
+    callbacks.onDoorExit(exitDir);
+    return;
+  }
+
+  if (input.firing && player.fireCooldown <= 0 && player.dashTimer <= 0) {
+    callbacks.onFire();
+  }
 }
 
 export function createEnemy(id: number, kind: EnemyKind, x: number, y: number): EnemyEntity {
@@ -257,14 +401,13 @@ export function updateEnemies(
   callbacks: EnemyUpdateCallbacks
 ): void {
   const wt = WORLD.WALL_THICKNESS;
-  let activeAttackBudget = 4; // Crowd token pool so simultaneous projectiles stay readable
+  let activeAttackBudget = 4;
 
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
 
     if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
 
-    // KO dissolve transition
     if (e.dying) {
       e.deathTimer += dt;
       e.x += e.knockVx * dt;
@@ -283,12 +426,10 @@ export function updateEnemies(
     const angleToPlayer = Math.atan2(dy, dx);
     const hasLOS = hasLineOfSight(e.x, e.y, player.x, player.y, obstacles);
 
-    // Apply decaying knockback
     e.knockVx *= Math.exp(-9 * dt);
     e.knockVy *= Math.exp(-9 * dt);
 
     if (e.kind === 'rusher') {
-      // Accelerates aggressively when direct LOS to player
       const targetSpeed = hasLOS ? e.speed * 1.62 : e.speed * 0.95;
       const weaveX = hasLOS ? 0 : -dirToPlayerY * e.strafeDir * 0.65;
       const weaveY = hasLOS ? 0 : dirToPlayerX * e.strafeDir * 0.65;
@@ -313,17 +454,14 @@ export function updateEnemies(
         );
       }
     } else if (e.kind === 'sniper') {
-      e.aimAngle = angleToPlayer;
-      e.angle = angleToPlayer;
-
       if (e.telegraphTimer > 0) {
-        // Hold still while aiming laser line
         e.vx *= Math.exp(-10 * dt);
         e.vy *= Math.exp(-10 * dt);
         e.telegraphTimer -= dt;
-        // Lock aim slightly during final 0.18s so player can dodge with dash/strafe
+        // Lock sniper aim during final 0.18s so the player can dodge out of the telegraph line
         if (e.telegraphTimer > 0.18) {
           e.aimAngle = angleToPlayer;
+          e.angle = angleToPlayer;
         }
         if (e.telegraphTimer <= 0) {
           const speed = 560;
@@ -359,7 +497,9 @@ export function updateEnemies(
           e.attackCooldown = 2.0 + Math.random() * 0.5;
         }
       } else {
-        // Keep safe distance (260..420px) and strafe
+        e.aimAngle = angleToPlayer;
+        e.angle = angleToPlayer;
+
         let desiredVx = 0;
         let desiredVy = 0;
         if (distanceToPlayer < 250) {
@@ -380,11 +520,11 @@ export function updateEnemies(
           activeAttackBudget--;
           e.telegraphTimer = e.telegraphDuration;
           e.aimAngle = angleToPlayer;
+          e.angle = angleToPlayer;
           callbacks.onSniperTelegraph();
         }
       }
     } else if (e.kind === 'shotgunner') {
-      // Erratic movement with periodic strafe reversals
       e.strafeTimer -= dt;
       if (e.strafeTimer <= 0) {
         e.strafeTimer = 0.7 + Math.random() * 0.9;
@@ -402,8 +542,11 @@ export function updateEnemies(
 
       if (e.telegraphTimer > 0) {
         e.telegraphTimer -= dt;
+        if (e.telegraphTimer > 0.12) {
+          e.aimAngle = angleToPlayer;
+        }
         if (e.telegraphTimer <= 0) {
-          const baseAng = angleToPlayer;
+          const baseAng = e.aimAngle;
           const spread = 0.28;
           for (let s = -1; s <= 1; s++) {
             const ang = baseAng + s * spread;
@@ -438,7 +581,6 @@ export function updateEnemies(
         }
       }
     } else if (e.kind === 'orbiter') {
-      // Slow tank, orbits / drifts steadily, fires 8-bullet radial ring every 3.0s
       const orbitX = -dirToPlayerY * e.strafeDir;
       const orbitY = dirToPlayerX * e.strafeDir;
       const radialPull = distanceToPlayer > 220 ? 0.55 : -0.15;
@@ -484,7 +626,6 @@ export function updateEnemies(
         }
       }
     } else if (e.kind === 'boss') {
-      // THE WARDEN: 3-pattern rotation + enraged phase below 50% HP
       if (!e.bossEnraged && e.hp <= e.maxHp * 0.5) {
         e.bossEnraged = true;
         callbacks.onBossPhaseTwo();
@@ -496,7 +637,6 @@ export function updateEnemies(
       e.angle += dt * (e.bossEnraged ? 2.2 : 1.15);
 
       if (e.bossPattern === 'spiral') {
-        // Drift slowly toward center-ish while firing double spiral
         const targetX = WORLD.ROOM_WIDTH / 2 + Math.cos(e.bossSpiralAngle * 0.5) * 140;
         const targetY = WORLD.ROOM_HEIGHT / 2 + Math.sin(e.bossSpiralAngle * 0.5) * 80;
         e.vx += ((targetX - e.x) * 1.4 - e.vx) * Math.min(1, 3 * dt);
@@ -533,7 +673,6 @@ export function updateEnemies(
         }
 
         if (e.bossPatternStep >= (e.bossEnraged ? 20 : 15)) {
-          // Transition to telegraphed charge
           e.bossPattern = 'charge';
           e.bossPatternStep = 0;
           e.telegraphDuration = e.bossEnraged ? 0.52 : 0.72;
@@ -545,7 +684,6 @@ export function updateEnemies(
         }
       } else if (e.bossPattern === 'charge') {
         if (e.telegraphTimer > 0) {
-          // Telegraph charge lane
           e.vx *= Math.exp(-10 * dt);
           e.vy *= Math.exp(-10 * dt);
           e.telegraphTimer -= dt;
@@ -562,7 +700,6 @@ export function updateEnemies(
             callbacks.particles.ring(e.x, e.y, COLORS.BOSS_ACCENT, e.radius + 10, 0.3);
           }
         } else {
-          // Active high-speed charge
           e.stateTimer -= dt;
           if (Math.random() < dt * 28) {
             callbacks.particles.spawn(
@@ -584,7 +721,6 @@ export function updateEnemies(
             e.y + e.radius >= WORLD.ROOM_HEIGHT - wt - 4;
 
           if (hitWall || e.stateTimer <= 0) {
-            // Shockwave ring on impact
             const count = e.bossEnraged ? 12 : 8;
             for (let k = 0; k < count; k++) {
               const ang = (k / count) * Math.PI * 2;
@@ -633,8 +769,12 @@ export function updateEnemies(
         if (e.telegraphTimer > 0) {
           e.telegraphTimer -= dt;
           if (e.telegraphTimer <= 0) {
-            // Summon 2 Rushers (capped to avoid infinite swarm)
-            const activeRushers = enemies.filter((other) => !other.dying && other.kind === 'rusher').length;
+            let activeRushers = 0;
+            for (let k = 0; k < enemies.length; k++) {
+              if (!enemies[k].dying && enemies[k].kind === 'rusher') {
+                activeRushers++;
+              }
+            }
             const toSpawn = Math.max(0, Math.min(2, 4 - activeRushers));
             for (let s = 0; s < toSpawn; s++) {
               const side = s === 0 ? -1 : 1;
@@ -643,7 +783,6 @@ export function updateEnemies(
               callbacks.spawnMinion('rusher', sx, sy);
               callbacks.particles.ring(sx, sy, COLORS.RUSHER, 14, 0.35);
             }
-            // Also fire a quick defensive pulse if rushers were already capped
             if (toSpawn === 0) {
               for (let k = 0; k < 10; k++) {
                 const ang = (k / 10) * Math.PI * 2 + e.angle;
@@ -674,11 +813,9 @@ export function updateEnemies(
       }
     }
 
-    // Integrate movement + knockback
     e.x += (e.vx + e.knockVx) * dt;
     e.y += (e.vy + e.knockVy) * dt;
 
-    // Soft enemy-to-enemy separation so they never stack on a single pixel
     for (let j = i + 1; j < enemies.length; j++) {
       const other = enemies[j];
       if (other.dying) continue;
@@ -695,7 +832,6 @@ export function updateEnemies(
       }
     }
 
-    // Resolve obstacles (boss can still clip lightly around pillars cleanly)
     for (let o = 0; o < obstacles.length; o++) {
       const hit = resolveCircleRect(e.x, e.y, e.radius, obstacles[o]);
       if (hit.collided) {
@@ -704,7 +840,6 @@ export function updateEnemies(
       }
     }
 
-    // Clamp to inner room walls
     e.x = clamp(e.x, wt + e.radius, WORLD.ROOM_WIDTH - wt - e.radius);
     e.y = clamp(e.y, wt + e.radius, WORLD.ROOM_HEIGHT - wt - e.radius);
   }

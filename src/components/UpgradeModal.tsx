@@ -15,25 +15,20 @@ export function UpgradeModal({ choices, onSelect }: UpgradeModalProps) {
       aria-labelledby="upgrade-modal-title"
     >
       <div className="w-full max-w-3xl cyber-panel rounded-lg p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-5 border-b border-slate-800">
-          <div>
-            <h2
-              id="upgrade-modal-title"
-              className="text-3xl sm:text-4xl font-extrabold tracking-wide text-amber-300"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              SELECCIONA UNA MEJORA
-            </h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Las mejoras pasivas se acumulan durante toda la incursión.
-            </p>
-          </div>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-slate-800">
+          <h2
+            id="upgrade-modal-title"
+            className="text-3xl sm:text-4xl font-extrabold tracking-wide text-amber-300"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            ELIGE UNA MEJORA
+          </h2>
           <span className="text-xs font-mono text-slate-400">
-            Haz clic o pulsa [1] · [2] · [3]
+            [1] · [2] · [3]
           </span>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
           {choices.map((upgrade, index) => (
             <button
               key={upgrade.id}
@@ -63,13 +58,13 @@ export function UpgradeModal({ choices, onSelect }: UpgradeModalProps) {
                 >
                   {upgrade.name}
                 </h3>
-                <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+                <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
                   {upgrade.description}
                 </p>
               </div>
 
               <div
-                className="mt-5 pt-3 border-t border-slate-800 text-xs font-mono font-semibold"
+                className="mt-4 pt-3 border-t border-slate-800 text-xs font-mono font-semibold"
                 style={{ color: upgrade.accent }}
               >
                 {upgrade.effectText}

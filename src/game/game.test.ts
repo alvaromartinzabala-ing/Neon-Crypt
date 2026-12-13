@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createShopPedestals, generateDungeonFloor, getNeighborRoom } from './dungeon';
+import { ProceduralAudio } from './audio';
+import { CombatContext, damagePlayer, firePlayerWeapon, updateProjectiles } from './combat';
+import {
+  createShopPedestals,
+  findClearFloorPoint,
+  generateDungeonFloor,
+  getNeighborRoom,
+  isFloorPointClear,
+} from './dungeon';
+import { createEnemy, createPlayer, ParticlePool } from './entities';
+import { buildHudSnapshot } from './hud';
+import { activatePedestal, checkRoomCleared, InteractionContext } from './interactions';
 import {
   checkDoorTransition,
   distancePointToSegment,
@@ -10,7 +21,9 @@ import {
   reflectVelocity,
   resolveCircleRect,
   resolveEntitySlidingCollisions,
+  segmentIntersectsCircle,
   steerVelocityToward,
+  sweepCircleRect,
 } from './physics';
 import {
   applyUpgradeToStats,
@@ -23,8 +36,7 @@ import {
   cycleWeaponIndex,
   equipOrReplaceSpecialWeapon,
 } from './weapons';
-import { ParticlePool } from './entities';
-import { Direction, Obstacle, WORLD } from './types';
+import { BeamEffect, Direction, EnemyEntity, Obstacle, ProjectileEntity, WORLD } from './types';
 
 test('procedural 7x7 dungeon invariants hold across 25 random seeds including Shop & explosive barrels', () => {
   const dirs: Direction[] = ['north', 'south', 'east', 'west'];
@@ -81,7 +93,6 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds including Sh
         totalBarrels += room.obstacles.filter((o) => o.kind === 'barrel').length;
       }
 
-      // Bidirectional door symmetry
       for (const dir of dirs) {
         if (room.doors[dir]) {
           const neighbor = getNeighborRoom(floor, room, dir);
@@ -106,7 +117,6 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds including Sh
     const bossRoom = floor.rooms.get(floor.bossKey)!;
     assert.equal(bossRoom.distance, maxDist, 'Boss room must be at maximum BFS distance from start');
 
-    // Full BFS reachability from start
     const seen = new Set<string>([floor.startKey]);
     const queue = [startRoom];
     while (queue.length > 0) {
@@ -123,7 +133,6 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds including Sh
     assert.equal(seen.size, floor.totalRooms, `Seed ${seed}: all rooms must be connected`);
   }
 
-  // Shop reroll escalates cost properly
   const reroll0 = createShopPedestals('3,2', 0, () => 0.25);
   const reroll2 = createShopPedestals('3,2', 2, () => 0.75);
   const terminal0 = reroll0.find((p) => p.kind === 'shop_reroll')!;
@@ -136,7 +145,6 @@ test('2-weapon inventory supports equipping, ammo refill, replacing slot 2, and 
   assert.equal(starter[0].ammo, null);
   assert.equal(WEAPON_CATALOG.railgun.cooldown, 1.1);
 
-  // Equip Railgun into slot 2
   const step1 = equipOrReplaceSpecialWeapon(starter, 'railgun');
   assert.equal(step1.weapons.length, 2);
   assert.equal(step1.activeIndex, 1);
@@ -144,18 +152,15 @@ test('2-weapon inventory supports equipping, ammo refill, replacing slot 2, and 
   assert.equal(step1.weapons[1].id, 'railgun');
   assert.equal(step1.weapons[1].ammo, WEAPON_CATALOG.railgun.maxAmmo);
 
-  // Spend ammo, then picking up duplicate Railgun refills ammo
   step1.weapons[1].ammo = 2;
   const refilled = equipOrReplaceSpecialWeapon(step1.weapons, 'railgun');
   assert.equal(refilled.weapons[1].ammo, WEAPON_CATALOG.railgun.maxAmmo);
 
-  // Equipping Plasma Launcher replaces slot 2 while keeping Pulse Carbine in slot 1
   const step2 = equipOrReplaceSpecialWeapon(refilled.weapons, 'plasma_launcher');
   assert.equal(step2.weapons.length, 2);
   assert.equal(step2.weapons[0].id, 'pulse');
   assert.equal(step2.weapons[1].id, 'plasma_launcher');
 
-  // Cycling wraps cleanly in both directions
   assert.equal(cycleWeaponIndex(0, 2, 1), 1);
   assert.equal(cycleWeaponIndex(1, 2, 1), 0);
   assert.equal(cycleWeaponIndex(0, 2, -1), 1);
@@ -206,7 +211,7 @@ test('all 7 passive upgrades mutate player stats accurately and stack', () => {
   assert.equal(uniqueIds.size, 3);
 });
 
-test('physics helpers handle smooth sliding collisions, railgun raycast, ricochet, homing, LOS, and doors', () => {
+test('physics helpers handle smooth sliding collisions, anti-tunneling sweep, raycast, ricochet, homing, LOS, and doors', () => {
   const hit = resolveCircleRect(95, 120, 15, { x: 100, y: 100, w: 50, h: 50 });
   assert.equal(hit.collided, true);
   assert.ok(hit.pushX < 0, 'Circle to the left of rect should be pushed left');
@@ -224,7 +229,6 @@ test('physics helpers handle smooth sliding collisions, railgun raycast, ricoche
     hitFlash: 0,
   };
 
-  // Sliding collision removes into-wall velocity while keeping tangential glide
   const slid = resolveEntitySlidingCollisions(
     180,
     108,
@@ -240,7 +244,31 @@ test('physics helpers handle smooth sliding collisions, railgun raycast, ricoche
   assert.ok(slid.vx <= 0.01, 'Normal inward velocity removed');
   assert.ok(slid.vy > 100, 'Tangential vertical velocity preserved for smooth slide');
 
-  // Railgun raycast stops on pillar and measures point-to-segment distance accurately
+  // Swept collision prevents fast projectiles from tunneling straight through thin obstacles or enemies
+  const thinCrate: Obstacle = {
+    id: 'c-thin',
+    kind: 'crate',
+    x: 200,
+    y: 100,
+    w: 20,
+    h: 40,
+    destructible: true,
+    hp: 30,
+    maxHp: 30,
+    hitFlash: 0,
+  };
+  const swept = sweepCircleRect(170, 120, 260, 120, 6, thinCrate);
+  assert.equal(swept.collided, true, 'Fast bullet segment must detect thin obstacle');
+  assert.ok(swept.t > 0 && swept.t < 1);
+  assert.equal(swept.normalX, -1);
+  assert.equal(swept.normalY, 0);
+
+  const missedSweep = sweepCircleRect(170, 80, 260, 80, 6, thinCrate);
+  assert.equal(missedSweep.collided, false, 'Bullet passing cleanly above crate must not hit');
+
+  assert.equal(segmentIntersectsCircle(100, 100, 200, 100, 150, 108, 12), true);
+  assert.equal(segmentIntersectsCircle(100, 100, 200, 100, 150, 130, 12), false);
+
   const ray = raycastRoomEndpoint(100, 110, 0, [pillar]);
   assert.ok(Math.abs(ray.x - 190) < 2, `Expected ray to stop at pillar x=190, got ${ray.x}`);
   assert.equal(ray.hitObstacle?.id, 'p1');
@@ -259,18 +287,187 @@ test('physics helpers handle smooth sliding collisions, railgun raycast, ricoche
 
   const doors = { north: true, south: false, east: false, west: false };
   const cx = WORLD.ROOM_WIDTH / 2;
-  assert.equal(
-    checkDoorTransition(cx, WORLD.WALL_THICKNESS + 10, 15, doors, false),
-    'north'
-  );
-  assert.equal(
-    checkDoorTransition(cx, WORLD.WALL_THICKNESS + 10, 15, doors, true),
-    null
-  );
+  assert.equal(checkDoorTransition(cx, WORLD.WALL_THICKNESS + 10, 15, doors, false), 'north');
+  assert.equal(checkDoorTransition(cx, WORLD.WALL_THICKNESS + 10, 15, doors, true), null);
 
   const entry = getEntryPositionForDoor('north');
   assert.equal(entry.x, cx);
   assert.ok(entry.y > WORLD.ROOM_HEIGHT - 120);
+});
+
+test('findClearFloorPoint avoids central pillars when placing reward chests', () => {
+  const cx = WORLD.ROOM_WIDTH / 2;
+  const cy = WORLD.ROOM_HEIGHT / 2;
+  const centerPillar: Obstacle = {
+    id: 'center-pillar',
+    kind: 'pillar',
+    x: cx - 44,
+    y: cy - 44,
+    w: 88,
+    h: 88,
+    destructible: false,
+    hp: 9999,
+    maxHp: 9999,
+    hitFlash: 0,
+  };
+
+  assert.equal(isFloorPointClear(cx, cy, [centerPillar], 38), false);
+  const safe = findClearFloorPoint(cx, cy, [centerPillar], 38);
+  assert.equal(isFloorPointClear(safe.x, safe.y, [centerPillar], 38), true);
+});
+
+test('combat, shield i-frames, shop economy, room reward progression, and HUD snapshot work cohesively', () => {
+  const floor = generateDungeonFloor(4242);
+  const combatRoom = Array.from(floor.rooms.values()).find((r) => r.type === 'combat')!;
+  const shopRoom = floor.rooms.get(floor.shopKey)!;
+  const player = createPlayer();
+  const particles = new ParticlePool(64);
+  const audio = new ProceduralAudio();
+  const enemies: EnemyEntity[] = [createEnemy(1, 'rusher', 500, 330)];
+  const projectiles: ProjectileEntity[] = [];
+  const beams: BeamEffect[] = [];
+  let nextId = 10;
+  let endPending = false;
+
+  const runStats = {
+    enemiesDefeated: 0,
+    roomsCleared: 0,
+    totalCombatRooms: 6,
+    elapsedSeconds: 0,
+    upgradesCollected: 0,
+    shardsCollected: 0,
+    damageTaken: 0,
+    seed: floor.seed,
+  };
+
+  const combatCtx: CombatContext = {
+    player,
+    room: combatRoom,
+    enemies,
+    projectiles,
+    beams,
+    particles,
+    audio,
+    runStats,
+    isEndPending: () => endPending,
+    nextId: () => nextId++,
+    addTrauma: () => {},
+    addHitstop: () => {},
+    spawnFloatingText: () => {},
+    spawnPickup: (kind, x, y, value = 1, magnetized = false) => {
+      combatRoom.pickups.push({
+        id: nextId++,
+        kind,
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        value,
+        magnetized,
+        age: 0,
+      });
+    },
+    showBanner: () => {},
+    emitHud: () => {},
+    onPlayerKilled: () => {
+      endPending = true;
+    },
+    onBossKilled: () => {},
+  };
+
+  // Player dash invulnerability blocks incoming hits
+  player.dashTimer = 0.1;
+  damagePlayer(combatCtx, 1, 0, 0);
+  assert.equal(player.stats.hp, 6);
+
+  // Energy shield absorbs next hit when not dashing
+  player.dashTimer = 0;
+  player.shield = 1;
+  damagePlayer(combatCtx, 1, 0, 0);
+  assert.equal(player.shield, 0);
+  assert.equal(player.stats.hp, 6);
+
+  // Fire weapon and defeat enemy with projectiles
+  player.x = 400;
+  player.y = 330;
+  player.aimAngle = 0;
+  for (let shot = 0; shot < 4; shot++) {
+    firePlayerWeapon(combatCtx);
+    updateProjectiles(combatCtx, 0.04);
+    updateProjectiles(combatCtx, 0.04);
+  }
+  assert.equal(enemies[0].dying, true, 'Enemy must be defeated by player projectiles');
+  assert.equal(runStats.enemiesDefeated, 1);
+
+  // Clearing 2nd combat room spawns a guaranteed unobstructed reward chest
+  const interactionCtx: InteractionContext = {
+    state: {
+      floorSeed: floor.seed,
+      combatRoomsClearedCount: 1,
+      shopFeedbackCooldown: 0,
+      interactPressed: false,
+    },
+    room: combatRoom,
+    player,
+    enemies,
+    particles,
+    audio,
+    runStats,
+    openUpgradeModal: () => {},
+    equipSpecialWeapon: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+  checkRoomCleared(interactionCtx);
+  assert.equal(combatRoom.cleared, true);
+  assert.equal(interactionCtx.state.combatRoomsClearedCount, 2);
+  const reward = combatRoom.pedestals.find((p) => p.kind === 'upgrade_choice');
+  assert.ok(reward, 'Reward pedestal should spawn on 2nd cleared combat room');
+  assert.equal(isFloorPointClear(reward.x, reward.y, combatRoom.obstacles, 30), true);
+
+  // Shop economy: purchasing heal with insufficient shards fails; sufficient shards succeeds
+  interactionCtx.room = shopRoom;
+  const healPed = shopRoom.pedestals.find((p) => p.kind === 'shop_heal')!;
+  player.shards = 4;
+  player.stats.hp = 4;
+  assert.equal(activatePedestal(interactionCtx, healPed), false);
+  assert.equal(player.shards, 4);
+
+  player.shards = 25;
+  assert.equal(activatePedestal(interactionCtx, healPed), true);
+  assert.equal(player.shards, 15);
+  assert.equal(player.stats.hp, 6);
+  assert.equal(healPed.collected, true);
+
+  // Shop reroll changes stock and deducts cost
+  const rerollPed = shopRoom.pedestals.find((p) => p.kind === 'shop_reroll')!;
+  const prevWeapon = shopRoom.pedestals.find((p) => p.kind === 'shop_weapon')?.weaponId;
+  assert.equal(activatePedestal(interactionCtx, rerollPed), true);
+  const nextWeapon = shopRoom.pedestals.find((p) => p.kind === 'shop_weapon')?.weaponId;
+  assert.notEqual(nextWeapon, prevWeapon, 'Shop reroll should roll a different special weapon');
+
+  // HUD snapshot accurately flags fast-travel on cleared visited rooms
+  combatRoom.visited = true;
+  const hud = buildHudSnapshot({
+    phase: 'playing',
+    floor,
+    currentRoom: shopRoom,
+    player,
+    enemies: [],
+    bossGhostHp: 0,
+    doorsLocked: false,
+    upgradeStacks: new Map(),
+    upgradeChoices: [],
+    runStats,
+    muted: false,
+    bannerText: null,
+    bannerTone: 'info',
+  });
+  assert.equal(hud.canFastTravelNow, true);
+  const combatCell = hud.minimap.find((c) => c.key === combatRoom.key);
+  assert.equal(combatCell?.canFastTravel, true);
 });
 
 test('pooled particle ring buffer recycles safely without unbounded growth', () => {

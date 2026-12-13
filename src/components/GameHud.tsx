@@ -21,19 +21,15 @@ interface GameHudProps {
 function Minimap({
   cells,
   gridSize,
-  canFastTravelNow,
   onTeleportRoom,
 }: {
   cells: MinimapRoomCell[];
   gridSize: number;
-  canFastTravelNow: boolean;
   onTeleportRoom: (roomKey: string) => void;
 }) {
   const cellMap = new Map<string, MinimapRoomCell>();
-  let hasFastTravelTarget = false;
   for (const c of cells) {
     cellMap.set(`${c.gx},${c.gy}`, c);
-    if (c.canFastTravel) hasFastTravelTarget = true;
   }
 
   const rows: number[] = [];
@@ -45,7 +41,7 @@ function Minimap({
       aria-label="Minimapa del piso"
     >
       <div
-        className="grid gap-[2px]"
+        className="grid gap-[3px]"
         style={{
           gridTemplateColumns: `repeat(${gridSize}, 13px)`,
           gridTemplateRows: `repeat(${gridSize}, 13px)`,
@@ -58,7 +54,7 @@ function Minimap({
               return (
                 <div
                   key={`${gx},${gy}`}
-                  className="w-[13px] h-[13px] rounded-[1px] bg-slate-900/45"
+                  className="w-[13px] h-[13px] rounded-[1px] bg-slate-900/40"
                 />
               );
             }
@@ -81,6 +77,23 @@ function Minimap({
             }
 
             const label = getRoomTypeLabel(cell.type);
+            const connectors = (
+              <>
+                {cell.doors.north && (
+                  <span className="pointer-events-none absolute -top-[4px] left-1/2 -translate-x-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                )}
+                {cell.doors.south && (
+                  <span className="pointer-events-none absolute -bottom-[4px] left-1/2 -translate-x-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                )}
+                {cell.doors.west && (
+                  <span className="pointer-events-none absolute -left-[4px] top-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                )}
+                {cell.doors.east && (
+                  <span className="pointer-events-none absolute -right-[4px] top-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                )}
+              </>
+            );
+
             const innerGlyph = cell.isCurrent ? (
               <span className="w-[5px] h-[5px] rounded-[1px] bg-white animate-minimap-current" />
             ) : cell.type === 'shop' ? (
@@ -99,9 +112,10 @@ function Minimap({
                     onTeleportRoom(cell.key);
                   }}
                   aria-label={`Teletransportar a ${label}`}
-                  title={`${label} — Clic para teletransportar`}
+                  title={`${label} · Clic para viajar`}
                   className={`relative w-[13px] h-[13px] rounded-[2px] border ${bg} flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-sky-300 hover:z-10 transition-transform hover:scale-110`}
                 >
+                  {connectors}
                   {innerGlyph}
                 </button>
               );
@@ -113,6 +127,7 @@ function Minimap({
                 className={`relative w-[13px] h-[13px] rounded-[2px] border ${bg} flex items-center justify-center`}
                 title={label}
               >
+                {connectors}
                 {innerGlyph}
               </div>
             );
@@ -120,19 +135,21 @@ function Minimap({
         )}
       </div>
 
-      {/* Compact legend without pill boxes */}
-      <div className="mt-1 flex items-center justify-between text-[9px] font-mono text-slate-400 px-0.5 leading-none gap-1">
-        <span className="text-amber-300">Tesoro</span>
-        <span aria-hidden="true">·</span>
-        <span className="text-emerald-300">Tienda</span>
-        <span aria-hidden="true">·</span>
-        <span className="text-rose-400">Jefe</span>
+      {/* Minimal dot legend */}
+      <div className="mt-1.5 flex items-center justify-between text-[9px] font-mono text-slate-400 px-0.5 leading-none gap-1.5">
+        <span className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-[1px] bg-amber-400" />
+          Tesoro
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-[1px] bg-emerald-400" />
+          Tienda
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-[1px] bg-rose-500" />
+          Jefe
+        </span>
       </div>
-      {canFastTravelNow && hasFastTravelTarget && (
-        <div className="mt-0.5 text-center text-[8px] font-mono text-sky-300/90 leading-tight">
-          Clic sala: teletransporte
-        </div>
-      )}
     </div>
   );
 }
@@ -157,14 +174,12 @@ function WeaponDock({
           return (
             <div
               key={`empty-${idx}`}
-              className="cyber-hud-cluster rounded-md px-2.5 py-1.5 w-[172px] opacity-60 border-dashed border-slate-700/80"
+              className="cyber-hud-cluster rounded-md px-2.5 py-1.5 w-[134px] opacity-55 border-dashed border-slate-700/80"
             >
-              <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
-                <span>[{idx + 1}] RANURA VACÍA</span>
+              <div className="text-[10px] font-mono text-slate-500">
+                [{idx + 1}] VACÍA
               </div>
-              <div className="mt-1 text-[10px] font-mono text-slate-500 truncate">
-                Tesoro o Tienda
-              </div>
+              <div className="mt-1.5 h-1 w-full bg-slate-800/70 rounded-[1px]" />
             </div>
           );
         }
@@ -174,6 +189,7 @@ function WeaponDock({
           isInfinite || !slot.maxAmmo
             ? 1
             : Math.max(0, Math.min(1, (slot.ammo ?? 0) / slot.maxAmmo));
+        const isEmpty = !isInfinite && (slot.ammo ?? 0) <= 0;
 
         return (
           <button
@@ -186,13 +202,13 @@ function WeaponDock({
               onSelectWeapon(idx);
             }}
             aria-label={`Equipar ${slot.name}`}
-            className={`cyber-hud-cluster rounded-md px-2.5 py-1.5 min-w-[202px] text-left transition-colors cursor-pointer ${
+            className={`cyber-hud-cluster rounded-md px-2.5 py-1.5 min-w-[172px] text-left transition-colors cursor-pointer ${
               slot.active
                 ? 'border-sky-300/90 bg-slate-900/95'
                 : 'border-slate-700/70 opacity-75 hover:opacity-100 hover:border-slate-500'
             }`}
           >
-            <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
                   className={`text-[10px] font-mono ${
@@ -208,18 +224,17 @@ function WeaponDock({
               </div>
               <span
                 className="text-[11px] font-mono tabular-nums font-bold shrink-0"
-                style={{ color: slot.accent }}
+                style={{ color: isEmpty ? '#fb7185' : slot.accent }}
               >
                 {isInfinite ? '∞' : `${slot.ammo ?? 0}/${slot.maxAmmo}`}
               </span>
             </div>
 
-            {/* Dedicated ammo bar */}
             <div className="mt-1.5 h-1 w-full bg-slate-800 rounded-[1px] overflow-hidden">
               <div
                 className="h-full origin-left transition-transform duration-100"
                 style={{
-                  backgroundColor: slot.accent,
+                  backgroundColor: isEmpty ? '#fb7185' : slot.accent,
                   transform: `scaleX(${ammoRatio})`,
                 }}
               />
@@ -228,9 +243,11 @@ function WeaponDock({
         );
       })}
 
-      <span className="hidden sm:inline-block pb-1 text-[10px] font-mono text-slate-400 hud-text-shadow">
-        [Q/E · Rueda]
-      </span>
+      {weapons.length > 1 && (
+        <span className="hidden sm:inline-block pb-1 text-[10px] font-mono text-slate-400 hud-text-shadow">
+          [Q/E]
+        </span>
+      )}
     </div>
   );
 }
@@ -257,10 +274,8 @@ export function GameHud({
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-3">
       {/* Top Row: Left Cluster | Center Boss Bar | Right Utility + Minimap */}
       <div className="flex items-start justify-between gap-4">
-        {/* TOP-LEFT: Hearts + Shield + Shards + Dash + Room/Enemy counter + Active Upgrades */}
         <div className="flex items-start gap-2">
-          <div className="cyber-hud-cluster rounded-md px-3 py-2 min-w-[258px]">
-            {/* Vitality Hearts + Energy Shield + Data Shards */}
+          <div className="cyber-hud-cluster rounded-md px-3 py-2 min-w-[238px]">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-1" aria-label={`Vida ${hud.hp} de ${hud.maxHp}`}>
                 {hearts.map((state, idx) => (
@@ -293,7 +308,6 @@ export function GameHud({
               </div>
             </div>
 
-            {/* Dash cooldown gauge */}
             <div className="mt-1.5 flex items-center gap-2">
               <span className="text-[10px] font-mono tracking-wider text-slate-400 w-9">
                 DASH
@@ -311,7 +325,6 @@ export function GameHud({
               </span>
             </div>
 
-            {/* Room status + remaining enemies (unboxed clean metadata) */}
             <div className="mt-1.5 pt-1.5 border-t border-slate-700/60 flex items-center gap-2 text-[11px] font-mono text-slate-300 tabular-nums">
               <span className="truncate text-slate-200">
                 {getRoomTypeLabel(hud.currentRoomType)}
@@ -326,12 +339,11 @@ export function GameHud({
                 ·
               </span>
               <span className={hud.enemiesRemaining > 0 ? 'text-rose-400 font-semibold' : 'text-teal-300'}>
-                {hud.enemiesRemaining > 0 ? `${hud.enemiesRemaining} hostiles` : 'Despejada'}
+                {hud.enemiesRemaining > 0 ? `${hud.enemiesRemaining} hostiles` : 'Limpia'}
               </span>
             </div>
           </div>
 
-          {/* Active upgrades in current run */}
           {hud.activeUpgrades.length > 0 && (
             <div
               className="flex flex-wrap items-center gap-1.5 max-w-[180px]"
@@ -355,7 +367,6 @@ export function GameHud({
           )}
         </div>
 
-        {/* TOP-CENTER: Boss Health Bar (only in Boss fight) or transient Room Banner */}
         <div className="flex-1 flex flex-col items-center max-w-md mx-auto">
           {hud.boss && (
             <div className="w-full cyber-hud-cluster rounded-md px-4 py-2 border-rose-500/50">
@@ -369,7 +380,7 @@ export function GameHud({
                   </span>
                   {hud.boss.enraged && (
                     <span className="text-[11px] font-mono text-amber-300 font-semibold">
-                      · FASE II ENFURECIDO
+                      · FASE II
                     </span>
                   )}
                 </div>
@@ -378,14 +389,12 @@ export function GameHud({
                 </span>
               </div>
               <div className="relative h-2.5 w-full bg-slate-900 rounded-[2px] overflow-hidden border border-rose-950">
-                {/* Trailing damage ghost bar */}
                 <div
                   className="absolute inset-y-0 left-0 bg-amber-300/70 origin-left"
                   style={{
                     width: `${Math.max(0, (hud.boss.ghostHp / hud.boss.maxHp) * 100)}%`,
                   }}
                 />
-                {/* Live HP bar */}
                 <div
                   className={`absolute inset-y-0 left-0 origin-left ${
                     hud.boss.enraged ? 'bg-amber-400' : 'bg-rose-500'
@@ -413,7 +422,6 @@ export function GameHud({
           )}
         </div>
 
-        {/* TOP-RIGHT: Inline Utility Buttons + Interactive 7x7 Minimap */}
         <div className="flex items-start gap-2">
           <div className="flex flex-col gap-1.5 pointer-events-auto">
             <button
@@ -447,13 +455,11 @@ export function GameHud({
           <Minimap
             cells={hud.minimap}
             gridSize={hud.gridSize}
-            canFastTravelNow={hud.canFastTravelNow}
             onTeleportRoom={onTeleportRoom}
           />
         </div>
       </div>
 
-      {/* Bottom-Left Compact 2-Slot Weapon Dock */}
       <div className="flex items-end justify-between">
         <WeaponDock weapons={hud.weapons} onSelectWeapon={onSelectWeapon} />
         <div />

@@ -14,6 +14,15 @@ export function dist(ax: number, ay: number, bx: number, by: number): number {
   return Math.hypot(ax - bx, ay - by);
 }
 
+/** O(1) removal for unordered arrays to avoid splice shifting overhead. */
+export function swapRemove<T>(items: T[], index: number): void {
+  const last = items.length - 1;
+  if (index !== last) {
+    items[index] = items[last];
+  }
+  items.pop();
+}
+
 export function normalizeAngle(angle: number): number {
   let a = angle;
   while (a > Math.PI) a -= Math.PI * 2;
@@ -104,6 +113,162 @@ export function resolveCircleRect(
   return { collided: true, pushX: 0, pushY: bottomPen + radius, normalX: 0, normalY: 1 };
 }
 
+export interface SweepCircleRectHit {
+  collided: boolean;
+  t: number;
+  x: number;
+  y: number;
+  normalX: number;
+  normalY: number;
+}
+
+/**
+ * Continuous swept circle-vs-AABB collision test along segment (x1, y1) -> (x2, y2).
+ * Prevents high-speed projectiles from tunneling through thin crates or pillar corners.
+ */
+export function sweepCircleRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  radius: number,
+  rect: Rect
+): SweepCircleRectHit {
+  const startHit = resolveCircleRect(x1, y1, radius, rect);
+  if (startHit.collided) {
+    return {
+      collided: true,
+      t: 0,
+      x: x1 + startHit.pushX,
+      y: y1 + startHit.pushY,
+      normalX: startHit.normalX,
+      normalY: startHit.normalY,
+    };
+  }
+
+  const minX = rect.x - radius;
+  const maxX = rect.x + rect.w + radius;
+  const minY = rect.y - radius;
+  const maxY = rect.y + rect.h + radius;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  let tMin = 0;
+  let tMax = 1;
+  let nx = 0;
+  let ny = 0;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (x1 < minX || x1 > maxX) {
+      return { collided: false, t: 1, x: x2, y: y2, normalX: 0, normalY: 0 };
+    }
+  } else {
+    const invDx = 1 / dx;
+    let t1 = (minX - x1) * invDx;
+    let t2 = (maxX - x1) * invDx;
+    let s = -1;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+      s = 1;
+    }
+    if (t1 > tMin) {
+      tMin = t1;
+      nx = s;
+      ny = 0;
+    }
+    if (t2 < tMax) {
+      tMax = t2;
+    }
+    if (tMin > tMax) {
+      return { collided: false, t: 1, x: x2, y: y2, normalX: 0, normalY: 0 };
+    }
+  }
+
+  if (Math.abs(dy) < 1e-8) {
+    if (y1 < minY || y1 > maxY) {
+      return { collided: false, t: 1, x: x2, y: y2, normalX: 0, normalY: 0 };
+    }
+  } else {
+    const invDy = 1 / dy;
+    let t1 = (minY - y1) * invDy;
+    let t2 = (maxY - y1) * invDy;
+    let s = -1;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+      s = 1;
+    }
+    if (t1 > tMin) {
+      tMin = t1;
+      nx = 0;
+      ny = s;
+    }
+    if (t2 < tMax) {
+      tMax = t2;
+    }
+    if (tMin > tMax) {
+      return { collided: false, t: 1, x: x2, y: y2, normalX: 0, normalY: 0 };
+    }
+  }
+
+  // If the segment started inside the expanded AABB corner dead-zone, test the endpoint
+  if (nx === 0 && ny === 0) {
+    const endHit = resolveCircleRect(x2, y2, radius, rect);
+    if (!endHit.collided) {
+      return { collided: false, t: 1, x: x2, y: y2, normalX: 0, normalY: 0 };
+    }
+    return {
+      collided: true,
+      t: 1,
+      x: x2 + endHit.pushX,
+      y: y2 + endHit.pushY,
+      normalX: endHit.normalX,
+      normalY: endHit.normalY,
+    };
+  }
+
+  const hx = x1 + dx * tMin;
+  const hy = y1 + dy * tMin;
+
+  // Verify rounded rectangle corners so grazing past a corner doesn't false-trigger
+  const outsideX = hx < rect.x || hx > rect.x + rect.w;
+  const outsideY = hy < rect.y || hy > rect.y + rect.h;
+  if (outsideX && outsideY) {
+    const cornerX = hx < rect.x ? rect.x : rect.x + rect.w;
+    const cornerY = hy < rect.y ? rect.y : rect.y + rect.h;
+    if (distancePointToSegment(cornerX, cornerY, x1, y1, x2, y2) > radius) {
+      return { collided: false, t: 1, x: x2, y: y2, normalX: 0, normalY: 0 };
+    }
+    const cd = Math.hypot(hx - cornerX, hy - cornerY) || 1;
+    nx = (hx - cornerX) / cd;
+    ny = (hy - cornerY) / cd;
+  }
+
+  return {
+    collided: true,
+    t: tMin,
+    x: hx,
+    y: hy,
+    normalX: nx,
+    normalY: ny,
+  };
+}
+
+export function segmentIntersectsCircle(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  cx: number,
+  cy: number,
+  radius: number
+): boolean {
+  return distancePointToSegment(cx, cy, x1, y1, x2, y2) <= radius;
+}
+
 export interface SlideResolutionResult {
   x: number;
   y: number;
@@ -143,31 +308,30 @@ export function resolveEntitySlidingCollisions(
       px += hit.pushX;
       py += hit.pushY;
 
-      // Project velocity onto tangent if moving into the surface so player slides smoothly
       const vn = nvx * hit.normalX + nvy * hit.normalY;
       if (vn < 0) {
         nvx -= vn * hit.normalX;
         nvy -= vn * hit.normalY;
       }
 
-      // Corner nudge: if grazing an obstacle corner cleanly, apply slight tangential glide
+      // Corner nudge only when actively moving tangentially past a corner
       const isCornerNormal =
         Math.abs(hit.normalX) > 0.2 && Math.abs(hit.normalY) > 0.2;
       if (isCornerNormal) {
         const tx = -hit.normalY;
         const ty = hit.normalX;
         const vt = vx * tx + vy * ty;
-        const sign = vt >= 0 ? 1 : -1;
-        px += tx * sign * 0.65;
-        py += ty * sign * 0.65;
+        if (Math.abs(vt) > 1) {
+          const sign = vt > 0 ? 1 : -1;
+          px += tx * sign * 0.65;
+          py += ty * sign * 0.65;
+        }
       }
     }
 
-    // Smooth wall + doorway funneling clamp
     const clamped = clampEntityToRoom(px, py, radius, doors, doorsLocked);
     if (clamped.x !== px) {
       collided = true;
-      // Gently funnel toward open east/west doorway center if close to door jamb
       if (!doorsLocked) {
         const cy = WORLD.ROOM_HEIGHT / 2;
         const nearEast = doors.east && px > WORLD.ROOM_WIDTH / 2;
@@ -183,7 +347,6 @@ export function resolveEntitySlidingCollisions(
     }
     if (clamped.y !== py) {
       collided = true;
-      // Gently funnel toward open north/south doorway center if close to door jamb
       if (!doorsLocked) {
         const cx = WORLD.ROOM_WIDTH / 2;
         const nearNorth = doors.north && py < WORLD.ROOM_HEIGHT / 2;
@@ -277,7 +440,6 @@ export function raycastRoomEndpoint(
   const minY = wt;
   const maxY = WORLD.ROOM_HEIGHT - wt;
 
-  // Compute distance to room inner wall
   let bestT = 1400;
   if (dx > 1e-6) bestT = Math.min(bestT, (maxX - startX) / dx);
   else if (dx < -1e-6) bestT = Math.min(bestT, (minX - startX) / dx);
@@ -287,7 +449,8 @@ export function raycastRoomEndpoint(
   let hitObstacle: Obstacle | null = null;
 
   // Indestructible pillars stop the railgun beam; crates/barrels are pierced & damaged
-  for (const o of obstacles) {
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
     if (o.destructible) continue;
     let tmin = 0;
     let tmax = bestT;
@@ -331,30 +494,42 @@ export function hasLineOfSight(
   obstacles: Obstacle[]
 ): boolean {
   for (let i = 0; i < obstacles.length; i++) {
-    const o = obstacles[i];
-    if (segmentIntersectsRect(x1, y1, x2, y2, o)) {
+    if (segmentIntersectsRect(x1, y1, x2, y2, obstacles[i])) {
       return false;
     }
   }
   return true;
 }
 
-export function getDoorRect(dir: Direction): Rect {
-  const cx = WORLD.ROOM_WIDTH / 2;
-  const cy = WORLD.ROOM_HEIGHT / 2;
-  const wt = WORLD.WALL_THICKNESS;
-  const dw = WORLD.DOOR_WIDTH;
+const DOOR_RECTS: Record<Direction, Rect> = {
+  north: {
+    x: WORLD.ROOM_WIDTH / 2 - WORLD.DOOR_WIDTH / 2,
+    y: 0,
+    w: WORLD.DOOR_WIDTH,
+    h: WORLD.WALL_THICKNESS,
+  },
+  south: {
+    x: WORLD.ROOM_WIDTH / 2 - WORLD.DOOR_WIDTH / 2,
+    y: WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS,
+    w: WORLD.DOOR_WIDTH,
+    h: WORLD.WALL_THICKNESS,
+  },
+  west: {
+    x: 0,
+    y: WORLD.ROOM_HEIGHT / 2 - WORLD.DOOR_WIDTH / 2,
+    w: WORLD.WALL_THICKNESS,
+    h: WORLD.DOOR_WIDTH,
+  },
+  east: {
+    x: WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS,
+    y: WORLD.ROOM_HEIGHT / 2 - WORLD.DOOR_WIDTH / 2,
+    w: WORLD.WALL_THICKNESS,
+    h: WORLD.DOOR_WIDTH,
+  },
+};
 
-  switch (dir) {
-    case 'north':
-      return { x: cx - dw / 2, y: 0, w: dw, h: wt };
-    case 'south':
-      return { x: cx - dw / 2, y: WORLD.ROOM_HEIGHT - wt, w: dw, h: wt };
-    case 'west':
-      return { x: 0, y: cy - dw / 2, w: wt, h: dw };
-    case 'east':
-      return { x: WORLD.ROOM_WIDTH - wt, y: cy - dw / 2, w: wt, h: dw };
-  }
+export function getDoorRect(dir: Direction): Rect {
+  return DOOR_RECTS[dir];
 }
 
 export function getOppositeDirection(dir: Direction): Direction {

@@ -200,6 +200,7 @@ export interface PlayerEntity {
   invulnTimer: number;
   hitFlash: number;
   recoilOffset: number;
+  muzzleFlash: number;
   walkPhase: number;
   afterimages: Afterimage[];
 }
@@ -256,7 +257,7 @@ export interface ProjectileEntity {
   homingStrength: number;
   knockbackForce?: number;
   explosiveRadius?: number;
-  hitIds: Set<number>;
+  hitIds: Set<number> | null;
   life: number;
   maxLife: number;
   trailX: number;

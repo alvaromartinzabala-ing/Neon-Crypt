@@ -9,6 +9,8 @@ import {
   RoomData,
   RoomType,
   UpgradeId,
+  Vec2,
+  WeaponId,
   WORLD,
 } from './types';
 import { ALL_UPGRADE_IDS, UPGRADE_CATALOG } from './upgrades';
@@ -30,7 +32,7 @@ export function roomKey(gx: number, gy: number): string {
   return `${gx},${gy}`;
 }
 
-const DIR_OFFSETS: Array<{ dir: Direction; opp: Direction; dx: number; dy: number }> = [
+const DIR_OFFSETS: ReadonlyArray<{ dir: Direction; opp: Direction; dx: number; dy: number }> = [
   { dir: 'north', opp: 'south', dx: 0, dy: -1 },
   { dir: 'south', opp: 'north', dx: 0, dy: 1 },
   { dir: 'east', opp: 'west', dx: 1, dy: 0 },
@@ -81,18 +83,101 @@ function createObstacle(
   };
 }
 
+export function isFloorPointClear(
+  x: number,
+  y: number,
+  obstacles: Obstacle[],
+  clearance = 38
+): boolean {
+  const wt = WORLD.WALL_THICKNESS + clearance;
+  if (
+    x < wt ||
+    x > WORLD.ROOM_WIDTH - wt ||
+    y < wt ||
+    y > WORLD.ROOM_HEIGHT - wt
+  ) {
+    return false;
+  }
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
+    if (
+      x > o.x - clearance &&
+      x < o.x + o.w + clearance &&
+      y > o.y - clearance &&
+      y < o.y + o.h + clearance
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Finds the nearest unobstructed floor position around (preferX, preferY),
+ * preventing reward chests or relocated spawns from appearing inside pillars.
+ */
+export function findClearFloorPoint(
+  preferX: number,
+  preferY: number,
+  obstacles: Obstacle[],
+  clearance = 38
+): Vec2 {
+  if (isFloorPointClear(preferX, preferY, obstacles, clearance)) {
+    return { x: preferX, y: preferY };
+  }
+
+  const offsets: ReadonlyArray<[number, number]> = [
+    [0, 105],
+    [0, -105],
+    [-130, 0],
+    [130, 0],
+    [-130, -105],
+    [130, -105],
+    [-130, 105],
+    [130, 105],
+    [0, 165],
+    [0, -165],
+  ];
+
+  for (let i = 0; i < offsets.length; i++) {
+    const cx = preferX + offsets[i][0];
+    const cy = preferY + offsets[i][1];
+    if (isFloorPointClear(cx, cy, obstacles, clearance)) {
+      return { x: cx, y: cy };
+    }
+  }
+
+  for (let r = 80; r <= 240; r += 40) {
+    for (let a = 0; a < 12; a++) {
+      const ang = (a / 12) * Math.PI * 2;
+      const cx = preferX + Math.cos(ang) * r;
+      const cy = preferY + Math.sin(ang) * r;
+      if (isFloorPointClear(cx, cy, obstacles, clearance)) {
+        return { x: cx, y: cy };
+      }
+    }
+  }
+
+  return { x: WORLD.ROOM_WIDTH / 2, y: WORLD.ROOM_HEIGHT / 2 };
+}
+
 export function createShopPedestals(
   roomKeyStr: string,
   rerollCount: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  excludeUpgradeId?: UpgradeId,
+  excludeWeaponId?: WeaponId
 ): Pedestal[] {
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
 
+  const upgradePool = excludeUpgradeId
+    ? ALL_UPGRADE_IDS.filter((id) => id !== excludeUpgradeId)
+    : ALL_UPGRADE_IDS;
   const upgradeId: UpgradeId =
-    ALL_UPGRADE_IDS[Math.floor(rng() * ALL_UPGRADE_IDS.length)] ?? 'overclock';
+    upgradePool[Math.floor(rng() * upgradePool.length)] ?? 'overclock';
   const upgradeDef = UPGRADE_CATALOG[upgradeId];
-  const weaponId = rollSpecialWeaponId(undefined, rng);
+  const weaponId = rollSpecialWeaponId(excludeWeaponId, rng);
   const weaponDef = WEAPON_CATALOG[weaponId];
 
   const rerollCost = 8 + rerollCount * 4;
@@ -105,8 +190,8 @@ export function createShopPedestals(
       y: cy - 42,
       radius: 26,
       collected: false,
-      label: 'CURACIÓN +1♥',
-      sublabel: 'Restaura 1 corazón',
+      label: 'CURAR +1♥',
+      sublabel: '+1 Corazón',
       cost: 10,
       pulse: 0,
       chargeProgress: 0,
@@ -118,8 +203,8 @@ export function createShopPedestals(
       y: cy - 42,
       radius: 26,
       collected: false,
-      label: 'ESCUDO ENERGÍA',
-      sublabel: 'Bloquea 1 impacto',
+      label: 'ESCUDO',
+      sublabel: 'Bloquea 1 golpe',
       cost: 14,
       pulse: 1.2,
       chargeProgress: 0,
@@ -131,8 +216,8 @@ export function createShopPedestals(
       y: cy - 42,
       radius: 26,
       collected: false,
-      label: upgradeDef.name.toUpperCase(),
-      sublabel: 'Mejora pasiva',
+      label: upgradeDef.shortLabel.toUpperCase(),
+      sublabel: upgradeDef.name,
       cost: 18,
       upgradeId,
       pulse: 2.4,
@@ -159,8 +244,8 @@ export function createShopPedestals(
       y: cy + 128,
       radius: 24,
       collected: false,
-      label: 'REROLL TIENDA',
-      sublabel: 'Cambia stock',
+      label: 'REROLL',
+      sublabel: 'Nuevo stock',
       cost: rerollCost,
       pulse: 0.7,
       chargeProgress: 0,
@@ -175,7 +260,6 @@ function generateCombatObstacles(roomKeyStr: string, rng: () => number): Obstacl
   const obstacles: Obstacle[] = [];
 
   if (pattern === 0) {
-    // 4 symmetric pillars + central explosive barrels + crates
     const offsets = [
       [-230, -130],
       [230, -130],
@@ -192,7 +276,6 @@ function generateCombatObstacles(roomKeyStr: string, rng: () => number): Obstacl
       createObstacle(`${roomKeyStr}-b1`, cx + 42, cy - 22, 44, 44, 'barrel')
     );
   } else if (pattern === 1) {
-    // Twin diagonal barricades with explosive barrels flanking
     obstacles.push(
       createObstacle(`${roomKeyStr}-p0`, cx - 210, cy - 110, 72, 56, 'pillar'),
       createObstacle(`${roomKeyStr}-p1`, cx + 138, cy + 54, 72, 56, 'pillar'),
@@ -202,7 +285,6 @@ function generateCombatObstacles(roomKeyStr: string, rng: () => number): Obstacl
       createObstacle(`${roomKeyStr}-b1`, cx - 199, cy + 88, 44, 44, 'barrel')
     );
   } else if (pattern === 2) {
-    // Central cyber monolith + flanking crates and explosive barrels
     obstacles.push(
       createObstacle(`${roomKeyStr}-p0`, cx - 44, cy - 44, 88, 88, 'pillar'),
       createObstacle(`${roomKeyStr}-b0`, cx - 250, cy - 22, 44, 44, 'barrel'),
@@ -211,7 +293,6 @@ function generateCombatObstacles(roomKeyStr: string, rng: () => number): Obstacl
       createObstacle(`${roomKeyStr}-c1`, cx - 28, cy + 127, 56, 48, 'crate')
     );
   } else if (pattern === 3) {
-    // Four quadrant cover with 2 explosive barrels
     obstacles.push(
       createObstacle(`${roomKeyStr}-p0`, cx - 250, cy - 145, 64, 56, 'pillar'),
       createObstacle(`${roomKeyStr}-c0`, cx + 186, cy - 145, 64, 56, 'crate'),
@@ -221,7 +302,6 @@ function generateCombatObstacles(roomKeyStr: string, rng: () => number): Obstacl
       createObstacle(`${roomKeyStr}-b1`, cx - 22, cy + 76, 44, 44, 'barrel')
     );
   } else {
-    // Parallel cover walls + explosive hazard barrels in center flank
     obstacles.push(
       createObstacle(`${roomKeyStr}-p0`, cx - 175, cy - 120, 48, 96, 'pillar'),
       createObstacle(`${roomKeyStr}-p1`, cx + 127, cy + 24, 48, 96, 'pillar'),
@@ -243,16 +323,6 @@ function generateBossObstacles(roomKeyStr: string): Obstacle[] {
     createObstacle(`${roomKeyStr}-bp3`, cx + 234, cy + 104, 56, 56, 'pillar'),
     createObstacle(`${roomKeyStr}-bb0`, cx - 22, cy + 150, 44, 44, 'barrel'),
   ];
-}
-
-function isSafeSpawnPoint(x: number, y: number, obstacles: Obstacle[]): boolean {
-  const pad = 34;
-  for (const o of obstacles) {
-    if (x > o.x - pad && x < o.x + o.w + pad && y > o.y - pad && y < o.y + o.h + pad) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function generateCombatSpawns(
@@ -291,17 +361,17 @@ function generateCombatSpawns(
   const spawns: EnemySpawnSpec[] = [];
   for (const [ax, ay] of anchors) {
     if (spawns.length >= count) break;
-    const jitterX = (rng() - 0.5) * 40;
-    const jitterY = (rng() - 0.5) * 32;
-    const sx = ax + jitterX;
-    const sy = ay + jitterY;
-    if (!isSafeSpawnPoint(sx, sy, obstacles)) continue;
+    const sx = ax + (rng() - 0.5) * 40;
+    const sy = ay + (rng() - 0.5) * 32;
+    if (!isFloorPointClear(sx, sy, obstacles, 34)) continue;
     const kind = pool[Math.floor(rng() * pool.length)];
     spawns.push({ kind, x: sx, y: sy });
   }
 
   if (spawns.length < 2) {
-    spawns.push({ kind: 'rusher', x: 320, y: 220 }, { kind: 'shotgunner', x: 760, y: 440 });
+    const safeA = findClearFloorPoint(320, 220, obstacles, 34);
+    const safeB = findClearFloorPoint(760, 440, obstacles, 34);
+    spawns.push({ kind: 'rusher', x: safeA.x, y: safeA.y }, { kind: 'shotgunner', x: safeB.x, y: safeB.y });
   }
 
   return spawns;
@@ -312,8 +382,8 @@ export function generateDungeonFloor(
 ): DungeonFloor {
   const rng = createSeededRng(seed);
   const gridSize = WORLD.GRID_SIZE;
-  const center = Math.floor(gridSize / 2); // 3 on 7x7
-  const targetRooms = 10 + Math.floor(rng() * 3); // 10..12 rooms (within 9..12)
+  const center = Math.floor(gridSize / 2);
+  const targetRooms = 10 + Math.floor(rng() * 3);
 
   const rooms = new Map<string, RoomData>();
   const startKey = roomKey(center, center);
@@ -361,9 +431,7 @@ export function generateDungeonFloor(
     }
 
     const chosen = candidates[Math.floor(rng() * candidates.length)];
-    const nx = current.gx + chosen.dx;
-    const ny = current.gy + chosen.dy;
-    const nextRoom = createEmptyRoom(nx, ny);
+    const nextRoom = createEmptyRoom(current.gx + chosen.dx, current.gy + chosen.dy);
     rooms.set(nextRoom.key, nextRoom);
     frontier.push(nextRoom);
   }
@@ -378,7 +446,6 @@ export function generateDungeonFloor(
     }
   }
 
-  // BFS distances from Start
   const queue: RoomData[] = [startRoom];
   const visitedBfs = new Set<string>([startKey]);
   startRoom.distance = 0;
@@ -405,7 +472,7 @@ export function generateDungeonFloor(
 
   const nonStartRooms = Array.from(rooms.values()).filter((r) => r.key !== startKey);
 
-  // 1. Boss room: farthest room from start (tie-break: dead-end leaf)
+  // 1. Boss room: farthest room from start
   nonStartRooms.sort((a, b) => {
     if (b.distance !== a.distance) return b.distance - a.distance;
     return getDegree(a) - getDegree(b);
@@ -414,7 +481,7 @@ export function generateDungeonFloor(
   bossRoom.type = 'boss';
   const bossKey = bossRoom.key;
 
-  // 2. Guaranteed Shop room (prefer dead-end or mid-distance room, never start/boss)
+  // 2. Guaranteed Shop room
   const shopCandidates = nonStartRooms
     .filter((r) => r.key !== bossKey)
     .sort((a, b) => {
@@ -428,7 +495,7 @@ export function generateDungeonFloor(
   shopRoom.pedestals = createShopPedestals(shopRoom.key, 0, rng);
   const shopKey = shopRoom.key;
 
-  // 3. 1-2 Treasure rooms (leaves 6-8 combat rooms)
+  // 3. 1-2 Treasure rooms
   const desiredTreasures = rooms.size >= 12 ? 2 : 1;
   const treasureCandidates = nonStartRooms
     .filter((r) => r.key !== bossKey && r.key !== shopKey)
@@ -454,7 +521,7 @@ export function generateDungeonFloor(
         y: WORLD.ROOM_HEIGHT / 2,
         radius: 26,
         collected: false,
-        label: 'MEJORA GRATUITA',
+        label: 'MEJORA',
         sublabel: 'Elige 1 de 3',
         cost: 0,
         pulse: 0,
@@ -495,7 +562,6 @@ export function generateDungeonFloor(
     }
   }
 
-  // Reveal immediate neighbors of Start room
   for (const { dir, dx, dy } of DIR_OFFSETS) {
     if (startRoom.doors[dir]) {
       const adj = rooms.get(roomKey(startRoom.gx + dx, startRoom.gy + dy));
@@ -540,14 +606,14 @@ export function markRoomAndNeighborsDiscovered(floor: DungeonFloor, room: RoomDa
 export function getRoomTypeLabel(type: RoomType): string {
   switch (type) {
     case 'start':
-      return 'Sala Inicial';
+      return 'Inicio';
     case 'combat':
-      return 'Cámara de Combate';
+      return 'Combate';
     case 'treasure':
-      return 'Cámara del Tesoro';
+      return 'Tesoro';
     case 'shop':
-      return 'Sala de Tienda';
+      return 'Tienda';
     case 'boss':
-      return 'Cámara del Jefe';
+      return 'Jefe';
   }
 }

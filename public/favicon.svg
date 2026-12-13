@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="12" fill="#0d1017" />
+  <polygon
+    points="32,6 54.5,19 54.5,45 32,58 9.5,45 9.5,19"
+    fill="#101827"
+    stroke="#2ce6c5"
+    stroke-width="2.6"
+    stroke-linejoin="round"
+  />
+  <polygon
+    points="32,16 45.9,24 45.9,40 32,48 18.1,40 18.1,24"
+    fill="#1b0b16"
+    stroke="#f02d5e"
+    stroke-width="2.2"
+    stroke-linejoin="round"
+  />
+  <polygon points="32,22 40.5,32 32,42 23.5,32" fill="#29b6f6" />
+  <circle cx="32" cy="32" r="3.2" fill="#0d1017" />
+</svg>

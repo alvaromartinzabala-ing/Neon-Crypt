@@ -11,9 +11,10 @@ import {
   PlayerEntity,
   ProjectileEntity,
   RoomData,
+  RoomType,
   WORLD,
 } from './types';
-import { getDoorRect } from './physics';
+import { dist, getDoorRect } from './physics';
 import { WEAPON_CATALOG } from './weapons';
 
 export interface RenderState {
@@ -41,6 +42,67 @@ export interface ViewportTransform {
   offsetY: number;
   width: number;
   height: number;
+}
+
+const DIRECTIONS: readonly Direction[] = ['north', 'south', 'east', 'west'];
+
+const FLOOR_CORNERS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [WORLD.WALL_THICKNESS + 12, WORLD.WALL_THICKNESS + 12, 1, 1],
+  [WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 12, WORLD.WALL_THICKNESS + 12, -1, 1],
+  [WORLD.WALL_THICKNESS + 12, WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 12, 1, -1],
+  [WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 12, WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 12, -1, -1],
+];
+
+const TITLE_SATELLITES = [
+  { offset: 0, dist: 148, color: COLORS.ORBITER, sides: 8, r: 12 },
+  { offset: 2.1, dist: 148, color: COLORS.SNIPER, sides: 3, r: 12 },
+  { offset: 4.2, dist: 148, color: COLORS.SHOTGUNNER, sides: 6, r: 12 },
+] as const;
+
+interface AmbientMote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  phase: number;
+}
+
+const AMBIENT_MOTES: readonly AmbientMote[] = Array.from({ length: 18 }, (_, i) => ({
+  x: ((i * 193) % (WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS * 2)) + WORLD.WALL_THICKNESS,
+  y: ((i * 137) % (WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS * 2)) + WORLD.WALL_THICKNESS,
+  vx: ((i % 3) - 1) * 10 + 6,
+  vy: -8 - (i % 4) * 3,
+  size: 1.5 + (i % 3) * 0.7,
+  phase: i * 0.9,
+}));
+
+// Module-level cached Path2D & CanvasGradients to avoid per-frame allocations
+let cachedGridPath: Path2D | null = null;
+let cachedFloorGrad: CanvasGradient | null = null;
+let cachedLowHpGrad: CanvasGradient | null = null;
+let cachedLowHpW = 0;
+let cachedLowHpH = 0;
+let cachedTitleScrim: CanvasGradient | null = null;
+let cachedTitleScrimW = 0;
+let cachedTitleScrimH = 0;
+
+function getGridPath(): Path2D | null {
+  if (cachedGridPath || typeof Path2D === 'undefined') return cachedGridPath;
+  const W = WORLD.ROOM_WIDTH;
+  const H = WORLD.ROOM_HEIGHT;
+  const wt = WORLD.WALL_THICKNESS;
+  const path = new Path2D();
+  for (let x = wt; x <= W - wt; x += WORLD.TILE_SIZE) {
+    path.moveTo(x, wt);
+    path.lineTo(x, H - wt);
+  }
+  for (let y = wt; y <= H - wt; y += WORLD.TILE_SIZE) {
+    path.moveTo(wt, y);
+    path.lineTo(W - wt, y);
+  }
+  cachedGridPath = path;
+  return cachedGridPath;
 }
 
 export function computeViewportTransform(
@@ -77,6 +139,13 @@ function drawPolygon(
   ctx.closePath();
 }
 
+function getRoomAccent(type: RoomType): string {
+  if (type === 'boss') return COLORS.WALL_EDGE_BOSS;
+  if (type === 'treasure') return COLORS.WALL_EDGE_TREASURE;
+  if (type === 'shop') return COLORS.WALL_EDGE_SHOP;
+  return COLORS.WALL_EDGE;
+}
+
 function drawFloorAndWalls(
   ctx: CanvasRenderingContext2D,
   room: RoomData,
@@ -86,15 +155,7 @@ function drawFloorAndWalls(
   const W = WORLD.ROOM_WIDTH;
   const H = WORLD.ROOM_HEIGHT;
   const wt = WORLD.WALL_THICKNESS;
-
-  const wallAccent =
-    room.type === 'boss'
-      ? COLORS.WALL_EDGE_BOSS
-      : room.type === 'treasure'
-        ? COLORS.WALL_EDGE_TREASURE
-        : room.type === 'shop'
-          ? COLORS.WALL_EDGE_SHOP
-          : COLORS.WALL_EDGE;
+  const wallAccent = getRoomAccent(room.type);
 
   ctx.fillStyle = COLORS.WALL_FILL;
   ctx.fillRect(0, 0, W, H);
@@ -102,39 +163,56 @@ function drawFloorAndWalls(
   ctx.fillStyle = COLORS.FLOOR;
   ctx.fillRect(wt, wt, W - wt * 2, H - wt * 2);
 
-  // Subtle geometric cyber grid (#121622)
+  // Subtle floor spotlight & perimeter depth (cached once)
+  if (!cachedFloorGrad) {
+    cachedFloorGrad = ctx.createRadialGradient(
+      W / 2,
+      H / 2,
+      60,
+      W / 2,
+      H / 2,
+      W * 0.54
+    );
+    cachedFloorGrad.addColorStop(0, 'rgba(56, 189, 248, 0.04)');
+    cachedFloorGrad.addColorStop(0.65, 'rgba(9, 11, 16, 0)');
+    cachedFloorGrad.addColorStop(1, 'rgba(4, 6, 10, 0.42)');
+  }
+  ctx.fillStyle = cachedFloorGrad;
+  ctx.fillRect(wt, wt, W - wt * 2, H - wt * 2);
+
+  // Geometric cyber grid
   ctx.strokeStyle = COLORS.GRID;
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = wt; x <= W - wt; x += WORLD.TILE_SIZE) {
-    ctx.moveTo(x, wt);
-    ctx.lineTo(x, H - wt);
+  const gridPath = getGridPath();
+  if (gridPath) {
+    ctx.stroke(gridPath);
+  } else {
+    ctx.beginPath();
+    for (let x = wt; x <= W - wt; x += WORLD.TILE_SIZE) {
+      ctx.moveTo(x, wt);
+      ctx.lineTo(x, H - wt);
+    }
+    for (let y = wt; y <= H - wt; y += WORLD.TILE_SIZE) {
+      ctx.moveTo(wt, y);
+      ctx.lineTo(W - wt, y);
+    }
+    ctx.stroke();
   }
-  for (let y = wt; y <= H - wt; y += WORLD.TILE_SIZE) {
-    ctx.moveTo(wt, y);
-    ctx.lineTo(W - wt, y);
-  }
-  ctx.stroke();
 
   // Floor corner brackets
   ctx.strokeStyle =
     room.type === 'boss'
-      ? 'rgba(244, 63, 94, 0.22)'
+      ? 'rgba(244, 63, 94, 0.24)'
       : room.type === 'treasure'
-        ? 'rgba(245, 158, 11, 0.24)'
+        ? 'rgba(245, 158, 11, 0.26)'
         : room.type === 'shop'
-          ? 'rgba(16, 185, 129, 0.24)'
-          : 'rgba(45, 212, 191, 0.16)';
+          ? 'rgba(16, 185, 129, 0.26)'
+          : 'rgba(45, 212, 191, 0.18)';
   ctx.lineWidth = 2;
   const bLen = 28;
-  const corners = [
-    [wt + 12, wt + 12, 1, 1],
-    [W - wt - 12, wt + 12, -1, 1],
-    [wt + 12, H - wt - 12, 1, -1],
-    [W - wt - 12, H - wt - 12, -1, -1],
-  ];
   ctx.beginPath();
-  for (const [cx, cy, sx, sy] of corners) {
+  for (let i = 0; i < FLOOR_CORNERS.length; i++) {
+    const [cx, cy, sx, sy] = FLOOR_CORNERS[i];
     ctx.moveTo(cx + sx * bLen, cy);
     ctx.lineTo(cx, cy);
     ctx.lineTo(cx, cy + sy * bLen);
@@ -151,8 +229,20 @@ function drawFloorAndWalls(
     drawShopFloorEmblem(ctx);
   }
 
+  // Ambient floating cyber motes
+  const innerW = W - wt * 2;
+  const innerH = H - wt * 2;
+  ctx.fillStyle = wallAccent;
+  for (let i = 0; i < AMBIENT_MOTES.length; i++) {
+    const m = AMBIENT_MOTES[i];
+    const mx = wt + ((((m.x - wt + time * m.vx) % innerW) + innerW) % innerW);
+    const my = wt + ((((m.y - wt + time * m.vy) % innerH) + innerH) % innerH);
+    ctx.globalAlpha = 0.08 + 0.08 * Math.sin(time * 2 + m.phase);
+    ctx.fillRect(mx, my, m.size, m.size);
+  }
+  ctx.globalAlpha = 1;
+
   // Inner wall glowing border (fast 2-pass neon glow)
-  ctx.save();
   ctx.strokeStyle = wallAccent;
   ctx.globalAlpha = 0.22;
   ctx.lineWidth = 8;
@@ -160,14 +250,13 @@ function drawFloorAndWalls(
   ctx.globalAlpha = 1;
   ctx.lineWidth = 2.4;
   ctx.strokeRect(wt, wt, W - wt * 2, H - wt * 2);
-  ctx.restore();
 
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(2, 2, W - 4, H - 4);
 
-  const dirs: Direction[] = ['north', 'south', 'east', 'west'];
-  for (const dir of dirs) {
+  for (let i = 0; i < DIRECTIONS.length; i++) {
+    const dir = DIRECTIONS[i];
     if (!room.doors[dir]) continue;
     const rect = getDoorRect(dir);
     const horizontal = dir === 'north' || dir === 'south';
@@ -186,7 +275,6 @@ function drawFloorAndWalls(
 
     if (doorsLocked) {
       const pulse = 0.72 + Math.sin(time * 9) * 0.25;
-      ctx.save();
       ctx.strokeStyle = COLORS.DOOR_LOCKED;
       ctx.beginPath();
       if (horizontal) {
@@ -210,9 +298,8 @@ function drawFloorAndWalls(
       ctx.globalAlpha = pulse;
       ctx.lineWidth = 2.8;
       ctx.stroke();
-      ctx.restore();
+      ctx.globalAlpha = 1;
     } else {
-      ctx.save();
       ctx.strokeStyle = COLORS.DOOR_OPEN;
       const cx = rect.x + rect.w / 2;
       const cy = rect.y + rect.h / 2;
@@ -242,9 +329,27 @@ function drawFloorAndWalls(
       ctx.globalAlpha = 1;
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      ctx.restore();
     }
   }
+}
+
+function drawKeycap(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  label: string,
+  w = 30
+): void {
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+  ctx.fillStyle = 'rgba(18, 22, 34, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - 14, w, 28, 5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.48)';
+  ctx.font = '600 11px "JetBrains Mono", monospace';
+  ctx.fillText(label, x, y + 1);
 }
 
 function drawStartRoomFloorGuide(ctx: CanvasRenderingContext2D): void {
@@ -258,51 +363,29 @@ function drawStartRoomFloorGuide(ctx: CanvasRenderingContext2D): void {
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 52, 0, Math.PI * 2);
   ctx.stroke();
 
-  const wx = cx - 230;
+  // Compact diegetic keycap clusters (no verbose floor paragraphs)
+  const wx = cx - 220;
   const wy = cy;
-  const drawKey = (x: number, y: number, label: string, w = 32) => {
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-    ctx.fillStyle = 'rgba(18, 22, 34, 0.65)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(x - w / 2, y - 15, w, 30, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
-    ctx.font = '600 12px "JetBrains Mono", monospace';
-    ctx.fillText(label, x, y + 1);
-  };
+  drawKeycap(ctx, wx, wy - 18, 'W');
+  drawKeycap(ctx, wx - 34, wy + 16, 'A');
+  drawKeycap(ctx, wx, wy + 16, 'S');
+  drawKeycap(ctx, wx + 34, wy + 16, 'D');
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.34)';
+  ctx.font = '600 10px "JetBrains Mono", monospace';
+  ctx.fillText('MOVER', wx, wy + 46);
 
-  drawKey(wx, wy - 20, 'W');
-  drawKey(wx - 36, wy + 16, 'A');
-  drawKey(wx, wy + 16, 'S');
-  drawKey(wx + 36, wy + 16, 'D');
-
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.36)';
-  ctx.font = '600 11px "DM Sans", sans-serif';
-  ctx.fillText('MOVER', wx, wy + 52);
-
-  const rx = cx + 230;
+  const rx = cx + 220;
   const ry = cy;
-  drawKey(rx, ry - 26, 'CLIC IZQ', 94);
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.36)';
-  ctx.font = '600 11px "DM Sans", sans-serif';
-  ctx.fillText('DISPARAR', rx, ry + 2);
+  drawKeycap(ctx, rx, ry - 20, 'LMB', 52);
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.34)';
+  ctx.fillText('DISPARO', rx, ry + 5);
 
-  drawKey(rx, ry + 32, 'ESPACIO / SHIFT', 132);
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.44)';
-  ctx.fillText('DASH (INVULNERABLE)', rx, ry + 58);
-
-  drawKey(rx, ry + 86, 'Q / E · RUEDA', 118);
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.36)';
-  ctx.fillText('CAMBIAR ARMA', rx, ry + 112);
-
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
-  ctx.font = '600 12px "DM Sans", sans-serif';
-  ctx.fillText('CRUZA UNA PUERTA ILUMINADA O USA EL MINIMAPA PARA VIAJAR', cx, WORLD.ROOM_HEIGHT - 84);
+  drawKeycap(ctx, rx, ry + 34, 'ESPACIO', 82);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+  ctx.fillText('DASH', rx, ry + 59);
 
   ctx.restore();
 }
@@ -311,7 +394,7 @@ function drawBossFloorEmblem(ctx: CanvasRenderingContext2D, time: number): void 
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
   ctx.save();
-  ctx.strokeStyle = 'rgba(244, 63, 94, 0.16)';
+  ctx.strokeStyle = 'rgba(244, 63, 94, 0.18)';
   ctx.lineWidth = 2;
   drawPolygon(ctx, cx, cy, 130, 8, time * 0.12);
   ctx.stroke();
@@ -333,30 +416,28 @@ function drawTreasureFloorEmblem(ctx: CanvasRenderingContext2D, time: number): v
 
 function drawShopFloorEmblem(ctx: CanvasRenderingContext2D): void {
   const cx = WORLD.ROOM_WIDTH / 2;
+  const top = WORLD.ROOM_HEIGHT / 2 - 110;
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-  ctx.font = '700 13px "JetBrains Mono", monospace';
-  ctx.fillText('MERCADO DE DATOS — PÁRATE SOBRE UN PEDESTAL O PULSA [F] PARA COMPRAR', cx, 110);
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.26)';
+  ctx.font = '700 11px "JetBrains Mono", monospace';
+  ctx.fillText('MERCADO · [F]', cx, top - 14);
 
-  ctx.strokeStyle = 'rgba(16, 185, 129, 0.16)';
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.18)';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(cx - 330, WORLD.ROOM_HEIGHT / 2 - 110, 660, 145);
+  ctx.strokeRect(cx - 330, top, 660, 145);
   ctx.restore();
 }
 
 function drawObstacles(ctx: CanvasRenderingContext2D, obstacles: Obstacle[], time: number): void {
   for (let i = 0; i < obstacles.length; i++) {
     const o = obstacles[i];
-    ctx.save();
     if (o.kind === 'barrel') {
-      // Explosive cyber hazard canister
       const cx = o.x + o.w / 2;
       const cy = o.y + o.h / 2;
       const r = Math.min(o.w, o.h) / 2;
       const pulse = 0.65 + Math.sin(time * 7) * 0.35;
 
-      // Warning halo
       ctx.fillStyle = `rgba(249, 115, 22, ${0.1 * pulse})`;
       ctx.beginPath();
       ctx.arc(cx, cy, r + 7, 0, Math.PI * 2);
@@ -369,14 +450,12 @@ function drawObstacles(ctx: CanvasRenderingContext2D, obstacles: Obstacle[], tim
       ctx.fill();
       ctx.stroke();
 
-      // Inner hazard ring
       ctx.strokeStyle = COLORS.BARREL_CORE;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(cx, cy, r * 0.56, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Glowing explosive core
       ctx.fillStyle = o.hitFlash > 0 ? '#ffffff' : `rgba(239, 68, 68, ${0.7 + pulse * 0.3})`;
       ctx.beginPath();
       ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
@@ -397,8 +476,7 @@ function drawObstacles(ctx: CanvasRenderingContext2D, obstacles: Obstacle[], tim
       ctx.lineTo(o.x + 7, o.y + o.h - 7);
       ctx.stroke();
 
-      const ratio = o.hp / o.maxHp;
-      if (ratio < 0.7) {
+      if (o.hp / o.maxHp < 0.7) {
         ctx.strokeStyle = '#fbbf24';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -420,7 +498,6 @@ function drawObstacles(ctx: CanvasRenderingContext2D, obstacles: Obstacle[], tim
       ctx.lineWidth = 1;
       ctx.strokeRect(o.x + 10, o.y + 10, o.w - 20, o.h - 20);
     }
-    ctx.restore();
   }
 }
 
@@ -440,24 +517,66 @@ function getPedestalAccent(ped: Pedestal): string {
   }
 }
 
+function drawWeaponPedestalGlyph(
+  ctx: CanvasRenderingContext2D,
+  weaponId: Pedestal['weaponId'],
+  accent: string
+): void {
+  if (weaponId === 'railgun') {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-14, -3);
+    ctx.lineTo(13, -3);
+    ctx.moveTo(-14, 3);
+    ctx.lineTo(9, 3);
+    ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(8, -5, 6, 6);
+  } else if (weaponId === 'plasma_launcher') {
+    ctx.fillStyle = '#090b10';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.fillRect(-13, -5, 17, 10);
+    ctx.strokeRect(-13, -5, 17, 10);
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(10, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = accent;
+    ctx.fillRect(-13, -4, 15, 7);
+    ctx.strokeStyle = '#fdba74';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(4, -5);
+    ctx.lineTo(13, -8);
+    ctx.moveTo(4, 0);
+    ctx.lineTo(14, 0);
+    ctx.moveTo(4, 5);
+    ctx.lineTo(13, 8);
+    ctx.stroke();
+  }
+}
+
 function drawPedestals(
   ctx: CanvasRenderingContext2D,
   pedestals: Pedestal[],
-  playerShards: number,
+  player: PlayerEntity,
   time: number
 ): void {
   for (let i = 0; i < pedestals.length; i++) {
     const ped = pedestals[i];
     const { x, y, collected } = ped;
     const accent = getPedestalAccent(ped);
-    const canAfford = ped.cost === 0 || playerShards >= ped.cost;
+    const canAfford = ped.cost === 0 || player.shards >= ped.cost;
+    const near = !collected && dist(player.x, player.y, x, y) <= ped.radius + player.radius + 14;
 
     ctx.save();
 
-    // Base octagon
     ctx.fillStyle = '#141926';
     ctx.strokeStyle = collected ? '#334155' : accent;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = near ? 2.6 : 2;
     drawPolygon(ctx, x, y, 27, 8, Math.PI / 8);
     ctx.fill();
     ctx.stroke();
@@ -465,13 +584,13 @@ function drawPedestals(
     if (!collected) {
       const bob = Math.sin(time * 4 + ped.pulse) * 3.5;
 
-      // Soft ambient aura
-      ctx.fillStyle = `${accent}1c`;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = near ? 0.18 : 0.1;
       ctx.beginPath();
       ctx.arc(x, y, 39, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
 
-      // Stand-to-buy radial progress ring
       if (ped.chargeProgress > 0.01) {
         ctx.strokeStyle = canAfford ? '#34d399' : '#fb7185';
         ctx.lineWidth = 3.5;
@@ -486,7 +605,6 @@ function drawPedestals(
         ctx.stroke();
       }
 
-      // Floating center emblem matched to item type
       ctx.save();
       ctx.translate(x, y - 5 + bob);
       ctx.strokeStyle = accent;
@@ -494,7 +612,6 @@ function drawPedestals(
       ctx.lineWidth = 2;
 
       if (ped.kind === 'shop_heal') {
-        // Plus heart symbol
         ctx.fillStyle = accent;
         ctx.fillRect(-3.5, -10, 7, 20);
         ctx.fillRect(-10, -3.5, 20, 7);
@@ -517,13 +634,7 @@ function drawPedestals(
         ctx.closePath();
         ctx.fill();
       } else if (ped.kind === 'weapon_free' || ped.kind === 'shop_weapon') {
-        // Stylized horizontal weapon silhouette
-        ctx.fillStyle = accent;
-        ctx.fillRect(-13, -4, 26, 7);
-        ctx.fillStyle = '#e0f2fe';
-        ctx.fillRect(-5, -2, 16, 3);
-        ctx.fillStyle = accent;
-        ctx.fillRect(-9, 3, 6, 6);
+        drawWeaponPedestalGlyph(ctx, ped.weaponId, accent);
       } else {
         ctx.fillStyle = '#fef08a';
         drawPolygon(ctx, 0, 0, 12, 4, time * 1.5);
@@ -532,7 +643,6 @@ function drawPedestals(
       }
       ctx.restore();
 
-      // Item title & price readout
       ctx.textAlign = 'center';
       ctx.font = '700 11px "JetBrains Mono", monospace';
       ctx.fillStyle = '#f1f5f9';
@@ -541,8 +651,14 @@ function drawPedestals(
       if (ped.cost > 0) {
         ctx.font = '700 12px "JetBrains Mono", monospace';
         ctx.fillStyle = canAfford ? COLORS.SHARD : '#fb7185';
-        ctx.fillText(`${ped.cost} ◆`, x, y + 59);
-      } else if (ped.sublabel) {
+        ctx.fillText(`${ped.cost} ◆`, x, y + 58);
+
+        if (near && canAfford) {
+          ctx.font = '700 10px "JetBrains Mono", monospace';
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillText('[F]', x, y - 38);
+        }
+      } else if (ped.sublabel && near) {
         ctx.font = '600 10px "DM Sans", sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.fillText(ped.sublabel, x, y + 58);
@@ -551,7 +667,7 @@ function drawPedestals(
       ctx.textAlign = 'center';
       ctx.font = '600 10px "JetBrains Mono", monospace';
       ctx.fillStyle = '#475569';
-      ctx.fillText('AGOTADO', x, y + 42);
+      ctx.fillText('—', x, y + 42);
     }
 
     ctx.restore();
@@ -559,63 +675,62 @@ function drawPedestals(
 }
 
 function drawPickups(ctx: CanvasRenderingContext2D, pickups: PickupEntity[], time: number): void {
+  ctx.save();
   for (let i = 0; i < pickups.length; i++) {
     const item = pickups[i];
-    const bob = Math.sin(time * 6 + item.id) * 2.5;
-    ctx.save();
-    ctx.translate(item.x, item.y + bob);
+    const px = item.x;
+    const py = item.y + Math.sin(time * 6 + item.id) * 2.5;
 
     if (item.kind === 'shard') {
-      // Glowing emerald Data Shard crystal
       ctx.fillStyle = 'rgba(52, 211, 153, 0.25)';
       ctx.beginPath();
-      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.arc(px, py, 10, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.rotate(Math.sin(time * 4 + item.id) * 0.25);
+      const tilt = Math.sin(time * 4 + item.id) * 0.25;
+      const cos = Math.cos(tilt);
+      const sin = Math.sin(tilt);
       ctx.fillStyle = '#a7f3d0';
       ctx.strokeStyle = COLORS.SHARD;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(0, -8);
-      ctx.lineTo(5.5, 0);
-      ctx.lineTo(0, 8);
-      ctx.lineTo(-5.5, 0);
+      ctx.moveTo(px + sin * 8, py - cos * 8);
+      ctx.lineTo(px + cos * 5.5, py + sin * 5.5);
+      ctx.lineTo(px - sin * 8, py + cos * 8);
+      ctx.lineTo(px - cos * 5.5, py - sin * 5.5);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     } else {
-      // Half-heart pickup
       ctx.fillStyle = 'rgba(255, 42, 95, 0.24)';
       ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.arc(px, py, 11, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#ff2a5f';
       ctx.strokeStyle = '#fecdd3';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(0, 7);
-      ctx.lineTo(-7, 0);
-      ctx.arc(-3.5, -2.5, 3.8, Math.PI, 0, false);
-      ctx.arc(3.5, -2.5, 3.8, Math.PI, 0, false);
+      ctx.moveTo(px, py + 7);
+      ctx.lineTo(px - 7, py);
+      ctx.arc(px - 3.5, py - 2.5, 3.8, Math.PI, 0, false);
+      ctx.arc(px + 3.5, py - 2.5, 3.8, Math.PI, 0, false);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }
-
-    ctx.restore();
   }
+  ctx.restore();
 }
 
 function drawBeams(ctx: CanvasRenderingContext2D, beams: BeamEffect[]): void {
+  if (beams.length === 0) return;
+  ctx.save();
+  ctx.lineCap = 'round';
   for (let i = 0; i < beams.length; i++) {
     const b = beams[i];
     const alpha = Math.max(0, b.life / b.maxLife);
-    ctx.save();
-    ctx.lineCap = 'round';
 
-    // Wide translucent outer beam
     ctx.strokeStyle = b.color;
     ctx.globalAlpha = alpha * 0.35;
     ctx.lineWidth = b.width * 2.6 * alpha;
@@ -624,7 +739,6 @@ function drawBeams(ctx: CanvasRenderingContext2D, beams: BeamEffect[]): void {
     ctx.lineTo(b.x2, b.y2);
     ctx.stroke();
 
-    // Bright cyan mid-beam
     ctx.globalAlpha = alpha * 0.85;
     ctx.lineWidth = b.width * alpha;
     ctx.beginPath();
@@ -632,7 +746,6 @@ function drawBeams(ctx: CanvasRenderingContext2D, beams: BeamEffect[]): void {
     ctx.lineTo(b.x2, b.y2);
     ctx.stroke();
 
-    // White hot core
     ctx.strokeStyle = '#ffffff';
     ctx.globalAlpha = alpha;
     ctx.lineWidth = Math.max(1.5, b.width * 0.42 * alpha);
@@ -640,12 +753,18 @@ function drawBeams(ctx: CanvasRenderingContext2D, beams: BeamEffect[]): void {
     ctx.moveTo(b.x1, b.y1);
     ctx.lineTo(b.x2, b.y2);
     ctx.stroke();
-
-    ctx.restore();
   }
+  ctx.restore();
 }
 
-function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerEntity, time: number): void {
+function drawPlayer(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerEntity,
+  mouseWorldX: number,
+  mouseWorldY: number,
+  showReticle: boolean,
+  time: number
+): void {
   for (let i = 0; i < player.afterimages.length; i++) {
     const img = player.afterimages[i];
     ctx.save();
@@ -659,25 +778,40 @@ function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerEntity, time: n
   }
 
   const isDashing = player.dashTimer > 0;
+  const activeW = player.weapons[player.activeWeaponIndex] ?? player.weapons[0];
+  const weaponAccent = WEAPON_CATALOG[activeW.id].accent;
+
+  // Faint aim laser guide from barrel toward reticle while playing
+  if (showReticle && !isDashing) {
+    const startX = player.x + Math.cos(player.aimAngle) * (player.radius + 14);
+    const startY = player.y + Math.sin(player.aimAngle) * (player.radius + 14);
+    ctx.save();
+    ctx.strokeStyle = weaponAccent;
+    ctx.globalAlpha = 0.16;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 7]);
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.lineTo(mouseWorldX, mouseWorldY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const blinkSkip = !isDashing && player.invulnTimer > 0 && Math.floor(time * 18) % 2 === 0;
   if (blinkSkip) return;
 
   ctx.save();
   ctx.translate(player.x, player.y);
 
-  // Energy Shield orbiting hexagon when active
   if (player.shield > 0) {
-    ctx.save();
     ctx.strokeStyle = COLORS.PLAYER_SHIELD;
     ctx.fillStyle = 'rgba(34, 211, 238, 0.08)';
     ctx.lineWidth = player.shield >= 2 ? 2.4 : 1.7;
     drawPolygon(ctx, 0, 0, player.radius + 12, 6, time * 1.1);
     ctx.fill();
     ctx.stroke();
-    ctx.restore();
   }
 
-  // Dash cooldown arc beneath player
   const readyRatio =
     player.dashCooldown <= 0 ? 1 : 1 - player.dashCooldown / player.dashMaxCooldown;
   if (readyRatio < 1) {
@@ -690,13 +824,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerEntity, time: n
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(
-      0,
-      0,
-      player.radius + 8,
-      -Math.PI / 2,
-      -Math.PI / 2 + Math.PI * 2 * readyRatio
-    );
+    ctx.arc(0, 0, player.radius + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * readyRatio);
     ctx.stroke();
   }
 
@@ -710,9 +838,6 @@ function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerEntity, time: n
     ctx.scale(1.24, 0.82);
   }
 
-  // Gun barrel tinted by currently equipped weapon
-  const activeW = player.weapons[player.activeWeaponIndex] ?? player.weapons[0];
-  const weaponAccent = WEAPON_CATALOG[activeW.id].accent;
   const recoil = player.recoilOffset;
   ctx.fillStyle = '#0f172a';
   ctx.strokeStyle = player.hitFlash > 0 ? '#ffffff' : weaponAccent;
@@ -722,7 +847,22 @@ function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerEntity, time: n
   ctx.fillRect(6 - recoil, -barrelH / 2, barrelLen, barrelH);
   ctx.strokeRect(6 - recoil, -barrelH / 2, barrelLen, barrelH);
 
-  // Player chassis
+  // Crisp muzzle flash on shot
+  if (player.muzzleFlash > 0) {
+    const tipX = 6 - recoil + barrelLen + 2;
+    ctx.fillStyle = weaponAccent;
+    ctx.beginPath();
+    ctx.moveTo(tipX, -7);
+    ctx.lineTo(tipX + 12, 0);
+    ctx.lineTo(tipX, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(tipX + 3, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#0c4a6e';
   ctx.strokeStyle = player.hitFlash > 0 ? '#ffffff' : COLORS.PLAYER;
   ctx.lineWidth = 2.4;
@@ -766,6 +906,20 @@ function drawEnemies(ctx: CanvasRenderingContext2D, enemies: EnemyEntity[], time
         ctx.beginPath();
         ctx.moveTo(e.x, e.y);
         ctx.lineTo(e.x + Math.cos(e.aimAngle) * len, e.y + Math.sin(e.aimAngle) * len);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'shotgunner') {
+        ctx.save();
+        ctx.strokeStyle = COLORS.SHOTGUNNER;
+        ctx.globalAlpha = 0.28 + progress * 0.45;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        for (let s = -1; s <= 1; s++) {
+          const ang = e.aimAngle + s * 0.28;
+          ctx.moveTo(e.x + Math.cos(ang) * e.radius, e.y + Math.sin(ang) * e.radius);
+          ctx.lineTo(e.x + Math.cos(ang) * 140, e.y + Math.sin(ang) * 140);
+        }
         ctx.stroke();
         ctx.restore();
       } else if (e.kind === 'orbiter') {
@@ -953,14 +1107,15 @@ function drawEnemies(ctx: CanvasRenderingContext2D, enemies: EnemyEntity[], time
 }
 
 function drawProjectiles(ctx: CanvasRenderingContext2D, projectiles: ProjectileEntity[]): void {
+  if (projectiles.length === 0) return;
+  ctx.save();
+  ctx.lineCap = 'round';
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i];
-    ctx.save();
 
     ctx.strokeStyle = p.color;
     ctx.globalAlpha = 0.48;
     ctx.lineWidth = Math.max(2, p.radius * 1.15);
-    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(p.trailX, p.trailY);
     ctx.lineTo(p.x, p.y);
@@ -980,59 +1135,71 @@ function drawProjectiles(ctx: CanvasRenderingContext2D, projectiles: ProjectileE
     ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    ctx.restore();
   }
+  ctx.restore();
 }
 
 function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]): void {
+  ctx.save();
+  ctx.lineWidth = 2;
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
     if (!p.active) continue;
-    ctx.save();
     ctx.globalAlpha = p.alpha;
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.rotation);
 
     if (p.shape === 'ring') {
       ctx.strokeStyle = p.color;
-      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.stroke();
-    } else if (p.shape === 'diamond') {
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.moveTo(0, -p.size);
-      ctx.lineTo(p.size * 0.72, 0);
-      ctx.lineTo(0, p.size);
-      ctx.lineTo(-p.size * 0.72, 0);
-      ctx.closePath();
-      ctx.fill();
-    } else if (p.shape === 'spark') {
-      ctx.fillStyle = p.color;
-      ctx.fillRect(-p.size * 1.4, -1.5, p.size * 2.8, 3);
-    } else {
-      ctx.fillStyle = p.color;
-      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      continue;
     }
 
-    ctx.restore();
+    const cos = Math.cos(p.rotation);
+    const sin = Math.sin(p.rotation);
+    ctx.fillStyle = p.color;
+
+    if (p.shape === 'diamond') {
+      const rx = p.size * 0.72;
+      const ry = p.size;
+      ctx.beginPath();
+      ctx.moveTo(p.x + sin * ry, p.y - cos * ry);
+      ctx.lineTo(p.x + cos * rx, p.y + sin * rx);
+      ctx.lineTo(p.x - sin * ry, p.y + cos * ry);
+      ctx.lineTo(p.x - cos * rx, p.y - sin * rx);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      const hw = p.shape === 'spark' ? p.size * 1.4 : p.size * 0.5;
+      const hh = p.shape === 'spark' ? 1.5 : p.size * 0.5;
+      const dx1 = cos * hw - sin * hh;
+      const dy1 = sin * hw + cos * hh;
+      const dx2 = cos * hw + sin * hh;
+      const dy2 = sin * hw - cos * hh;
+      ctx.beginPath();
+      ctx.moveTo(p.x - dx2, p.y - dy2);
+      ctx.lineTo(p.x + dx1, p.y + dy1);
+      ctx.lineTo(p.x + dx2, p.y + dy2);
+      ctx.lineTo(p.x - dx1, p.y - dy1);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
+  ctx.restore();
 }
 
 function drawFloatingTexts(ctx: CanvasRenderingContext2D, texts: FloatingText[]): void {
+  if (texts.length === 0) return;
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#090b10';
   for (let i = 0; i < texts.length; i++) {
     const t = texts[i];
-    const alpha = Math.min(1, (t.life / t.maxLife) * 1.6);
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = Math.min(1, (t.life / t.maxLife) * 1.6);
     const fontSize = Math.round(14 * t.scale);
     ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#090b10';
     ctx.strokeText(t.text, t.x, t.y);
     ctx.fillStyle = t.color;
     ctx.fillText(t.text, t.x, t.y);
@@ -1091,7 +1258,7 @@ export function renderGameFrame(
   drawFloorAndWalls(ctx, state.room, state.doorsLocked, state.time);
   drawObstacles(ctx, state.room.obstacles, state.time);
   if (state.room.pedestals.length > 0) {
-    drawPedestals(ctx, state.room.pedestals, state.player.shards, state.time);
+    drawPedestals(ctx, state.room.pedestals, state.player, state.time);
   }
   if (state.room.pickups.length > 0) {
     drawPickups(ctx, state.room.pickups, state.time);
@@ -1099,7 +1266,14 @@ export function renderGameFrame(
   drawParticles(ctx, state.particles);
   drawBeams(ctx, state.beams);
   drawEnemies(ctx, state.enemies, state.time);
-  drawPlayer(ctx, state.player, state.time);
+  drawPlayer(
+    ctx,
+    state.player,
+    state.mouseWorldX,
+    state.mouseWorldY,
+    state.showReticle,
+    state.time
+  );
   drawProjectiles(ctx, state.projectiles);
   drawFloatingTexts(ctx, state.floatingTexts);
 
@@ -1115,18 +1289,25 @@ export function renderGameFrame(
   ctx.restore();
 
   if (state.lowHpPulse > 0.01) {
-    const grad = ctx.createRadialGradient(
-      vp.width / 2,
-      vp.height / 2,
-      Math.min(vp.width, vp.height) * 0.34,
-      vp.width / 2,
-      vp.height / 2,
-      Math.max(vp.width, vp.height) * 0.68
-    );
-    grad.addColorStop(0, 'rgba(244, 63, 94, 0)');
-    grad.addColorStop(1, `rgba(244, 63, 94, ${state.lowHpPulse * 0.28})`);
-    ctx.fillStyle = grad;
+    if (!cachedLowHpGrad || cachedLowHpW !== vp.width || cachedLowHpH !== vp.height) {
+      cachedLowHpW = vp.width;
+      cachedLowHpH = vp.height;
+      cachedLowHpGrad = ctx.createRadialGradient(
+        vp.width / 2,
+        vp.height / 2,
+        Math.min(vp.width, vp.height) * 0.34,
+        vp.width / 2,
+        vp.height / 2,
+        Math.max(vp.width, vp.height) * 0.68
+      );
+      cachedLowHpGrad.addColorStop(0, 'rgba(244, 63, 94, 0)');
+      cachedLowHpGrad.addColorStop(1, 'rgba(244, 63, 94, 1)');
+    }
+    ctx.save();
+    ctx.globalAlpha = state.lowHpPulse * 0.28;
+    ctx.fillStyle = cachedLowHpGrad;
     ctx.fillRect(0, 0, vp.width, vp.height);
+    ctx.restore();
   }
 }
 
@@ -1188,22 +1369,17 @@ export function renderTitleBackdrop(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const satellites = [
-    { ang: time * 0.7, dist: 148, color: COLORS.ORBITER, sides: 8, r: 12 },
-    { ang: time * 0.7 + 2.1, dist: 148, color: COLORS.SNIPER, sides: 3, r: 12 },
-    { ang: time * 0.7 + 4.2, dist: 148, color: COLORS.SHOTGUNNER, sides: 6, r: 12 },
-  ];
-  for (const sat of satellites) {
-    const sx = Math.cos(sat.ang) * sat.dist;
-    const sy = Math.sin(sat.ang) * sat.dist;
-    ctx.save();
+  for (let i = 0; i < TITLE_SATELLITES.length; i++) {
+    const sat = TITLE_SATELLITES[i];
+    const ang = time * 0.7 + sat.offset;
+    const sx = Math.cos(ang) * sat.dist;
+    const sy = Math.sin(ang) * sat.dist;
     ctx.fillStyle = '#0d111a';
     ctx.strokeStyle = sat.color;
     ctx.lineWidth = 2;
-    drawPolygon(ctx, sx, sy, sat.r, sat.sides, sat.ang * 2);
+    drawPolygon(ctx, sx, sy, sat.r, sat.sides, ang * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.restore();
   }
 
   ctx.fillStyle = '#1d0812';
@@ -1232,11 +1408,15 @@ export function renderTitleBackdrop(
 
   ctx.restore();
 
-  const leftScrim = ctx.createLinearGradient(0, 0, width * 0.62, 0);
-  leftScrim.addColorStop(0, 'rgba(9, 11, 16, 0.92)');
-  leftScrim.addColorStop(0.68, 'rgba(9, 11, 16, 0.56)');
-  leftScrim.addColorStop(1, 'rgba(9, 11, 16, 0)');
-  ctx.fillStyle = leftScrim;
+  if (!cachedTitleScrim || cachedTitleScrimW !== width || cachedTitleScrimH !== height) {
+    cachedTitleScrimW = width;
+    cachedTitleScrimH = height;
+    cachedTitleScrim = ctx.createLinearGradient(0, 0, width * 0.62, 0);
+    cachedTitleScrim.addColorStop(0, 'rgba(9, 11, 16, 0.92)');
+    cachedTitleScrim.addColorStop(0.68, 'rgba(9, 11, 16, 0.56)');
+    cachedTitleScrim.addColorStop(1, 'rgba(9, 11, 16, 0)');
+  }
+  ctx.fillStyle = cachedTitleScrim;
   ctx.fillRect(0, 0, width * 0.62, height);
 
   ctx.restore();

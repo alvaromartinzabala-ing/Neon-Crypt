@@ -7,19 +7,17 @@ interface TitleScreenProps {
 export function TitleScreen({ onStart }: TitleScreenProps) {
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14 pointer-events-none">
-      {/* Top safe spacer */}
       <div className="h-4" />
 
-      {/* Left-aligned focal lockup over calm negative space */}
       <main className="max-w-xl pointer-events-auto">
         <TitleEmblemSvg />
 
-        <p className="mt-5 max-w-md text-[15px] leading-relaxed text-slate-300 hud-text-shadow">
-          Desciende por cámaras procedurales, esquiva lluvias de proyectiles con tu dash, combina
-          mejoras de armamento y destruye a <span className="text-rose-400 font-semibold">The Warden</span>.
+        <p className="mt-4 max-w-md text-[15px] leading-relaxed text-slate-300 hud-text-shadow">
+          Explora cámaras procedurales, esquiva con dash y destruye a{' '}
+          <span className="text-rose-400 font-semibold">The Warden</span>.
         </p>
 
-        <div className="mt-8 flex items-center gap-5">
+        <div className="mt-7 flex items-center gap-5">
           <button
             type="button"
             data-start="true"
@@ -34,33 +32,32 @@ export function TitleScreen({ onStart }: TitleScreenProps) {
           </button>
 
           <span className="text-xs font-mono text-slate-400 tracking-wide">
-            o presiona Enter / Espacio
+            [Enter / Espacio]
           </span>
         </div>
       </main>
 
-      {/* Flat borderless bottom control strip */}
       <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-slate-400 hud-text-shadow">
         <span>
-          <strong className="text-slate-200">WASD / Flechas</strong> Mover
+          <strong className="text-slate-200">WASD</strong> Mover
         </span>
         <span aria-hidden="true" className="text-slate-600">
           ·
         </span>
         <span>
-          <strong className="text-slate-200">Mouse + Clic Izq</strong> Apuntar y Disparar
+          <strong className="text-slate-200">Mouse</strong> Apuntar y Disparar
         </span>
         <span aria-hidden="true" className="text-slate-600">
           ·
         </span>
         <span>
-          <strong className="text-sky-300">Espacio / Shift</strong> Dash (i-frames)
+          <strong className="text-sky-300">Espacio / Shift</strong> Dash
         </span>
         <span aria-hidden="true" className="text-slate-600">
           ·
         </span>
         <span>
-          <strong className="text-emerald-300">Q / E · Rueda</strong> Cambiar arma
+          <strong className="text-emerald-300">Q / E · Rueda</strong> Arma
         </span>
         <span aria-hidden="true" className="text-slate-600">
           ·
@@ -72,7 +69,7 @@ export function TitleScreen({ onStart }: TitleScreenProps) {
           ·
         </span>
         <span>
-          <strong className="text-slate-200">M</strong> Silenciar
+          <strong className="text-slate-200">M</strong> Audio
         </span>
       </footer>
     </div>
