@@ -1,83 +1,174 @@
-import { TitleEmblemSvg } from './Icons';
+import { useState, useEffect } from 'react';
+import { GameSettings, PlayerRecords } from '../game/settings';
+import { getStrings } from '../game/i18n';
 
-interface TitleScreenProps {
-  onStart: () => void;
+export interface TitleScreenProps {
+  onStartRun: () => void;
+  onOpenSettings: () => void;
+  onOpenArmory: () => void;
+  settings: GameSettings;
+  records: PlayerRecords;
+  modalOpen: boolean;
+  onToggleLanguage: () => void;
+  onPlayHover: () => void;
+  onPlayClick: () => void;
 }
 
-export function TitleScreen({ onStart }: TitleScreenProps) {
+export function TitleScreen({
+  onStartRun,
+  onOpenSettings,
+  onOpenArmory,
+  settings,
+  records,
+  modalOpen,
+  onToggleLanguage,
+  onPlayHover,
+  onPlayClick,
+}: TitleScreenProps) {
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const strings = getStrings(settings.language).title;
+
+  const actions = [
+    () => {
+      onPlayClick();
+      onStartRun();
+    },
+    () => {
+      onPlayClick();
+      onOpenSettings();
+    },
+    () => {
+      onPlayClick();
+      onOpenArmory();
+    },
+  ];
+
+  useEffect(() => {
+    if (modalOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+
+      if (e.key === 'ArrowUp' || e.key === 'KeyW' || e.key === 'w' || e.key === 'W') {
+        e.preventDefault();
+        onPlayHover();
+        setSelectedIndex((prev) => (prev - 1 + actions.length) % actions.length);
+      } else if (e.key === 'ArrowDown' || e.key === 'KeyS' || e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        onPlayHover();
+        setSelectedIndex((prev) => (prev + 1) % actions.length);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        actions[selectedIndex]();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [modalOpen, selectedIndex, actions, onPlayHover]);
+
+  const buttonLabels = [strings.play, strings.settings, strings.armory];
+
+  const totalRuns = records.bestRoomsCleared > 0 || records.victories > 0 || records.bestEnemiesDefeated > 0;
+
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14 pointer-events-none">
-      <div className="h-4" />
+    <div className="min-h-screen w-full flex flex-col items-center justify-center relative select-none bg-slate-950 text-slate-100 overflow-hidden px-4">
+      {/* Background ambient glow effects */}
+      <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+        <div className="w-[500px] h-[500px] bg-cyan-500/10 rounded-full blur-[120px]" />
+        <div className="w-[400px] h-[400px] bg-teal-500/10 rounded-full blur-[100px] absolute translate-x-32 translate-y-32" />
+      </div>
 
-      <main className="max-w-xl pointer-events-auto">
-        <TitleEmblemSvg />
-
-        <p className="mt-4 max-w-md text-[15px] leading-relaxed text-slate-300 hud-text-shadow">
-          Explora cámaras procedurales, esquiva con dash y destruye a{' '}
-          <span className="text-rose-400 font-semibold">The Warden</span>.
-        </p>
-
-        <div className="mt-7 flex items-center gap-5">
-          <button
-            type="button"
-            data-start="true"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onStart();
-            }}
-            className="px-9 py-3.5 rounded-md bg-sky-400 hover:bg-sky-300 active:translate-y-[1px] text-slate-950 font-display text-2xl font-extrabold tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            JUGAR
-          </button>
-
-          <span className="text-xs font-mono text-slate-400 tracking-wide">
-            [Enter / Espacio]
+      {/* Top-Right Language Toggle */}
+      <div className="absolute top-5 right-6 z-30">
+        <button
+          type="button"
+          onClick={() => {
+            onPlayClick();
+            onToggleLanguage();
+          }}
+          onMouseEnter={onPlayHover}
+          className="px-3 py-1.5 rounded bg-slate-900/80 border border-slate-700/60 hover:border-cyan-500/50 text-xs font-mono font-bold transition-all cursor-pointer shadow-lg flex items-center gap-1.5"
+        >
+          <span className={settings.language === 'es' ? 'text-cyan-400 font-extrabold drop-shadow-[0_0_6px_rgba(34,211,238,0.6)]' : 'text-slate-400'}>
+            ES
           </span>
-        </div>
-      </main>
+          <span className="text-slate-600">|</span>
+          <span className={settings.language === 'en' ? 'text-cyan-400 font-extrabold drop-shadow-[0_0_6px_rgba(34,211,238,0.6)]' : 'text-slate-400'}>
+            EN
+          </span>
+        </button>
+      </div>
 
-      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-slate-400 hud-text-shadow">
-        <span>
-          <strong className="text-slate-200">WASD</strong> Mover
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          ·
-        </span>
-        <span>
-          <strong className="text-slate-200">Mouse</strong> Apuntar y Disparar
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          ·
-        </span>
-        <span>
-          <strong className="text-sky-300">Espacio / Shift</strong> Dash
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          ·
-        </span>
-        <span>
-          <strong className="text-emerald-300">Q / E · Rueda</strong> Arma
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          ·
-        </span>
-        <span>
-          <strong className="text-slate-200">R</strong> Recarga
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          ·
-        </span>
-        <span>
-          <strong className="text-slate-200">P / Esc</strong> Pausa
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          ·
-        </span>
-        <span>
-          <strong className="text-slate-200">M</strong> Audio
-        </span>
-      </footer>
+      {/* Central Content */}
+      <div className="relative z-20 flex flex-col items-center max-w-xl w-full text-center">
+        {/* Hero Title & Subtle Divider */}
+        <h1 className="text-5xl sm:text-7xl font-extrabold tracking-widest font-display text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-teal-300 to-cyan-200 drop-shadow-[0_0_25px_rgba(6,182,212,0.5)] uppercase">
+          NEON CRYPT
+        </h1>
+        <div className="w-36 h-[2px] bg-gradient-to-r from-transparent via-cyan-500/70 to-transparent my-6" />
+
+        {/* Vertical Stack of 3 Centered Menu Buttons */}
+        <div className="flex flex-col items-center gap-3.5 w-full max-w-xs mt-2">
+          {buttonLabels.map((label, index) => {
+            const isSelected = selectedIndex === index;
+            const isPrimary = index === 0;
+
+            let buttonStyles = 'w-full py-3.5 px-6 rounded-lg font-display text-lg tracking-wider transition-all duration-200 cursor-pointer flex items-center justify-center ';
+
+            if (isPrimary) {
+              buttonStyles += isSelected
+                ? 'bg-cyan-500 text-slate-950 font-black scale-105 shadow-[0_0_30px_rgba(6,182,212,0.8)] border-2 border-cyan-200 ring-2 ring-cyan-400/50'
+                : 'bg-cyan-500/20 text-cyan-300 font-extrabold hover:bg-cyan-500/30 border-2 border-cyan-400/70 shadow-[0_0_15px_rgba(6,182,212,0.4)]';
+            } else {
+              buttonStyles += isSelected
+                ? 'bg-slate-800 text-cyan-300 font-bold scale-105 border border-cyan-400/60 shadow-[0_0_20px_rgba(34,211,238,0.3)]'
+                : 'bg-slate-900/70 text-slate-300 font-semibold hover:bg-slate-800/80 border border-slate-700/60 hover:border-slate-500';
+            }
+
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={actions[index]}
+                onMouseEnter={() => {
+                  if (selectedIndex !== index) {
+                    setSelectedIndex(index);
+                    onPlayHover();
+                  }
+                }}
+                className={buttonStyles}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Bottom-Right Records Card */}
+      <div className="absolute bottom-5 right-6 z-30 pointer-events-none">
+        <div className="px-4 py-2.5 rounded-lg bg-slate-900/60 backdrop-blur-md border border-slate-800/80 shadow-lg text-[11px] font-mono text-slate-400 flex flex-col gap-1 items-end">
+          {!totalRuns ? (
+            <span className="text-slate-400 italic">{strings.noRecord}</span>
+          ) : (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="text-slate-500">{strings.bestFloor}:</span>
+                <span className="text-cyan-300 font-bold">{records.bestRoomsCleared}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-slate-500">{strings.enemiesDefeated}:</span>
+                <span className="text-teal-300 font-bold">{records.bestEnemiesDefeated}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-slate-500">{strings.victories}:</span>
+                <span className="text-emerald-300 font-bold">{records.victories}</span>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

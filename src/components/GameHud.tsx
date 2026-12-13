@@ -1,5 +1,5 @@
-import { getRoomTypeLabel } from '../game/dungeon';
 import type { HudSnapshot, MinimapRoomCell, WeaponHudSlot } from '../game/types';
+import { getLocalizedRoomLabel, getStrings } from '../game/i18n';
 import {
   HeartSocketIcon,
   PauseIcon,
@@ -23,11 +23,14 @@ function Minimap({
   cells,
   gridSize,
   onTeleportRoom,
+  language,
 }: {
   cells: MinimapRoomCell[];
   gridSize: number;
   onTeleportRoom: (roomKey: string) => void;
+  language: 'es' | 'en';
 }) {
+  const strings = getStrings(language).hud;
   const cellMap = new Map<string, MinimapRoomCell>();
   for (const c of cells) {
     cellMap.set(`${c.gx},${c.gy}`, c);
@@ -39,7 +42,7 @@ function Minimap({
   return (
     <div
       className="cyber-hud-cluster rounded-md p-1.5 pointer-events-auto"
-      aria-label="Minimapa del piso"
+      aria-label={strings.minimapLabel}
     >
       <div
         className="grid gap-[3px]"
@@ -77,7 +80,7 @@ function Minimap({
               bg = 'bg-slate-800/85 border-slate-500/70';
             }
 
-            const label = getRoomTypeLabel(cell.type);
+            const label = getLocalizedRoomLabel(cell.type, language);
             const connectors = (
               <>
                 {cell.doors.north && (
@@ -112,8 +115,8 @@ function Minimap({
                     e.currentTarget.blur();
                     onTeleportRoom(cell.key);
                   }}
-                  aria-label={`Teletransportar a ${label}`}
-                  title={`${label} · Clic para viajar`}
+                  aria-label={`${strings.fastTravelHint} ${label}`}
+                  title={`${label} · ${strings.fastTravelHint}`}
                   className={`relative w-[13px] h-[13px] rounded-[2px] border ${bg} flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-sky-300 hover:z-10 transition-transform hover:scale-110`}
                 >
                   {connectors}
@@ -140,15 +143,15 @@ function Minimap({
       <div className="mt-1.5 flex items-center justify-between text-[9px] font-mono text-slate-400 px-0.5 leading-none gap-1.5">
         <span className="flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-[1px] bg-amber-400" />
-          Tesoro
+          {strings.minimapLegendTreasure}
         </span>
         <span className="flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-[1px] bg-emerald-400" />
-          Tienda
+          {strings.minimapLegendShop}
         </span>
         <span className="flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-[1px] bg-rose-500" />
-          Jefe
+          {strings.minimapLegendBoss}
         </span>
       </div>
     </div>
@@ -158,10 +161,13 @@ function Minimap({
 function WeaponDock({
   weapons,
   onSelectWeapon,
+  language,
 }: {
   weapons: WeaponHudSlot[];
   onSelectWeapon: (slotIndex: number) => void;
+  language: 'es' | 'en';
 }) {
+  const strings = getStrings(language).hud;
   const slot1 = weapons[0];
   const slot2 = weapons[1] ?? null;
 
@@ -178,7 +184,7 @@ function WeaponDock({
               className="cyber-hud-cluster rounded-md px-2.5 py-1.5 w-[134px] opacity-55 border-dashed border-slate-700/80"
             >
               <div className="text-[10px] font-mono text-slate-500">
-                [{idx + 1}] VACÍA
+                [{idx + 1}] {strings.emptySlot}
               </div>
               <div className="mt-1.5 h-1 w-full bg-slate-800/70 rounded-[1px]" />
             </div>
@@ -199,7 +205,7 @@ function WeaponDock({
               e.currentTarget.blur();
               onSelectWeapon(idx);
             }}
-            aria-label={`Equipar ${slot.name}`}
+            aria-label={`${slot.name}`}
             className={`cyber-hud-cluster rounded-md px-2.5 py-1.5 min-w-[172px] text-left transition-colors cursor-pointer ${
               slot.active
                 ? 'border-sky-300/90 bg-slate-900/95'
@@ -272,6 +278,26 @@ export function GameHud({
   onSelectWeapon,
   onToggleDamageNumbers,
 }: GameHudProps) {
+  const strings = getStrings(hud.settings.language).hud;
+
+  if (hud.phase === 'title') {
+    if (!hud.settings.showFps) return null;
+    let fpsColorClass = 'text-emerald-300 border-emerald-500/40 bg-slate-900/80';
+    if (hud.fps < 30) {
+      fpsColorClass = 'text-rose-400 border-rose-500/40 bg-slate-900/80';
+    } else if (hud.fps < 55) {
+      fpsColorClass = 'text-amber-300 border-amber-500/40 bg-slate-900/80';
+    }
+    return (
+      <div className="fixed top-3 left-3 z-50 pointer-events-none">
+        <div className={`cyber-hud-cluster px-2 py-1 rounded border text-[11px] font-mono tabular-nums flex items-center gap-1.5 ${fpsColorClass}`}>
+          <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+          <span>{strings.fpsLabel}: {Math.round(hud.fps)}</span>
+        </div>
+      </div>
+    );
+  }
+
   const heartSlots = Math.ceil(hud.maxHp / 2);
   const hearts: Array<'full' | 'half' | 'empty'> = [];
   for (let i = 0; i < heartSlots; i++) {
@@ -283,77 +309,92 @@ export function GameHud({
 
   const dashPct = Math.round(hud.dashReadyRatio * 100);
 
+  let fpsColorClass = 'text-emerald-300 border-emerald-500/40 bg-slate-900/80';
+  if (hud.fps < 30) {
+    fpsColorClass = 'text-rose-400 border-rose-500/40 bg-slate-900/80';
+  } else if (hud.fps < 55) {
+    fpsColorClass = 'text-amber-300 border-amber-500/40 bg-slate-900/80';
+  }
+
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-3">
       {/* Top Row: Left Cluster | Center Boss Bar | Right Utility + Minimap */}
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-2">
-          <div className="cyber-hud-cluster rounded-md px-3 py-2 min-w-[238px]">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1" aria-label={`Vida ${hud.hp} de ${hud.maxHp}`}>
-                {hearts.map((state, idx) => (
-                  <HeartSocketIcon key={idx} state={state} />
-                ))}
-                {hud.shield > 0 && (
-                  <div
-                    className="ml-1 pl-1.5 border-l border-slate-700/80 flex items-center gap-0.5"
-                    aria-label={`Escudo de energía ${hud.shield} de ${hud.maxShield}`}
+          <div className="flex flex-col gap-2 items-start">
+            {hud.settings.showFps && (
+              <div className={`cyber-hud-cluster px-2 py-1 rounded border text-[11px] font-mono tabular-nums flex items-center gap-1.5 ${fpsColorClass}`}>
+                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+                <span>{strings.fpsLabel}: {Math.round(hud.fps)}</span>
+              </div>
+            )}
+            <div className="cyber-hud-cluster rounded-md px-3 py-2 min-w-[238px]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1" aria-label={`${strings.hpLabel} ${hud.hp} / ${hud.maxHp}`}>
+                  {hearts.map((state, idx) => (
+                    <HeartSocketIcon key={idx} state={state} />
+                  ))}
+                  {hud.shield > 0 && (
+                    <div
+                      className="ml-1 pl-1.5 border-l border-slate-700/80 flex items-center gap-0.5"
+                      aria-label={`${strings.shieldLabel} ${hud.shield} / ${hud.maxShield}`}
+                    >
+                      {Array.from({ length: hud.shield }).map((_, idx) => (
+                        <ShieldSocketIcon key={`sh-${idx}`} active />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className="flex items-center gap-1 pl-2 border-l border-slate-700/70"
+                  aria-label={`${hud.shards} Data Shards`}
+                  title="Data Shards"
+                >
+                  <ShardIcon className="w-4 h-4" />
+                  <span
+                    data-testid="shards-count"
+                    className="text-xs font-mono font-bold tabular-nums text-emerald-300"
                   >
-                    {Array.from({ length: hud.shield }).map((_, idx) => (
-                      <ShieldSocketIcon key={`sh-${idx}`} active />
-                    ))}
-                  </div>
-                )}
+                    {hud.shards}
+                  </span>
+                </div>
               </div>
 
-              <div
-                className="flex items-center gap-1 pl-2 border-l border-slate-700/70"
-                aria-label={`${hud.shards} Data Shards`}
-                title="Data Shards"
-              >
-                <ShardIcon className="w-4 h-4" />
-                <span
-                  data-testid="shards-count"
-                  className="text-xs font-mono font-bold tabular-nums text-emerald-300"
-                >
-                  {hud.shards}
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="text-[10px] font-mono tracking-wider text-slate-400 w-9">
+                  {strings.dash}
+                </span>
+                <div className="h-1.5 flex-1 bg-slate-800 rounded-[2px] overflow-hidden">
+                  <div
+                    className={`h-full transition-transform duration-75 origin-left ${
+                      dashPct >= 100 ? 'bg-sky-400' : 'bg-sky-500/60'
+                    }`}
+                    style={{ transform: `scaleX(${hud.dashReadyRatio})` }}
+                  />
+                </div>
+                <span className="text-[10px] font-mono tabular-nums text-sky-300 w-9 text-right">
+                  {dashPct >= 100 ? strings.dashReady : `${dashPct}%`}
                 </span>
               </div>
-            </div>
 
-            <div className="mt-1.5 flex items-center gap-2">
-              <span className="text-[10px] font-mono tracking-wider text-slate-400 w-9">
-                DASH
-              </span>
-              <div className="h-1.5 flex-1 bg-slate-800 rounded-[2px] overflow-hidden">
-                <div
-                  className={`h-full transition-transform duration-75 origin-left ${
-                    dashPct >= 100 ? 'bg-sky-400' : 'bg-sky-500/60'
-                  }`}
-                  style={{ transform: `scaleX(${hud.dashReadyRatio})` }}
-                />
+              <div className="mt-1.5 pt-1.5 border-t border-slate-700/60 flex items-center gap-2 text-[11px] font-mono text-slate-300 tabular-nums">
+                <span className="truncate text-slate-200">
+                  {getLocalizedRoomLabel(hud.currentRoomType, hud.settings.language)}
+                </span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span>
+                  {hud.roomsCleared}/{hud.totalRooms}
+                </span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span className={hud.enemiesRemaining > 0 ? 'text-rose-400 font-semibold' : 'text-teal-300'}>
+                  {hud.enemiesRemaining > 0 ? `${hud.enemiesRemaining} ${strings.hostiles}` : strings.clear}
+                </span>
               </div>
-              <span className="text-[10px] font-mono tabular-nums text-sky-300 w-9 text-right">
-                {dashPct >= 100 ? 'LISTO' : `${dashPct}%`}
-              </span>
-            </div>
-
-            <div className="mt-1.5 pt-1.5 border-t border-slate-700/60 flex items-center gap-2 text-[11px] font-mono text-slate-300 tabular-nums">
-              <span className="truncate text-slate-200">
-                {getRoomTypeLabel(hud.currentRoomType)}
-              </span>
-              <span aria-hidden="true" className="text-slate-600">
-                ·
-              </span>
-              <span>
-                {hud.roomsCleared}/{hud.totalRooms}
-              </span>
-              <span aria-hidden="true" className="text-slate-600">
-                ·
-              </span>
-              <span className={hud.enemiesRemaining > 0 ? 'text-rose-400 font-semibold' : 'text-teal-300'}>
-                {hud.enemiesRemaining > 0 ? `${hud.enemiesRemaining} hostiles` : 'Limpia'}
-              </span>
             </div>
           </div>
 
@@ -389,11 +430,11 @@ export function GameHud({
                     className="text-lg font-extrabold tracking-wider text-rose-400"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    {hud.boss.name}
+                    {hud.boss.name || strings.bossName}
                   </span>
                   {hud.boss.enraged && (
                     <span className="text-[11px] font-mono text-amber-300 font-semibold">
-                      · FASE II
+                      · {strings.bossPhase2}
                     </span>
                   )}
                 </div>
@@ -444,8 +485,8 @@ export function GameHud({
                 e.currentTarget.blur();
                 onToggleMute();
               }}
-              aria-label={hud.muted ? 'Activar sonido' : 'Silenciar sonido'}
-              title={hud.muted ? 'Activar sonido [M]' : 'Silenciar sonido [M]'}
+              aria-label={hud.muted ? strings.unmute : strings.mute}
+              title={hud.muted ? `${strings.unmute} [M]` : `${strings.mute} [M]`}
               className="cyber-hud-cluster w-9 h-9 rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer"
             >
               <SoundIcon muted={hud.muted} />
@@ -457,8 +498,8 @@ export function GameHud({
                 e.currentTarget.blur();
                 onTogglePause();
               }}
-              aria-label="Pausar partida"
-              title="Pausa [P / Esc]"
+              aria-label={strings.pause}
+              title={`${strings.pause} [P / Esc]`}
               className="cyber-hud-cluster w-9 h-9 rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer"
             >
               <PauseIcon />
@@ -471,8 +512,8 @@ export function GameHud({
                   e.currentTarget.blur();
                   onToggleDamageNumbers();
                 }}
-                aria-label={hud.showDamageNumbers ? 'Ocultar números de daño' : 'Mostrar números de daño'}
-                title={`${hud.showDamageNumbers ? 'Ocultar' : 'Mostrar'} números de daño`}
+                aria-label={strings.dmgNumbersToggle}
+                title={strings.dmgNumbersToggle}
                 className={`cyber-hud-cluster w-9 h-9 rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer ${
                   hud.showDamageNumbers ? '' : 'opacity-45'
                 }`}
@@ -510,18 +551,19 @@ export function GameHud({
             cells={hud.minimap}
             gridSize={hud.gridSize}
             onTeleportRoom={onTeleportRoom}
+            language={hud.settings.language}
           />
         </div>
       </div>
 
       <div className="flex items-end justify-between gap-3">
-        <WeaponDock weapons={hud.weapons} onSelectWeapon={onSelectWeapon} />
+        <WeaponDock weapons={hud.weapons} onSelectWeapon={onSelectWeapon} language={hud.settings.language} />
         {hud.reloadProgress !== null && (
           <div className="flex flex-col items-end gap-1 w-[200px]">
             <span className="text-[10px] font-mono tabular-nums">
               {hud.activeReloadLocked
-                ? 'RECARGA BLOQUEADA'
-                : `RECARGANDO ${Math.round(hud.reloadProgress * 100)}%`}
+                ? strings.reloadLocked
+                : `${strings.reloading} ${Math.round(hud.reloadProgress * 100)}%`}
             </span>
             <div
               className="relative h-2 w-full bg-slate-800 rounded-[2px] overflow-hidden border border-slate-600/80"

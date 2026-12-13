@@ -1,3 +1,5 @@
+import { GameSettings, PlayerRecords, DEFAULT_SETTINGS, DEFAULT_RECORDS } from './settings';
+import { getLocalizedWeapon, getLocalizedUpgrade } from './i18n';
 import { clamp } from './physics';
 import {
   ActiveUpgradeEntry,
@@ -31,9 +33,17 @@ export interface HudBuildInput {
   bannerText: string | null;
   bannerTone: 'info' | 'danger' | 'gold';
   showDamageNumbers?: boolean;
+  settings?: GameSettings;
+  fps?: number;
+  records?: PlayerRecords;
 }
 
 export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
+  const settings = input.settings ?? DEFAULT_SETTINGS;
+  const fps = input.fps ?? 0;
+  const records = input.records ?? DEFAULT_RECORDS;
+  const showDamageNumbers = input.showDamageNumbers ?? settings.showDamageNumbers;
+  const lang = settings.language;
   let bossEntity: EnemyEntity | null = null;
   let enemiesRemaining = 0;
 
@@ -75,10 +85,11 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
   const activeUpgrades: ActiveUpgradeEntry[] = [];
   for (const [id, stacks] of input.upgradeStacks.entries()) {
     const def = UPGRADE_CATALOG[id];
+    const loc = getLocalizedUpgrade(id, lang);
     activeUpgrades.push({
       id,
-      name: def.name,
-      shortLabel: def.shortLabel,
+      name: loc.name || def.name,
+      shortLabel: loc.shortLabel || def.shortLabel,
       accent: def.accent,
       stacks,
     });
@@ -86,10 +97,11 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
 
   const weapons: WeaponHudSlot[] = input.player.weapons.map((w, idx) => {
     const def = WEAPON_CATALOG[w.id];
+    const loc = getLocalizedWeapon(w.id, lang);
     return {
       id: w.id,
-      name: def.name,
-      shortRole: def.shortRole,
+      name: loc.name || def.name,
+      shortRole: loc.shortRole || def.shortRole,
       ammo: w.ammo,
       maxAmmo: w.maxAmmo,
       magAmmo: w.magAmmo,
@@ -97,6 +109,17 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
       empowered: w.empoweredShots > 0,
       accent: def.accent,
       active: idx === input.player.activeWeaponIndex,
+    };
+  });
+
+  const upgradeChoices: UpgradeDefinition[] = input.upgradeChoices.map((choice) => {
+    const loc = getLocalizedUpgrade(choice.id, lang);
+    return {
+      ...choice,
+      name: loc.name || choice.name,
+      shortLabel: loc.shortLabel || choice.shortLabel,
+      description: loc.description || choice.description,
+      effectText: loc.effectText || choice.effectText,
     };
   });
 
@@ -128,7 +151,7 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
           enraged: bossEntity.bossEnraged,
         }
       : null,
-    upgradeChoices: input.upgradeChoices,
+    upgradeChoices,
     runStats: { ...input.runStats },
     muted: input.muted,
     reloadProgress:
@@ -142,8 +165,11 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     reloadWindowStart: input.player.reloadWindowStart,
     reloadWindowEnd: input.player.reloadWindowEnd,
     activeReloadLocked: input.player.activeReloadLocked,
-    showDamageNumbers: input.showDamageNumbers ?? true,
+    showDamageNumbers,
     bannerText: input.bannerText,
     bannerTone: input.bannerTone,
+    settings,
+    fps,
+    records,
   };
 }

@@ -1,7 +1,9 @@
 import { ProceduralAudio } from './audio';
 import { createSeededRng, createShopPedestals, findClearFloorPoint } from './dungeon';
 import { ParticlePool } from './entities';
+import { getLocalizedUpgrade, getLocalizedWeapon, getStrings, I18nStrings } from './i18n';
 import { circleIntersectsRect, clamp, dist, swapRemove } from './physics';
+import { Language } from './settings';
 import { refillSpecialWeaponsAmmo } from './weapons';
 import {
   COLORS,
@@ -48,12 +50,48 @@ export interface InteractionContext {
   spawnFloatingText: (x: number, y: number, text: string, color: string, scale?: number) => void;
   showBanner: (text: string, tone: 'info' | 'danger' | 'gold', duration?: number) => void;
   emitHud: () => void;
+  language?: Language;
+}
+
+function localizePedestal(ped: Pedestal, strings: I18nStrings, lang: Language): void {
+  if (ped.kind === 'shop_heal') {
+    ped.label = strings.feedback.healLabel;
+    ped.sublabel = strings.feedback.healSub;
+  } else if (ped.kind === 'shop_shield') {
+    ped.label = strings.feedback.shieldLabel;
+    ped.sublabel = strings.feedback.shieldSub;
+  } else if (ped.kind === 'shop_ammo') {
+    ped.label = strings.feedback.ammoLabel;
+    ped.sublabel = strings.feedback.ammoSub;
+  } else if (ped.kind === 'shop_reroll') {
+    ped.label = strings.feedback.rerollLabel;
+    ped.sublabel = strings.feedback.rerollSub;
+  } else if (ped.kind === 'shop_upgrade' && ped.upgradeId) {
+    const upg = getLocalizedUpgrade(ped.upgradeId, lang);
+    ped.label = upg.name;
+    ped.sublabel = strings.feedback.upgradeSub;
+  } else if (ped.kind === 'shop_weapon' && ped.weaponId) {
+    const wpn = getLocalizedWeapon(ped.weaponId, lang);
+    ped.label = wpn.name;
+    ped.sublabel = strings.feedback.specialWeaponSub;
+  } else if (ped.kind === 'upgrade_choice') {
+    ped.label = strings.feedback.pedestalUpgrade;
+    ped.sublabel = strings.feedback.pedestalUpgradeSub;
+  } else if (ped.kind === 'weapon_free' && ped.weaponId) {
+    const wpn = getLocalizedWeapon(ped.weaponId, lang);
+    ped.label = wpn.name;
+    ped.sublabel = strings.feedback.specialWeaponSub;
+  }
 }
 
 export function updateRoomInteractions(ctx: InteractionContext, dt: number): void {
   const pedestals = ctx.room.pedestals;
+  const lang = ctx.language ?? 'es';
+  const strings = getStrings(lang);
+
   for (let i = 0; i < pedestals.length; i++) {
     const ped = pedestals[i];
+    localizePedestal(ped, strings, lang);
     if (ped.collected) continue;
     ped.pulse += dt;
 
@@ -88,6 +126,9 @@ export function updateRoomInteractions(ctx: InteractionContext, dt: number): voi
 }
 
 export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolean {
+  const lang = ctx.language ?? 'es';
+  const strings = getStrings(lang);
+
   if (ped.kind === 'upgrade_choice') {
     ped.collected = true;
     ctx.openUpgradeModal(false);
@@ -104,7 +145,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     if (!needsAmmoRefill(ctx.player.weapons)) {
       if (ctx.state.shopFeedbackCooldown <= 0) {
         ctx.state.shopFeedbackCooldown = 0.85;
-        ctx.spawnFloatingText(ped.x, ped.y - 26, 'MUNICIÓN LLENA', '#94a3b8', 0.9);
+        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.fullAmmo, '#94a3b8', 0.9);
       }
       return false;
     }
@@ -115,7 +156,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
         ctx.spawnFloatingText(
           ped.x,
           ped.y - 26,
-          `FALTAN ${ped.cost - ctx.player.shards} ◆`,
+          strings.feedback.missingShardsFmt.replace('{count}', (ped.cost - ctx.player.shards).toString()),
           '#fb7185',
           0.9
         );
@@ -128,7 +169,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     ped.collected = true;
     ctx.audio.playShopBuy();
     ctx.particles.burst(ped.x, ped.y, COLORS.AMMO, 14, 55, 175, 2.5, 5, 0.18, 0.42, 'square');
-    ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, '+MUNICIÓN', COLORS.AMMO, 1.05);
+    ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusAmmo, COLORS.AMMO, 1.05);
     ctx.emitHud();
     return true;
   }
@@ -139,7 +180,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
       ctx.spawnFloatingText(
         ped.x,
         ped.y - 26,
-        `FALTAN ${ped.cost - ctx.player.shards} ◆`,
+        strings.feedback.missingShardsFmt.replace('{count}', (ped.cost - ctx.player.shards).toString()),
         '#fb7185',
         0.9
       );
@@ -151,7 +192,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     if (ctx.player.stats.hp >= ctx.player.stats.maxHp) {
       if (ctx.state.shopFeedbackCooldown <= 0) {
         ctx.state.shopFeedbackCooldown = 0.85;
-        ctx.spawnFloatingText(ped.x, ped.y - 26, 'VIDA AL MÁXIMO', '#94a3b8', 0.9);
+        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.maxHp, '#94a3b8', 0.9);
       }
       return false;
     }
@@ -160,7 +201,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     ped.collected = true;
     ctx.audio.playShopBuy();
     ctx.particles.ring(ped.x, ped.y, '#ff2a5f', 16, 0.4);
-    ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, '+1 ♥', '#ff2a5f', 1.1);
+    ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusHp, '#ff2a5f', 1.1);
     ctx.emitHud();
     return true;
   }
@@ -169,7 +210,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     if (ctx.player.shield >= ctx.player.maxShield) {
       if (ctx.state.shopFeedbackCooldown <= 0) {
         ctx.state.shopFeedbackCooldown = 0.85;
-        ctx.spawnFloatingText(ped.x, ped.y - 26, 'ESCUDO LLENO', '#94a3b8', 0.9);
+        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.maxShield, '#94a3b8', 0.9);
       }
       return false;
     }
@@ -181,7 +222,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     ctx.spawnFloatingText(
       ctx.player.x,
       ctx.player.y - 16,
-      '+1 ESCUDO',
+      strings.feedback.plusShield,
       COLORS.PLAYER_SHIELD,
       1.1
     );
@@ -227,7 +268,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     );
     ctx.audio.playShopBuy();
     ctx.particles.ring(ped.x, ped.y, COLORS.SHOP, 22, 0.45);
-    ctx.showBanner('STOCK ACTUALIZADO', 'gold', 1.5);
+    ctx.showBanner(strings.feedback.stockUpdated, 'gold', 1.5);
     ctx.emitHud();
     return true;
   }
@@ -236,6 +277,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
 }
 
 export function updatePickups(ctx: InteractionContext, dt: number): void {
+  const strings = getStrings(ctx.language ?? 'es');
   const pickups = ctx.room.pickups;
   const wt = WORLD.WALL_THICKNESS;
   let hudDirty = false;
@@ -309,14 +351,14 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         ctx.player.stats.hp = Math.min(ctx.player.stats.maxHp, ctx.player.stats.hp + item.value);
         ctx.audio.playShopBuy();
         ctx.particles.burst(item.x, item.y, '#ff2a5f', 7, 40, 120, 2.5, 4.5, 0.16, 0.3, 'diamond');
-        ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, '+½♥', '#ff2a5f', 1.0);
+        ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusHalfHp, '#ff2a5f', 1.0);
         swapRemove(pickups, i);
         hudDirty = true;
       } else if (item.kind === 'ammo') {
         if (refillSpecialWeaponsAmmo(ctx.player.weapons, 0.38)) {
           ctx.audio.playReload(false);
           ctx.particles.burst(item.x, item.y, COLORS.AMMO, 8, 40, 145, 2, 4, 0.15, 0.32, 'square');
-          ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, '+MUNICIÓN', COLORS.AMMO, 1.0);
+          ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusAmmo, COLORS.AMMO, 1.0);
           swapRemove(pickups, i);
           hudDirty = true;
         }
@@ -330,6 +372,8 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
 }
 
 export function checkRoomCleared(ctx: InteractionContext): void {
+  const lang = ctx.language ?? 'es';
+  const strings = getStrings(lang);
   if (ctx.room.cleared || ctx.room.type === 'boss') return;
 
   for (let i = 0; i < ctx.enemies.length; i++) {
@@ -363,16 +407,16 @@ export function checkRoomCleared(ctx: InteractionContext): void {
       y: pos.y,
       radius: 26,
       collected: false,
-      label: 'MEJORA',
-      sublabel: 'Elige 1 de 3',
+      label: strings.feedback.pedestalUpgrade,
+      sublabel: strings.feedback.pedestalUpgradeSub,
       cost: 0,
       pulse: 0,
       chargeProgress: 0,
     });
     ctx.particles.ring(pos.x, pos.y, COLORS.TREASURE, 18, 0.5);
-    ctx.showBanner('RECOMPENSA', 'gold', 1.8);
+    ctx.showBanner(strings.feedback.bannerReward, 'gold', 1.8);
   } else {
-    ctx.showBanner('DESPEJADA', 'info', 1.2);
+    ctx.showBanner(strings.feedback.bannerCleared, 'info', 1.2);
   }
 
   ctx.emitHud();

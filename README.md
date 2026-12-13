@@ -8,6 +8,9 @@
 ## Características
 
 - **Motor Canvas 2D a 60 FPS:** Bucle desacoplado (`requestAnimationFrame` con *delta-time* acotado a `50 ms`), *hitstop*, sacudida direccional de cámara (*screen shake*), iluminación aditiva sutil, guía láser de apuntado, partículas en *ring buffer* sin fugas de memoria y detección continua anti-*tunneling*.
+- **Pantalla de inicio y menús avanzados:** Pantalla de inicio centrada y rediseñada con fondo de cripta animado a 60 FPS en Canvas, navegación completa por teclado (Flechas/WASD + Enter/Espacio + Esc), tarjeta de récords locales discreta y modal completo de Armeria/Bestiario y Controles.
+- **Sistema de configuración persistente:** Sistema de ajustes completo accesible desde el título o pausa (ESC), persistido en `localStorage`: controles de volumen Maestro/SFX reales y silencio, telemetría FPS superior izquierda (conmutable en Ajustes o con F3), intensidad de sacudida de pantalla (100%/50%/0%), alternador de números de daño flotantes, modo de recarga automática vs manual (`R`), retícula personalizada de Canvas (Cruz, Anillo de dispersión dinámico, Punto de neón en Cian/Verde/Ámbar/Blanco) y restauración de valores por defecto.
+- **Bilingüismo instantáneo ES/EN:** Traducción completa en tiempo real ES/EN (conmutador superior derecho y selector en Ajustes).
 - **Generación procedural y entorno vivo:** Pisos en grilla `7×7` (10 a 12 salas conectadas) con detalle ambiental cacheado por sala (grietas, baldosas rotas, runas, cables), props destructibles (barriles explosivos en cadena con daño en área y marcas de quemadura, urnas, cajas y cobertura baja destructible), trampas cíclicas (pinchos retráctiles y emisores láser), persistencia temporal de casquillos/escombros, salas del tesoro, tienda con *reroll* y munición, y cámara del jefe final (**The Warden**).
 - **IA táctica y arquetipos:** Posicionamiento por rango óptimo, *strafing* fuera de la línea de tiro, búsqueda de cobertura tras pilares durante el enfriamiento y flanqueo coordinado entre *Rusher*, *Sniper*, *Shotgunner*, *Orbiter*, *Shieldbearer* (escudo frontal direccional), *Predictor* (tiro adelantado por velocidad), *Hex-Caster* (espirales/anillos) y **The Warden** multifase (barridos en abanico e invocación en Fase II).
 - **Arsenal de 8 armas y recarga activa:** Arma base infinita (`Pulse Carbine`) más ranura especial (`Scatter Blaster`, `Railgun` con carga previa, `Plasma SMG` con dispersión progresiva, `Plasma Launcher`, `Ricochet Disc` de 3 rebotes, `Arc Cannon` eléctrico encadenado y `Sonic Resonator`), con sistema de cargador y **recarga activa** pulsando `R` dentro de la ventana para recargar al instante y potenciar el primer disparo.
@@ -29,7 +32,8 @@
 | **Cambiar arma** | `Q` / `E`, `1` / `2` o Rueda del mouse |
 | **Compra rápida en tienda** | `F` o permanecer sobre el pedestal |
 | **Viaje rápido** | Clic en una sala ya despejada del minimapa |
-| **Pausa / Silenciar** | `P` / `Esc` · `M` |
+| **Pausa / Silenciar / Ajustes** | `P` / `Esc` · `M` |
+| **Telemetría FPS (Overlay)** | `F3` (conmutable en Ajustes) |
 
 ---
 ## Stack tecnológico

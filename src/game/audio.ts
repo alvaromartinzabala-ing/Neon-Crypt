@@ -1,4 +1,4 @@
-const MUTE_STORAGE_KEY = 'neon_crypt_muted_v1';
+import { clampUnit, loadSettings, saveSettings } from './settings';
 
 interface ToneOptions {
   type: OscillatorType;
@@ -22,16 +22,22 @@ interface NoiseOptions {
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted: boolean = false;
+  private masterVolume: number = 0.8;
+  private sfxVolume: number = 0.9;
 
   constructor() {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        this.muted = window.localStorage.getItem(MUTE_STORAGE_KEY) === '1';
-      }
+      const settings = loadSettings();
+      this.muted = settings.muted;
+      this.masterVolume = clampUnit(settings.masterVolume);
+      this.sfxVolume = clampUnit(settings.sfxVolume);
     } catch {
       this.muted = false;
+      this.masterVolume = 0.8;
+      this.sfxVolume = 0.9;
     }
   }
 
@@ -39,26 +45,95 @@ export class ProceduralAudio {
     return this.muted;
   }
 
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.updateGains();
+    if (!this.muted) {
+      this.unlock();
+    }
+  }
+
   public toggleMute(): boolean {
     this.muted = !this.muted;
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
-      }
+      const settings = loadSettings();
+      saveSettings({ ...settings, muted: this.muted });
     } catch {
       // Ignore storage failures
     }
-    if (this.masterGain && this.ctx) {
-      try {
-        this.masterGain.gain.setValueAtTime(this.muted ? 0 : 1, this.ctx.currentTime);
-      } catch {
-        // Ignore audio parameter errors
-      }
-    }
+    this.updateGains();
     if (!this.muted) {
       this.unlock();
     }
     return this.muted;
+  }
+
+  public setVolumes(masterVolume: number, sfxVolume: number): void {
+    if (Number.isFinite(masterVolume)) {
+      this.masterVolume = clampUnit(masterVolume);
+    }
+    if (Number.isFinite(sfxVolume)) {
+      this.sfxVolume = clampUnit(sfxVolume);
+    }
+    this.updateGains();
+  }
+
+  public getMasterVolume(): number {
+    return this.masterVolume;
+  }
+
+  public getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  public getEffectiveGain(): number {
+    return this.muted ? 0 : this.masterVolume * this.sfxVolume;
+  }
+
+  private updateGains(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    try {
+      if (this.masterGain) {
+        const targetMaster = this.muted ? 0 : 0.55 * this.masterVolume;
+        this.masterGain.gain.setValueAtTime(targetMaster, t);
+      }
+      if (this.sfxGain) {
+        this.sfxGain.gain.setValueAtTime(this.sfxVolume, t);
+      }
+    } catch {
+      // Ignore audio parameter errors
+    }
+  }
+
+  public playUiHover(): void {
+    this.playTone({
+      type: 'triangle',
+      startFreq: 880,
+      endFreq: 960,
+      gain: 0.03,
+      duration: 0.03,
+    });
+  }
+
+  public playUiClick(): void {
+    this.playTone({
+      type: 'sine',
+      startFreq: 520,
+      endFreq: 780,
+      gain: 0.07,
+      duration: 0.055,
+    });
+  }
+
+  public playSettingsSample(): void {
+    this.playTone({
+      type: 'triangle',
+      startFreq: 440,
+      endFreq: 660,
+      gain: 0.08,
+      duration: 0.07,
+    });
   }
 
   public unlock(): void {
@@ -81,6 +156,14 @@ export class ProceduralAudio {
   }
 
   public dispose(): void {
+    if (this.sfxGain) {
+      try {
+        this.sfxGain.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      this.sfxGain = null;
+    }
     if (this.masterGain) {
       try {
         this.masterGain.disconnect();
@@ -117,12 +200,19 @@ export class ProceduralAudio {
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!AudioCtor) return null;
         this.ctx = new AudioCtor();
+
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.setValueAtTime(this.muted ? 0 : 1, this.ctx.currentTime);
+        const targetMaster = this.muted ? 0 : 0.55 * this.masterVolume;
+        this.masterGain.gain.setValueAtTime(targetMaster, this.ctx.currentTime);
         this.masterGain.connect(this.ctx.destination);
+
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.gain.setValueAtTime(this.sfxVolume, this.ctx.currentTime);
+        this.sfxGain.connect(this.masterGain);
       } catch {
         this.ctx = null;
         this.masterGain = null;
+        this.sfxGain = null;
         return null;
       }
     }
@@ -172,7 +262,7 @@ export class ProceduralAudio {
 
   private playTone(opts: ToneOptions): void {
     const ctx = this.ensureContext();
-    const out = this.masterGain;
+    const out = this.sfxGain ?? this.masterGain;
     if (!ctx || !out) return;
 
     try {
@@ -202,7 +292,7 @@ export class ProceduralAudio {
 
   private playNoise(opts: NoiseOptions): void {
     const ctx = this.ensureContext();
-    const out = this.masterGain;
+    const out = this.sfxGain ?? this.masterGain;
     if (!ctx || !out || !this.noiseBuffer) return;
 
     try {

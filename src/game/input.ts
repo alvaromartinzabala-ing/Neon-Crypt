@@ -16,6 +16,8 @@ export interface InputCallbacks {
   onDashBuffer: () => void;
   onResumeFocus: () => void;
   onResizeCanvas: (width: number, height: number, dpr: number) => void;
+  onToggleFps?: () => void;
+  isModalOpen?: () => boolean;
 }
 
 export class InputController {
@@ -119,6 +121,12 @@ export class InputController {
     const code = e.code;
     this.cb.onUnlockAudio();
 
+    if (code === 'F3' && !e.repeat) {
+      e.preventDefault();
+      this.cb.onToggleFps?.();
+      return;
+    }
+
     if (
       code === 'Space' ||
       code === 'ArrowUp' ||
@@ -131,9 +139,6 @@ export class InputController {
 
     const phase = this.cb.getPhase();
     if (phase === 'title') {
-      if (code === 'Enter' || code === 'Space') {
-        this.cb.onStartRun();
-      }
       return;
     }
 
@@ -150,6 +155,9 @@ export class InputController {
     }
 
     if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
+      if (this.cb.isModalOpen?.()) {
+        return;
+      }
       if (phase === 'playing' || phase === 'paused') {
         this.cb.onTogglePause();
       }

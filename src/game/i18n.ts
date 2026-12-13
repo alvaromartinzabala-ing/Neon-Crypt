@@ -1,0 +1,650 @@
+import { Language } from './settings';
+import { RoomType, UpgradeId, WeaponId, EnemyKind } from './types';
+
+export interface I18nStrings {
+  title: {
+    play: string;
+    settings: string;
+    armory: string;
+    bestFloor: string;
+    enemiesDefeated: string;
+    victories: string;
+    noRecord: string;
+    langToggle: string;
+  };
+  armory: {
+    title: string;
+    weaponsTab: string;
+    enemiesTab: string;
+    controlsTab: string;
+    close: string;
+    infinite: string;
+    mag: string;
+    reserve: string;
+    dmg: string;
+    controls: Array<{ action: string; keys: string }>;
+    enemies: Record<EnemyKind, { name: string; role: string }>;
+  };
+  settings: {
+    title: string;
+    language: string;
+    langEs: string;
+    langEn: string;
+    audioSection: string;
+    masterVolume: string;
+    sfxVolume: string;
+    muteAll: string;
+    on: string;
+    off: string;
+    performanceSection: string;
+    showFps: string;
+    showFpsHint: string;
+    gameFeelSection: string;
+    screenShake: string;
+    shake100: string;
+    shake50: string;
+    shake0: string;
+    damageNumbers: string;
+    autoReload: string;
+    reticleSection: string;
+    reticleShape: string;
+    shapeCrosshair: string;
+    shapeRing: string;
+    shapeDot: string;
+    reticleColor: string;
+    colorCyan: string;
+    colorGreen: string;
+    colorAmber: string;
+    colorWhite: string;
+    resetDefaults: string;
+    close: string;
+  };
+  pause: {
+    title: string;
+    resume: string;
+    settings: string;
+    restart: string;
+    mainMenu: string;
+  };
+  upgrade: {
+    title: string;
+    subtitle: string;
+  };
+  end: {
+    victoryTitle: string;
+    defeatTitle: string;
+    victoryDesc: string;
+    defeatDesc: string;
+    enemies: string;
+    rooms: string;
+    time: string;
+    upgrades: string;
+    shards: string;
+    newRun: string;
+    menu: string;
+  };
+  hud: {
+    hpLabel: string;
+    shieldLabel: string;
+    dash: string;
+    dashReady: string;
+    hostiles: string;
+    clear: string;
+    emptySlot: string;
+    reloading: string;
+    reloadLocked: string;
+    reloadHint: string;
+    mute: string;
+    unmute: string;
+    pause: string;
+    dmgNumbersToggle: string;
+    minimapLabel: string;
+    minimapLegendTreasure: string;
+    minimapLegendShop: string;
+    minimapLegendBoss: string;
+    fastTravelHint: string;
+    bossName: string;
+    bossPhase2: string;
+    fpsLabel: string;
+  };
+  rooms: Record<RoomType, string>;
+  weapons: Record<WeaponId, { name: string; shortRole: string }>;
+  upgrades: Record<UpgradeId, { name: string; shortLabel: string; description: string; effectText: string }>;
+  feedback: {
+    sectorGenerated: string;
+    roomCleared: string;
+    reward: string;
+    bossWarden: string;
+    bossPhase2: string;
+    treasure: string;
+    shop: string;
+    stockUpdated: string;
+    pulseCarbine: string;
+    outOfAmmo: string;
+    activeReload: string;
+    reloadJam: string;
+    shieldHit: string;
+    blocked: string;
+    plusAmmo: string;
+    fullAmmo: string;
+    maxHp: string;
+    maxShield: string;
+    missingShards: string;
+    plusShield: string;
+    needReload: string;
+    healLabel: string;
+    healSub: string;
+    shieldLabel: string;
+    shieldSub: string;
+    ammoLabel: string;
+    ammoSub: string;
+    rerollLabel: string;
+    rerollSub: string;
+    upgradeLabel: string;
+    upgradeSub: string;
+    specialWeaponSub: string;
+    missingShardsFmt: string;
+    pressReload: string;
+    bannerRoomTreasure: string;
+    bannerRoomShop: string;
+    bannerWarden: string;
+    promptInteract: string;
+    plusHp: string;
+    plusHalfHp: string;
+    bannerReward: string;
+    bannerCleared: string;
+    pedestalUpgrade: string;
+    pedestalUpgradeSub: string;
+  };
+}
+
+export const DICTIONARY: Record<Language, I18nStrings> = {
+  es: {
+    title: {
+      play: 'INICIAR PARTIDA',
+      settings: 'CONFIGURACIÓN',
+      armory: 'ARMERÍA Y BESTIARIO',
+      bestFloor: 'Mejor Piso',
+      enemiesDefeated: 'Enemigos Derrotados',
+      victories: 'Victorias',
+      noRecord: 'Sin registros',
+      langToggle: 'ES / EN',
+    },
+    armory: {
+      title: 'ARMERÍA Y BESTIARIO',
+      weaponsTab: 'Armas',
+      enemiesTab: 'Enemigos',
+      controlsTab: 'Controles',
+      close: 'Cerrar',
+      infinite: 'Infinita',
+      mag: 'Cargador',
+      reserve: 'Reserva',
+      dmg: 'Daño',
+      controls: [
+        { action: 'Moverse', keys: 'WASD / Flechas' },
+        { action: 'Apuntar y Disparar', keys: 'Ratón' },
+        { action: 'Recargar / Recarga Activa', keys: 'R' },
+        { action: 'Cambiar Arma', keys: 'Q / E / 1-2 / Rueda' },
+        { action: 'Dash', keys: 'Espacio / Shift' },
+        { action: 'Interactuar', keys: 'F' },
+        { action: 'Pausa', keys: 'P / Esc' },
+        { action: 'Silenciar', keys: 'M' },
+        { action: 'Mostrar FPS', keys: 'F3' },
+      ],
+      enemies: {
+        rusher: { name: 'Rusher', role: 'Embiste directo a velocidad letal' },
+        sniper: { name: 'Sniper', role: 'Apunta con láser de alta precisión' },
+        shotgunner: { name: 'Shotgunner', role: 'Dispara ráfaga dispersa en cono' },
+        orbiter: { name: 'Orbiter', role: 'Orbita disparando proyectiles' },
+        shieldbearer: { name: 'Shieldbearer', role: 'Escudo frontal indestructible' },
+        predictor: { name: 'Predictor', role: 'Dispara proyectiles predictivos' },
+        hex_caster: { name: 'Hex Caster', role: 'Lanza proyectiles en patrón hexagonal' },
+        boss: { name: 'Warden Core', role: 'Guardián supremo de la cripta' },
+      },
+    },
+    settings: {
+      title: 'CONFIGURACIÓN',
+      language: 'Idioma / Language',
+      langEs: 'Español',
+      langEn: 'English',
+      audioSection: 'Audio',
+      masterVolume: 'Volumen Maestro',
+      sfxVolume: 'Volumen Efectos',
+      muteAll: 'Silenciar Todo',
+      on: 'Activado',
+      off: 'Desactivado',
+      performanceSection: 'Rendimiento',
+      showFps: 'Mostrar FPS',
+      showFpsHint: 'Muestra contador de fotogramas por segundo',
+      gameFeelSection: 'Sensación de Juego',
+      screenShake: 'Vibración de Pantalla',
+      shake100: 'Completa',
+      shake50: 'Media',
+      shake0: 'Sin vibración',
+      damageNumbers: 'Números de Daño',
+      autoReload: 'Recarga Automática',
+      reticleSection: 'Retícula',
+      reticleShape: 'Forma de Retícula',
+      shapeCrosshair: 'Cruz',
+      shapeRing: 'Anillo',
+      shapeDot: 'Punto',
+      reticleColor: 'Color de Retícula',
+      colorCyan: 'Cian Neón',
+      colorGreen: 'Verde Esmeralda',
+      colorAmber: 'Ámbar',
+      colorWhite: 'Blanco',
+      resetDefaults: 'Restaurar Valores',
+      close: 'Cerrar',
+    },
+    pause: {
+      title: 'JUEGO PAUSADO',
+      resume: 'Continuar',
+      settings: 'Configuración',
+      restart: 'Reiniciar Partida',
+      mainMenu: 'Menú Principal',
+    },
+    upgrade: {
+      title: 'MEJORA DE NÚCLEO',
+      subtitle: 'Selecciona una modificación cuántica para tu equipo',
+    },
+    end: {
+      victoryTitle: '¡SECTOR PURIFICADO!',
+      defeatTitle: 'NÚCLEO DESTRUIDO',
+      victoryDesc: 'Has derrotado al Guardián y purificado la cripta cuántica.',
+      defeatDesc: 'Tus sistemas colapsaron. El sector permanece oscuro.',
+      enemies: 'Enemigos derribados',
+      rooms: 'Salas completadas',
+      time: 'Tiempo transcurrido',
+      upgrades: 'Mejoras obtenidas',
+      shards: 'Esquirlas recolectadas',
+      newRun: 'Nueva Partida',
+      menu: 'Menú Principal',
+    },
+    hud: {
+      hpLabel: 'HP',
+      shieldLabel: 'SHIELD',
+      dash: 'DASH',
+      dashReady: 'LISTO',
+      hostiles: 'Hostiles',
+      clear: 'LIBRE',
+      emptySlot: 'Ranura Vacía',
+      reloading: 'RECARGANDO',
+      reloadLocked: 'BLOQUEADO',
+      reloadHint: 'Pulsa R para recarga activa',
+      mute: 'SILENCIADO',
+      unmute: 'AUDIO ACTIVO',
+      pause: 'PAUSA',
+      dmgNumbersToggle: 'Daño en pantalla',
+      minimapLabel: 'MAPA DEL SECTOR',
+      minimapLegendTreasure: 'Tesoro',
+      minimapLegendShop: 'Tienda',
+      minimapLegendBoss: 'Jefe',
+      fastTravelHint: 'Clic para Viaje Rápido',
+      bossName: 'WARDEN CORE',
+      bossPhase2: '¡FASE 2 - SOBRECARGA CRÍTICA!',
+      fpsLabel: 'FPS',
+    },
+    rooms: {
+      start: 'Inicio',
+      combat: 'Combate',
+      treasure: 'Tesoro',
+      shop: 'Tienda',
+      boss: 'Jefe',
+    },
+    weapons: {
+      pulse: { name: 'Pulse Carbine', shortRole: 'Infinita · Cadencia estable' },
+      scatter_blaster: { name: 'Scatter Blaster', shortRole: '6 perdigones · Aturde y empuja' },
+      railgun: { name: 'Railgun', shortRole: 'Carga breve · Láser perforante' },
+      plasma_smg: { name: 'Plasma SMG', shortRole: 'Ráfaga rápida · Dispersión progresiva' },
+      plasma_launcher: { name: 'Plasma Launcher', shortRole: 'Cohete de impacto · Área' },
+      ricochet_disc: { name: 'Ricochet Disc', shortRole: 'Disco · Hasta 3 rebotes' },
+      arc_cannon: { name: 'Arc Cannon', shortRole: 'Arco eléctrico encadenado' },
+      sonic_wave: { name: 'Sonic Resonator', shortRole: 'Onda sónica · Empuje y perforación' },
+    },
+    upgrades: {
+      multishot: {
+        name: 'Disparo Múltiple',
+        shortLabel: 'Multi',
+        description: 'Divide tu cañón en ráfagas simultáneas en abanico.',
+        effectText: '+1 proyectil por disparo · -10% daño por bala',
+      },
+      ricochet: {
+        name: 'Balas Rebotantes',
+        shortLabel: 'Rebote',
+        description: 'Los proyectiles rebotan con precisión contra muros y pilares.',
+        effectText: '+2 rebotes en muros y pilares',
+      },
+      piercing: {
+        name: 'Munición Perforante',
+        shortLabel: 'Perforar',
+        description: 'Atraviesa enemigos en línea reduciendo ligeramente el daño sucesivo.',
+        effectText: '+1 perforación · -25% daño tras cada impacto',
+      },
+      homing: {
+        name: 'Balas Teledirigidas',
+        shortLabel: 'Homing',
+        description: 'Guía magnética que curva tus balas hacia el objetivo más cercano.',
+        effectText: 'Seguimiento automático acumulable',
+      },
+      heavy: {
+        name: 'Calibre Pesado',
+        shortLabel: 'Pesado',
+        description: 'Núcleos de plasma de gran tamaño y alto impacto cinético.',
+        effectText: '+40% daño · +30% tamaño · -15% cadencia',
+      },
+      overclock: {
+        name: 'Overclock',
+        shortLabel: 'Overclock',
+        description: 'Acelera el núcleo motriz y los actuadores de disparo.',
+        effectText: '+35% cadencia de fuego · +20% velocidad',
+      },
+      vitality: {
+        name: 'Contenedor Extra',
+        shortLabel: 'Vitalidad',
+        description: 'Refuerza el blindaje cuántico y restaura integridad celular.',
+        effectText: '+1 corazón máximo · Cura 1 corazón completo',
+      },
+    },
+    feedback: {
+      sectorGenerated: 'Sector generado',
+      roomCleared: 'Sala despejada',
+      reward: '¡Recompensa desbloqueada!',
+      bossWarden: '¡Alerta de Guardián!',
+      bossPhase2: '¡Fase 2 activada!',
+      treasure: 'Cofre de tesoro abierto',
+      shop: 'Terminal de tienda conectado',
+      stockUpdated: 'STOCK ACTUALIZADO',
+      pulseCarbine: 'PULSE CARBINE',
+      outOfAmmo: '¡SIN MUNICIÓN!',
+      activeReload: '¡RECARGA ACTIVA!',
+      reloadJam: 'FALLO',
+      shieldHit: 'ESCUDO',
+      blocked: 'BLOQUEADO',
+      plusAmmo: '+MUNICIÓN',
+      fullAmmo: 'MUNICIÓN LLENA',
+      maxHp: 'VIDA AL MÁXIMO',
+      maxShield: 'ESCUDO LLENO',
+      missingShards: 'Esquirlas insuficientes',
+      plusShield: '+1 ESCUDO',
+      needReload: 'Recargando...',
+      healLabel: 'Restaurar Núcleo',
+      healSub: 'Cura 2 de HP',
+      shieldLabel: 'Blindaje Cuántico',
+      shieldSub: 'Añade 1 punto de escudo',
+      ammoLabel: 'Recarga de Munición',
+      ammoSub: 'Restaura munición de armas especiales',
+      rerollLabel: 'Reescanear Tienda',
+      rerollSub: 'Cambia el inventario disponible',
+      upgradeLabel: 'Módulo de Mejora',
+      upgradeSub: 'Mejora pasiva aleatoria',
+      specialWeaponSub: 'Arma especial avanzada',
+      missingShardsFmt: 'FALTAN {count} ◆',
+      pressReload: 'PULSA R',
+      bannerRoomTreasure: 'TESORO',
+      bannerRoomShop: 'TIENDA',
+      bannerWarden: 'THE WARDEN',
+      promptInteract: 'PULSAR F',
+      plusHp: '+1 ♥',
+      plusHalfHp: '+½♥',
+      bannerReward: 'RECOMPENSA',
+      bannerCleared: 'DESPEJADA',
+      pedestalUpgrade: 'MEJORA',
+      pedestalUpgradeSub: 'Elige 1 de 3',
+    },
+  },
+  en: {
+    title: {
+      play: 'START RUN',
+      settings: 'SETTINGS',
+      armory: 'ARMORY & BESTIARY',
+      bestFloor: 'Best Floor',
+      enemiesDefeated: 'Enemies Defeated',
+      victories: 'Victories',
+      noRecord: 'No records yet',
+      langToggle: 'ES / EN',
+    },
+    armory: {
+      title: 'ARMORY & BESTIARY',
+      weaponsTab: 'Weapons',
+      enemiesTab: 'Enemies',
+      controlsTab: 'Controls',
+      close: 'Close',
+      infinite: 'Infinite',
+      mag: 'Mag',
+      reserve: 'Reserve',
+      dmg: 'Dmg',
+      controls: [
+        { action: 'Move', keys: 'WASD / Arrows' },
+        { action: 'Aim & Fire', keys: 'Mouse' },
+        { action: 'Reload / Active Reload', keys: 'R' },
+        { action: 'Switch Weapon', keys: 'Q / E / 1-2 / Wheel' },
+        { action: 'Dash', keys: 'Space / Shift' },
+        { action: 'Interact', keys: 'F' },
+        { action: 'Pause', keys: 'P / Esc' },
+        { action: 'Mute', keys: 'M' },
+        { action: 'Toggle FPS', keys: 'F3' },
+      ],
+      enemies: {
+        rusher: { name: 'Rusher', role: 'Dashes directly at lethal speed' },
+        sniper: { name: 'Sniper', role: 'Aims with high-precision laser' },
+        shotgunner: { name: 'Shotgunner', role: 'Fires wide cone spread' },
+        orbiter: { name: 'Orbiter', role: 'Orbits while firing projectiles' },
+        shieldbearer: { name: 'Shieldbearer', role: 'Indestructible frontal shield' },
+        predictor: { name: 'Predictor', role: 'Fires predictive projectiles' },
+        hex_caster: { name: 'Hex Caster', role: 'Launches projectiles in hexagonal pattern' },
+        boss: { name: 'Warden Core', role: 'Supreme guardian of the crypt' },
+      },
+    },
+    settings: {
+      title: 'SETTINGS',
+      language: 'Language / Idioma',
+      langEs: 'Español',
+      langEn: 'English',
+      audioSection: 'Audio',
+      masterVolume: 'Master Volume',
+      sfxVolume: 'SFX Volume',
+      muteAll: 'Mute All',
+      on: 'Enabled',
+      off: 'Disabled',
+      performanceSection: 'Performance',
+      showFps: 'Show FPS',
+      showFpsHint: 'Displays current frames per second counter',
+      gameFeelSection: 'Game Feel',
+      screenShake: 'Screen Shake',
+      shake100: 'Full',
+      shake50: 'Half',
+      shake0: 'Disabled',
+      damageNumbers: 'Damage Numbers',
+      autoReload: 'Auto Reload',
+      reticleSection: 'Reticle',
+      reticleShape: 'Reticle Shape',
+      shapeCrosshair: 'Crosshair',
+      shapeRing: 'Ring',
+      shapeDot: 'Dot',
+      reticleColor: 'Reticle Color',
+      colorCyan: 'Neon Cyan',
+      colorGreen: 'Emerald Green',
+      colorAmber: 'Amber',
+      colorWhite: 'White',
+      resetDefaults: 'Reset Defaults',
+      close: 'Close',
+    },
+    pause: {
+      title: 'GAME PAUSED',
+      resume: 'Resume',
+      settings: 'Settings',
+      restart: 'Restart Run',
+      mainMenu: 'Main Menu',
+    },
+    upgrade: {
+      title: 'CORE UPGRADE',
+      subtitle: 'Select a quantum modification for your gear',
+    },
+    end: {
+      victoryTitle: 'SECTOR PURIFIED!',
+      defeatTitle: 'CORE DESTROYED',
+      victoryDesc: 'You defeated the Warden and purified the quantum crypt.',
+      defeatDesc: 'Your systems collapsed. The sector remains in darkness.',
+      enemies: 'Enemies defeated',
+      rooms: 'Rooms cleared',
+      time: 'Elapsed time',
+      upgrades: 'Upgrades acquired',
+      shards: 'Shards collected',
+      newRun: 'New Run',
+      menu: 'Main Menu',
+    },
+    hud: {
+      hpLabel: 'HP',
+      shieldLabel: 'SHIELD',
+      dash: 'DASH',
+      dashReady: 'READY',
+      hostiles: 'Hostiles',
+      clear: 'CLEAR',
+      emptySlot: 'Empty Slot',
+      reloading: 'RELOADING',
+      reloadLocked: 'LOCKED',
+      reloadHint: 'Press R for active reload',
+      mute: 'MUTED',
+      unmute: 'AUDIO ON',
+      pause: 'PAUSE',
+      dmgNumbersToggle: 'Damage numbers',
+      minimapLabel: 'SECTOR MAP',
+      minimapLegendTreasure: 'Treasure',
+      minimapLegendShop: 'Shop',
+      minimapLegendBoss: 'Boss',
+      fastTravelHint: 'Click to Fast Travel',
+      bossName: 'WARDEN CORE',
+      bossPhase2: 'PHASE 2 - CRITICAL OVERLOAD!',
+      fpsLabel: 'FPS',
+    },
+    rooms: {
+      start: 'Start',
+      combat: 'Combat',
+      treasure: 'Treasure',
+      shop: 'Shop',
+      boss: 'Boss',
+    },
+    weapons: {
+      pulse: { name: 'Pulse Carbine', shortRole: 'Infinite · Stable cadence' },
+      scatter_blaster: { name: 'Scatter Blaster', shortRole: '6 pellets · Stun & knockback' },
+      railgun: { name: 'Railgun', shortRole: 'Quick charge · Piercing laser' },
+      plasma_smg: { name: 'Plasma SMG', shortRole: 'Rapid burst · Progressive spread' },
+      plasma_launcher: { name: 'Plasma Launcher', shortRole: 'Impact rocket · Area damage' },
+      ricochet_disc: { name: 'Ricochet Disc', shortRole: 'Disc · Up to 3 bounces' },
+      arc_cannon: { name: 'Arc Cannon', shortRole: 'Chained electric arc' },
+      sonic_wave: { name: 'Sonic Resonator', shortRole: 'Sonic wave · Push & pierce' },
+    },
+    upgrades: {
+      multishot: {
+        name: 'Multi-Shot',
+        shortLabel: 'Multi',
+        description: 'Splits your barrel into simultaneous fan bursts.',
+        effectText: '+1 projectile per shot · -10% damage per bullet',
+      },
+      ricochet: {
+        name: 'Ricochet Bullets',
+        shortLabel: 'Ricochet',
+        description: 'Projectiles bounce precisely off walls and pillars.',
+        effectText: '+2 bounces on walls and pillars',
+      },
+      piercing: {
+        name: 'Piercing Ammo',
+        shortLabel: 'Pierce',
+        description: 'Passes through enemies in a line with slight damage reduction per hit.',
+        effectText: '+1 pierce · -25% damage after each hit',
+      },
+      homing: {
+        name: 'Homing Bullets',
+        shortLabel: 'Homing',
+        description: 'Magnetic guidance curving your bullets toward the nearest target.',
+        effectText: 'Stackable automatic tracking',
+      },
+      heavy: {
+        name: 'Heavy Caliber',
+        shortLabel: 'Heavy',
+        description: 'Large plasma cores with high kinetic impact.',
+        effectText: '+40% damage · +30% size · -15% fire rate',
+      },
+      overclock: {
+        name: 'Overclock',
+        shortLabel: 'Overclock',
+        description: 'Accelerates motor core and firing actuators.',
+        effectText: '+35% fire rate · +20% movement speed',
+      },
+      vitality: {
+        name: 'Extra Container',
+        shortLabel: 'Vitality',
+        description: 'Reinforces quantum shielding and restores cellular integrity.',
+        effectText: '+1 max heart · Heals 1 full heart',
+      },
+    },
+    feedback: {
+      sectorGenerated: 'Sector generated',
+      roomCleared: 'Room cleared',
+      reward: 'Reward unlocked!',
+      bossWarden: 'Warden Alert!',
+      bossPhase2: 'Phase 2 activated!',
+      treasure: 'Treasure chest opened',
+      shop: 'Shop terminal connected',
+      stockUpdated: 'STOCK UPDATED',
+      pulseCarbine: 'PULSE CARBINE',
+      outOfAmmo: 'OUT OF AMMO!',
+      activeReload: 'ACTIVE RELOAD!',
+      reloadJam: 'JAM!',
+      shieldHit: 'SHIELD!',
+      blocked: 'BLOCKED',
+      plusAmmo: '+AMMO',
+      fullAmmo: 'AMMO FULL',
+      maxHp: 'HEALTH FULL',
+      maxShield: 'SHIELD FULL',
+      missingShards: 'Insufficient shards',
+      plusShield: '+1 SHIELD',
+      needReload: 'Reloading...',
+      healLabel: 'Restore Core',
+      healSub: 'Heals 2 HP',
+      shieldLabel: 'Quantum Shield',
+      shieldSub: 'Adds 1 shield point',
+      ammoLabel: 'Ammo Refill',
+      ammoSub: 'Restores special weapon ammo',
+      rerollLabel: 'Reroll Shop',
+      rerollSub: 'Changes available stock',
+      upgradeLabel: 'Upgrade Module',
+      upgradeSub: 'Random passive upgrade',
+      specialWeaponSub: 'Advanced special weapon',
+      missingShardsFmt: 'MISSING {count} ◆',
+      pressReload: 'PRESS R',
+      bannerRoomTreasure: 'TREASURE',
+      bannerRoomShop: 'SHOP',
+      bannerWarden: 'THE WARDEN',
+      promptInteract: 'PRESS F',
+      plusHp: '+1 ♥',
+      plusHalfHp: '+½♥',
+      bannerReward: 'REWARD',
+      bannerCleared: 'CLEARED',
+      pedestalUpgrade: 'UPGRADE',
+      pedestalUpgradeSub: 'Choose 1 of 3',
+    },
+  },
+};
+
+export function getStrings(lang: Language): I18nStrings {
+  return DICTIONARY[lang] ?? DICTIONARY.es;
+}
+
+export function getLocalizedRoomLabel(type: RoomType, lang: Language): string {
+  const strings = getStrings(lang);
+  return strings.rooms[type] ?? type;
+}
+
+export function getLocalizedWeapon(id: WeaponId, lang: Language): { name: string; shortRole: string } {
+  const strings = getStrings(lang);
+  return strings.weapons[id] ?? { name: id, shortRole: '' };
+}
+
+export function getLocalizedUpgrade(
+  id: UpgradeId,
+  lang: Language
+): { name: string; shortLabel: string; description: string; effectText: string } {
+  const strings = getStrings(lang);
+  return strings.upgrades[id] ?? { name: id, shortLabel: id, description: '', effectText: '' };
+}

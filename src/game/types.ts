@@ -1,3 +1,4 @@
+import { GameSettings, PlayerRecords } from './settings';
 export type GamePhase =
   | 'title'
   | 'playing'
@@ -461,6 +462,9 @@ export interface HudSnapshot {
   showDamageNumbers: boolean;
   bannerText: string | null;
   bannerTone: 'info' | 'danger' | 'gold';
+  settings: GameSettings;
+  fps: number;
+  records: PlayerRecords;
 }
 
 export const WORLD = {

@@ -62,6 +62,19 @@ import {
   equipOrReplaceSpecialWeapon,
 } from './weapons';
 import {
+  DEFAULT_SETTINGS,
+  DEFAULT_RECORDS,
+  FpsTracker,
+  loadSettings,
+  saveSettings,
+  resetSettings,
+  loadPlayerRecords,
+  recordRunResult,
+  SETTINGS_STORAGE_KEY,
+} from './settings';
+import { getStrings, getLocalizedRoomLabel, getLocalizedWeapon, getLocalizedUpgrade } from './i18n';
+import { computeScaledShake } from './combat';
+import {
   BeamEffect,
   Direction,
   EnemyEntity,
@@ -70,6 +83,8 @@ import {
   PlayerEntity,
   ProjectileEntity,
   RoomData,
+  RoomType,
+  UpgradeId,
   WeaponId,
   WORLD,
 } from './types';
@@ -1388,3 +1403,244 @@ test('shop_ammo and ammo pickups refill special weapon reserves', () => {
   assert.equal(pickupHarness.room.pickups.length, 0, 'ammo pickup is consumed on contact');
   assert.ok(pickupRailgun.ammo !== null && pickupRailgun.ammo > 1);
 });
+
+test('settings.ts: loadSettings/saveSettings/resetSettings with in-memory mock StorageLike and records max-tracking', () => {
+  class MockStorage implements Storage {
+    private store = new Map<string, string>();
+    get length(): number {
+      return this.store.size;
+    }
+    clear(): void {
+      this.store.clear();
+    }
+    getItem(key: string): string | null {
+      return this.store.get(key) ?? null;
+    }
+    key(index: number): string | null {
+      return Array.from(this.store.keys())[index] ?? null;
+    }
+    removeItem(key: string): void {
+      this.store.delete(key);
+    }
+    setItem(key: string, value: string): void {
+      this.store.set(key, value);
+    }
+  }
+
+  const storage = new MockStorage();
+
+  // Default when empty
+  const defaultSt = loadSettings(storage);
+  assert.equal(defaultSt.language, DEFAULT_SETTINGS.language);
+  assert.equal(defaultSt.muted, false);
+
+  // Corrupted JSON fallback
+  storage.setItem(SETTINGS_STORAGE_KEY, 'invalid-json{{{');
+  const corruptedSt = loadSettings(storage);
+  assert.equal(corruptedSt.masterVolume, DEFAULT_SETTINGS.masterVolume);
+
+  // Range clamping for volumes & invalid presets
+  storage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({
+      masterVolume: 2.5,
+      sfxVolume: -0.5,
+      screenShakeScale: 0.75, // invalid preset fallback
+      reticleShape: 'unknown',
+      reticleColor: 'invalid',
+    })
+  );
+  const clampedSt = loadSettings(storage);
+  assert.equal(clampedSt.masterVolume, 1);
+  assert.equal(clampedSt.sfxVolume, 0);
+  assert.equal(clampedSt.screenShakeScale, 1); // defaults to 1 or stays default
+  assert.equal(clampedSt.reticleShape, 'crosshair');
+  assert.equal(clampedSt.reticleColor, 'cyan');
+
+  // Legacy neon_crypt_muted_v1 key fallback when settings key missing
+  storage.clear();
+  storage.setItem('neon_crypt_muted_v1', 'true');
+  const legacySt = loadSettings(storage);
+  assert.equal(legacySt.muted, true);
+
+  // saveSettings & resetSettings
+  const saved = saveSettings({ ...DEFAULT_SETTINGS, muted: true, masterVolume: 0.4 }, storage);
+  assert.equal(saved.muted, true);
+  assert.equal(saved.masterVolume, 0.4);
+
+  const resetSt = resetSettings(storage);
+  assert.equal(resetSt.muted, DEFAULT_SETTINGS.muted);
+  assert.equal(resetSt.masterVolume, DEFAULT_SETTINGS.masterVolume);
+
+  // Player Records max-tracking
+  const initialRec = loadPlayerRecords(storage);
+  assert.equal(initialRec.bestFloor, 0);
+
+  const r1 = recordRunResult(3, 15, false, storage);
+  assert.equal(r1.bestFloor, 1);
+  assert.equal(r1.bestRoomsCleared, 3);
+  assert.equal(r1.bestEnemiesDefeated, 15);
+  assert.equal(r1.victories, 0);
+
+  const r2 = recordRunResult(1, 5, false, storage); // lower stats shouldn't decrease max
+  assert.equal(r2.bestFloor, 1);
+  assert.equal(r2.bestRoomsCleared, 3);
+  assert.equal(r2.bestEnemiesDefeated, 15);
+
+  const r3 = recordRunResult(8, 40, true, storage);
+  assert.equal(r3.bestFloor, 2);
+  assert.equal(r3.bestRoomsCleared, 8);
+  assert.equal(r3.bestEnemiesDefeated, 40);
+  assert.equal(r3.victories, 1);
+});
+
+test('ProceduralAudio: effective gains, muting, and UI micro-SFX methods', () => {
+  const audio = new ProceduralAudio();
+  assert.equal(audio.getEffectiveGain(), audio.getMasterVolume() * audio.getSfxVolume());
+
+  audio.setVolumes(0.5, 0.4);
+  assert.equal(audio.getMasterVolume(), 0.5);
+  assert.equal(audio.getSfxVolume(), 0.4);
+  assert.equal(audio.getEffectiveGain(), 0.2);
+
+  audio.setMuted(true);
+  assert.equal(audio.isMuted(), true);
+  assert.equal(audio.getEffectiveGain(), 0);
+
+  audio.setMuted(false);
+  assert.equal(audio.isMuted(), false);
+  assert.equal(audio.getEffectiveGain(), 0.2);
+
+  // Execute UI micro-SFX cleanly in Node
+  audio.playUiHover();
+  audio.playUiClick();
+  audio.playSettingsSample();
+});
+
+test('FpsTracker: validates dt, thresholds, frame calculations, and reset', () => {
+  const tracker = new FpsTracker();
+  assert.equal(tracker.recordFrame(0), null);
+  assert.equal(tracker.recordFrame(-1), null);
+  assert.equal(tracker.recordFrame(NaN), null);
+
+  // Before window threshold, returns null
+  assert.equal(tracker.recordFrame(0.016), null);
+
+  tracker.reset();
+  let fpsResult: number | null = null;
+  for (let i = 0; i < 60; i++) {
+    const sample = tracker.recordFrame(1 / 60);
+    if (sample !== null) fpsResult = sample;
+  }
+  assert.equal(typeof fpsResult, 'number');
+  assert.ok(fpsResult !== null && fpsResult >= 58 && fpsResult <= 62);
+
+  // Test ~30 FPS accumulation
+  tracker.reset();
+  fpsResult = null;
+  for (let i = 0; i < 30; i++) {
+    const sample = tracker.recordFrame(1 / 30);
+    if (sample !== null) fpsResult = sample;
+  }
+  assert.equal(typeof fpsResult, 'number');
+  assert.ok(fpsResult !== null && fpsResult >= 28 && fpsResult <= 32);
+
+  tracker.reset();
+  // check recordFrame after reset returns null before threshold
+  assert.equal(tracker.recordFrame(0.1), null);
+});
+
+test('Screen shake & autoReload: combat context variations', () => {
+  const shake1 = computeScaledShake(0.8, 0.5);
+  const shake2 = computeScaledShake(0.8, 1);
+  assert.equal(shake1, 0.5 * shake2);
+  assert.equal(computeScaledShake(1, 0), 0);
+
+  const harnessNoAuto = createCombatHarness();
+  harnessNoAuto.ctx.autoReload = false;
+  harnessNoAuto.player.weapons[0].magAmmo = 0;
+  firePlayerWeapon(harnessNoAuto.ctx);
+  assert.equal(harnessNoAuto.player.reloadTimer, 0);
+
+  const harnessAuto = createCombatHarness();
+  harnessAuto.ctx.autoReload = true;
+  harnessAuto.player.weapons[0].magAmmo = 0;
+  firePlayerWeapon(harnessAuto.ctx);
+  assert.ok(harnessAuto.player.reloadTimer > 0);
+});
+
+test('i18n & HUD: distinct strings, catalog resolution, and buildHudSnapshot', () => {
+  const esStr = getStrings('es');
+  const enStr = getStrings('en');
+  assert.notEqual(esStr.title.play, enStr.title.play);
+  assert.notEqual(esStr.settings.masterVolume, enStr.settings.masterVolume);
+  assert.notEqual(esStr.armory.title, enStr.armory.title);
+  assert.notEqual(esStr.pause.resume, enStr.pause.resume);
+  assert.notEqual(esStr.end.victoryTitle, enStr.end.victoryTitle);
+  assert.notEqual(esStr.hud.dashReady, enStr.hud.dashReady);
+
+  const weaponIds: WeaponId[] = [
+    'pulse',
+    'scatter_blaster',
+    'plasma_smg',
+    'railgun',
+    'plasma_launcher',
+    'ricochet_disc',
+    'arc_cannon',
+    'sonic_wave',
+  ];
+  for (const wid of weaponIds) {
+    const locEs = getLocalizedWeapon(wid, 'es');
+    const locEn = getLocalizedWeapon(wid, 'en');
+    assert.ok(locEs.name.length > 0);
+    assert.ok(locEn.name.length > 0);
+  }
+
+  const upgradeIds: UpgradeId[] = [
+    'multishot',
+    'ricochet',
+    'piercing',
+    'homing',
+    'heavy',
+    'overclock',
+    'vitality',
+  ];
+  for (const uid of upgradeIds) {
+    const locEs = getLocalizedUpgrade(uid, 'es');
+    const locEn = getLocalizedUpgrade(uid, 'en');
+    assert.ok(locEs.name.length > 0);
+    assert.ok(locEn.name.length > 0);
+  }
+
+  const roomTypes: RoomType[] = ['combat', 'treasure', 'shop', 'boss', 'start'];
+  for (const rtype of roomTypes) {
+    assert.ok(getLocalizedRoomLabel(rtype, 'es').length > 0);
+    assert.ok(getLocalizedRoomLabel(rtype, 'en').length > 0);
+  }
+
+  const hudHarness = createCombatHarness();
+  const floor = generateDungeonFloor(7);
+  const snapshot = buildHudSnapshot({
+    phase: 'playing',
+    floor,
+    currentRoom: hudHarness.room,
+    player: hudHarness.player,
+    enemies: hudHarness.enemies,
+    bossGhostHp: 0,
+    doorsLocked: false,
+    upgradeStacks: new Map(),
+    upgradeChoices: [],
+    runStats: hudHarness.ctx.runStats,
+    muted: false,
+    bannerText: null,
+    bannerTone: 'info',
+    settings: { ...DEFAULT_SETTINGS, language: 'en' },
+    fps: 60,
+    records: DEFAULT_RECORDS,
+  });
+  assert.equal(snapshot.fps, 60);
+  assert.equal(snapshot.settings.language, 'en');
+  assert.equal(snapshot.hp, hudHarness.player.stats.hp);
+  assert.equal(snapshot.weapons[0].name, 'Pulse Carbine');
+});
+

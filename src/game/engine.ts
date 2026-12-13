@@ -1,12 +1,14 @@
 import { ProceduralAudio } from './audio';
-import { CombatContext, damageEnemy, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles } from './combat';
-import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, getRoomTypeLabel, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
+import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles } from './combat';
+import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
 import { createEnemy, createPlayer, EnemyUpdateCallbacks, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
 import { buildHudSnapshot } from './hud';
+import { getLocalizedRoomLabel, getLocalizedUpgrade, getLocalizedWeapon, getStrings } from './i18n';
 import { InputController } from './input';
 import { checkRoomCleared, InteractionContext, InteractionMutableState, updatePickups, updateRoomDecals, updateRoomHazards, updateRoomInteractions } from './interactions';
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { renderGameFrame, renderTitleBackdrop } from './renderer';
+import { FpsTracker, GameSettings, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
 import { BeamEffect, COLORS, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
 import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
 import { cycleWeaponIndex, equipOrReplaceSpecialWeapon, WEAPON_CATALOG } from './weapons';
@@ -45,7 +47,11 @@ export class GameEngine {
   private trauma = 0;
   private traumaBiasX = 0;
   private traumaBiasY = 0;
-  private showDamageNumbers = true;
+  private settings: GameSettings = loadSettings();
+  private records: PlayerRecords = loadPlayerRecords();
+  private fpsTracker = new FpsTracker();
+  private currentFps = 60;
+  private modalOpen = false;
   private roomTransitionAlpha = 0;
   private bannerText: string | null = null;
   private bannerTone: 'info' | 'danger' | 'gold' = 'info';
@@ -75,12 +81,16 @@ export class GameEngine {
     this.ctx = context;
     this.onHudChange = onHudChange;
 
+    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
+    this.audio.setMuted(this.settings.muted);
+
     this.floor = generateDungeonFloor();
     this.currentRoom = this.floor.rooms.get(this.floor.startKey)!;
     this.player = createPlayer();
     this.runStats = this.createFreshRunStats(this.floor.seed);
     this.interactionState.floorSeed = this.floor.seed;
 
+    const self = this;
     this.combatCtx = {
       player: this.player,
       room: this.currentRoom,
@@ -90,10 +100,28 @@ export class GameEngine {
       particles: this.particles,
       audio: this.audio,
       runStats: this.runStats,
-      showDamageNumbers: this.showDamageNumbers,
+      get autoReload() {
+        return self.settings.autoReload;
+      },
+      get language() {
+        return self.settings.language;
+      },
+      get showDamageNumbers() {
+        return self.settings.showDamageNumbers;
+      },
+      get screenShakeScale() {
+        return self.settings.screenShakeScale;
+      },
       isEndPending: () => this.pendingEndPhase !== null,
       nextId: () => this.nextEntityId++,
       addTrauma: (amount, dirX = 0, dirY = 0) => {
+        const scale = this.settings.screenShakeScale;
+        if (scale <= 0) {
+          this.trauma = 0;
+          this.traumaBiasX = 0;
+          this.traumaBiasY = 0;
+          return;
+        }
         this.trauma = Math.min(1, this.trauma + amount);
         this.traumaBiasX = clamp(this.traumaBiasX + dirX * amount * 16, -14, 14);
         this.traumaBiasY = clamp(this.traumaBiasY + dirY * amount * 16, -14, 14);
@@ -119,11 +147,14 @@ export class GameEngine {
       onPlayerKilled: () => {
         this.pendingEndPhase = 'gameover';
         this.endBeatTimer = 0.52;
+        this.records = recordRunResult(this.runStats.roomsCleared, this.runStats.enemiesDefeated, false);
       },
       onBossKilled: () => {
-        this.showBanner('THE WARDEN DERROTADO', 'gold', 2.6);
+        const strings = getStrings(this.settings.language);
+        this.showBanner(strings.feedback.bossWarden, 'gold', 2.6);
         this.pendingEndPhase = 'victory';
         this.endBeatTimer = 0.85;
+        this.records = recordRunResult(this.runStats.roomsCleared, this.runStats.enemiesDefeated, true);
       },
     };
 
@@ -135,6 +166,9 @@ export class GameEngine {
       particles: this.particles,
       audio: this.audio,
       runStats: this.runStats,
+      get language() {
+        return self.settings.language;
+      },
       openUpgradeModal: (victoryAfter) => this.openUpgradeModal(victoryAfter),
       equipSpecialWeapon: (weaponId) => this.equipSpecialWeapon(weaponId),
       applyNamedUpgrade: (id) => this.applyNamedUpgrade(id),
@@ -182,7 +216,8 @@ export class GameEngine {
         this.hitstopTimer = 0.04;
         this.combatCtx.addTrauma(0.55);
         this.audio.playBossPhaseChange();
-        this.showBanner('THE WARDEN · FASE II', 'danger', 2.0);
+        const strings = getStrings(this.settings.language);
+        this.showBanner(strings.feedback.bossPhase2, 'danger', 2.0);
       },
       onBossChargeImpact: (x, y) => {
         this.combatCtx.addTrauma(0.38);
@@ -248,6 +283,10 @@ export class GameEngine {
         canvas.style.height = `${height}px`;
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       },
+      onToggleFps: () => {
+        this.toggleFpsOverlay();
+      },
+      isModalOpen: () => this.modalOpen,
     });
 
     this.syncBodyState();
@@ -309,8 +348,13 @@ export class GameEngine {
     if (this.rafId !== null) return;
     this.lastTimestamp = performance.now();
     const tick = (now: number) => {
-      const rawDt = (now - this.lastTimestamp) / 1000;
+      const rawDt = Math.max(0, (now - this.lastTimestamp) / 1000);
       this.lastTimestamp = now;
+      const measured = this.fpsTracker.recordFrame(rawDt);
+      if (measured !== null && measured !== this.currentFps) {
+        this.currentFps = measured;
+        if (this.settings.showFps) this.emitHud();
+      }
       const dt = Math.min(Math.max(rawDt, 0), WORLD.MAX_DT);
       this.update(dt);
       this.render();
@@ -342,7 +386,8 @@ export class GameEngine {
 
     this.phase = 'playing';
     this.lastTimestamp = performance.now();
-    this.showBanner('SECTOR GENERADO', 'info', 1.6);
+    const strings = getStrings(this.settings.language);
+    this.showBanner(strings.feedback.sectorGenerated, 'info', 1.6);
     this.syncBodyState();
     this.emitHud();
   }
@@ -371,6 +416,10 @@ export class GameEngine {
 
   public toggleMute(): void {
     this.audio.toggleMute();
+    this.settings = saveSettings({
+      ...this.settings,
+      muted: this.audio.isMuted(),
+    });
     this.emitHud();
   }
 
@@ -398,25 +447,67 @@ export class GameEngine {
   public reloadWeapon(): void {
     if (this.phase !== 'playing') return;
     const res = triggerPlayerReloadInput(this.player);
+    const strings = getStrings(this.settings.language);
     if (res === 'started') {
       this.audio.playReloadStart();
       this.emitHud();
     } else if (res === 'active_success') {
       this.audio.playReload(true);
       this.particles.ring(this.player.x, this.player.y, '#fde047', 20, 0.35);
-      this.combatCtx.spawnFloatingText(this.player.x, this.player.y - 22, '¡RECARGA ACTIVA!', '#fde047', 1.05);
+      this.combatCtx.spawnFloatingText(this.player.x, this.player.y - 22, strings.feedback.activeReload, '#fde047', 1.05);
       this.emitHud();
     } else if (res === 'active_fail') {
       this.audio.playReloadJam();
-      this.combatCtx.spawnFloatingText(this.player.x, this.player.y - 22, 'FALLO', '#fb7185', 0.9);
+      this.combatCtx.spawnFloatingText(this.player.x, this.player.y - 22, strings.feedback.reloadJam, '#fb7185', 0.9);
       this.emitHud();
     }
   }
 
   public toggleDamageNumbers(): void {
-    this.showDamageNumbers = !this.showDamageNumbers;
-    this.combatCtx.showDamageNumbers = this.showDamageNumbers;
+    this.updateSettings({ showDamageNumbers: !this.settings.showDamageNumbers });
+  }
+
+  public toggleFpsOverlay(): boolean {
+    return this.updateSettings({ showFps: !this.settings.showFps }).showFps;
+  }
+
+  public setModalOpen(open: boolean): void {
+    this.modalOpen = open;
+  }
+
+  public getSettings(): GameSettings {
+    return this.settings;
+  }
+
+  public updateSettings(partial: Partial<GameSettings>): GameSettings {
+    this.settings = saveSettings({
+      ...this.settings,
+      ...partial,
+    });
+    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
+    this.audio.setMuted(this.settings.muted);
     this.emitHud();
+    return this.settings;
+  }
+
+  public resetSettingsToDefault(): GameSettings {
+    this.settings = resetSettings();
+    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
+    this.audio.setMuted(this.settings.muted);
+    this.emitHud();
+    return this.settings;
+  }
+
+  public playUiHover(): void {
+    this.audio.playUiHover();
+  }
+
+  public playUiClick(): void {
+    this.audio.playUiClick();
+  }
+
+  public playSettingsSample(): void {
+    this.audio.playSettingsSample();
   }
 
   public teleportToRoom(targetKey: string): boolean {
@@ -443,7 +534,7 @@ export class GameEngine {
     this.resetRoomEntities(cx, cy, 0.45, 0.72);
     this.particles.ring(cx, cy, COLORS.PLAYER, 18, 0.42);
     this.particles.burst(cx, cy, COLORS.PLAYER, 16, 60, 210, 2.5, 5, 0.18, 0.4, 'diamond');
-    this.showBanner(getRoomTypeLabel(target.type).toUpperCase(), 'info', 1.2);
+    this.showBanner(getLocalizedRoomLabel(target.type, this.settings.language).toUpperCase(), 'info', 1.2);
     this.emitHud();
     return true;
   }
@@ -461,6 +552,7 @@ export class GameEngine {
     if (this.pendingVictoryAfterUpgrade) {
       this.pendingVictoryAfterUpgrade = false;
       this.phase = 'victory';
+      this.records = recordRunResult(this.runStats.roomsCleared, this.runStats.enemiesDefeated, true);
     } else {
       this.phase = 'playing';
     }
@@ -474,9 +566,10 @@ export class GameEngine {
     this.runStats.upgradesCollected++;
 
     const def = UPGRADE_CATALOG[id];
+    const locUpgrade = getLocalizedUpgrade(id, this.settings.language);
     this.particles.ring(this.player.x, this.player.y, def.accent, 18, 0.45);
     this.particles.burst(this.player.x, this.player.y, def.accent, 18, 80, 240, 3, 6, 0.25, 0.55);
-    this.showBanner(def.name.toUpperCase(), 'gold', 1.7);
+    this.showBanner(locUpgrade.name.toUpperCase(), 'gold', 1.7);
   }
 
   private equipSpecialWeapon(weaponId: WeaponId): void {
@@ -487,7 +580,8 @@ export class GameEngine {
     this.audio.playUpgradePickup();
     this.particles.ring(this.player.x, this.player.y, def.accent, 18, 0.45);
     this.particles.burst(this.player.x, this.player.y, def.accent, 16, 70, 210, 2.5, 5.5, 0.2, 0.45);
-    this.showBanner(def.name.toUpperCase(), 'gold', 1.8);
+    const locWpn = getLocalizedWeapon(weaponId, this.settings.language);
+    this.showBanner(locWpn.name.toUpperCase(), 'gold', 1.8);
     this.emitHud();
   }
 
@@ -680,6 +774,8 @@ export class GameEngine {
     const entry = getEntryPositionForDoor(dir);
     this.resetRoomEntities(entry.x, entry.y, 0.5, 0.82);
 
+    const strings = getStrings(this.settings.language);
+
     if (!nextRoom.cleared && nextRoom.spawns.length > 0) {
       for (let i = 0; i < nextRoom.spawns.length; i++) {
         const spec = nextRoom.spawns[i];
@@ -696,13 +792,13 @@ export class GameEngine {
       }
       this.audio.playDoorLock();
       if (nextRoom.type === 'boss') {
-        this.showBanner('THE WARDEN', 'danger', 2.2);
+        this.showBanner(strings.feedback.bannerWarden, 'danger', 2.2);
         this.combatCtx.addTrauma(0.35);
       }
     } else if (nextRoom.type === 'treasure') {
-      this.showBanner('TESORO', 'gold', 1.3);
+      this.showBanner(strings.feedback.bannerRoomTreasure, 'gold', 1.3);
     } else if (nextRoom.type === 'shop') {
-      this.showBanner('TIENDA', 'info', 1.2);
+      this.showBanner(strings.feedback.bannerRoomShop, 'info', 1.2);
     }
 
     this.emitHud();
@@ -745,7 +841,27 @@ export class GameEngine {
       return;
     }
 
-    const shakeMag = this.trauma * this.trauma * 15;
+    const shakeScale = this.settings.screenShakeScale;
+    const shakeMag = computeScaledShake(this.trauma, shakeScale);
+    const activeWeapon = this.player.weapons[this.player.activeWeaponIndex] ?? this.player.weapons[0];
+    const activeDef = WEAPON_CATALOG[activeWeapon.id];
+    const baseSpread =
+      activeWeapon.id === 'scatter_blaster'
+        ? 0.45
+        : activeWeapon.id === 'plasma_smg'
+          ? 0.14 + (this.player.smgSpread / 0.38) * 0.65
+          : activeWeapon.id === 'railgun'
+            ? Math.max(0.02, 0.24 - this.player.chargeTimer * 0.4)
+            : 0.1;
+    const reticleSpread = clamp(
+      baseSpread +
+        Math.min(0.3, Math.max(0, this.player.stats.projectileCount - 1) * 0.12) +
+        (this.player.fireCooldown > 0
+          ? Math.min(0.25, (this.player.fireCooldown / Math.max(0.08, activeDef.cooldown)) * 0.22)
+          : 0),
+      0,
+      1
+    );
     renderGameFrame(this.ctx, this.input.viewport, {
       room: this.currentRoom,
       floorSeed: this.floor.seed,
@@ -759,8 +875,12 @@ export class GameEngine {
       mouseWorldX: this.input.mouseWorldX,
       mouseWorldY: this.input.mouseWorldY,
       showReticle: this.phase === 'playing',
-      shakeOffsetX: (Math.random() * 2 - 1) * shakeMag + this.traumaBiasX,
-      shakeOffsetY: (Math.random() * 2 - 1) * shakeMag + this.traumaBiasY,
+      reticleShape: this.settings.reticleShape,
+      reticleColor: this.settings.reticleColor,
+      reticleSpread,
+      language: this.settings.language,
+      shakeOffsetX: (Math.random() * 2 - 1) * shakeMag + this.traumaBiasX * shakeScale,
+      shakeOffsetY: (Math.random() * 2 - 1) * shakeMag + this.traumaBiasY * shakeScale,
       time: this.elapsedTime,
       roomTransitionAlpha: this.roomTransitionAlpha,
       lowHpPulse: this.player.stats.hp <= 2 ? 0.55 + Math.sin(this.elapsedTime * 7) * 0.45 : 0,
@@ -781,9 +901,12 @@ export class GameEngine {
         upgradeChoices: this.upgradeChoices,
         runStats: this.runStats,
         muted: this.audio.isMuted(),
-        showDamageNumbers: this.showDamageNumbers,
+        showDamageNumbers: this.settings.showDamageNumbers,
         bannerText: this.bannerText,
         bannerTone: this.bannerTone,
+        settings: this.settings,
+        fps: this.currentFps,
+        records: this.records,
       })
     );
   }

@@ -1,12 +1,25 @@
 import type { UpgradeDefinition, UpgradeId } from '../game/types';
+import type { Language } from '../game/settings';
+import { getStrings } from '../game/i18n';
 import { UpgradeIcon } from './Icons';
 
 interface UpgradeModalProps {
+  language: Language;
   choices: UpgradeDefinition[];
   onSelect: (id: UpgradeId) => void;
+  onPlayHover?: () => void;
+  onPlayClick?: () => void;
 }
 
-export function UpgradeModal({ choices, onSelect }: UpgradeModalProps) {
+export function UpgradeModal({
+  language,
+  choices,
+  onSelect,
+  onPlayHover,
+  onPlayClick,
+}: UpgradeModalProps) {
+  const t = getStrings(language).upgrade;
+
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4"
@@ -21,7 +34,7 @@ export function UpgradeModal({ choices, onSelect }: UpgradeModalProps) {
             className="text-3xl sm:text-4xl font-extrabold tracking-wide text-amber-300"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            ELIGE UNA MEJORA
+            {t.title}
           </h2>
           <span className="text-xs font-mono text-slate-400">
             [1] · [2] · [3]
@@ -33,8 +46,10 @@ export function UpgradeModal({ choices, onSelect }: UpgradeModalProps) {
             <button
               key={upgrade.id}
               type="button"
+              onMouseEnter={() => onPlayHover?.()}
               onClick={(e) => {
                 e.currentTarget.blur();
+                onPlayClick?.();
                 onSelect(upgrade.id);
               }}
               className="group text-left rounded-md bg-[#111726] hover:bg-[#162033] border border-slate-700/80 hover:border-sky-400/80 p-5 flex flex-col justify-between transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"

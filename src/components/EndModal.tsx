@@ -1,10 +1,15 @@
 import type { RunStats } from '../game/types';
+import type { Language } from '../game/settings';
+import { getStrings } from '../game/i18n';
 
 interface EndModalProps {
+  language: Language;
   victory: boolean;
   stats: RunStats;
   onNewRun: () => void;
   onTitle: () => void;
+  onPlayHover?: () => void;
+  onPlayClick?: () => void;
 }
 
 function formatTime(totalSeconds: number): string {
@@ -14,7 +19,17 @@ function formatTime(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
-export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
+export function EndModal({
+  language,
+  victory,
+  stats,
+  onNewRun,
+  onTitle,
+  onPlayHover,
+  onPlayClick,
+}: EndModalProps) {
+  const t = getStrings(language).end;
+
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/78 p-4"
@@ -34,33 +49,33 @@ export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
           }`}
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          {victory ? 'SECTOR LIBERADO' : 'SISTEMA CAÍDO'}
+          {victory ? t.victoryTitle : t.defeatTitle}
         </h2>
         <p className="mt-1 text-sm text-slate-300">
-          {victory ? 'The Warden fue destruido.' : 'Unidad neutralizada en combate.'}
+          {victory ? t.victoryDesc : t.defeatDesc}
         </p>
 
         <div className="mt-5 grid grid-cols-2 gap-3 border-y border-slate-800 py-5">
           <div>
-            <div className="text-xs font-mono text-slate-400">Enemigos</div>
+            <div className="text-xs font-mono text-slate-400">{t.enemies}</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-slate-100">
               {stats.enemiesDefeated}
             </div>
           </div>
           <div>
-            <div className="text-xs font-mono text-slate-400">Salas</div>
+            <div className="text-xs font-mono text-slate-400">{t.rooms}</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-slate-100">
               {stats.roomsCleared} / {stats.totalCombatRooms}
             </div>
           </div>
           <div>
-            <div className="text-xs font-mono text-slate-400">Tiempo</div>
+            <div className="text-xs font-mono text-slate-400">{t.time}</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-sky-300">
               {formatTime(stats.elapsedSeconds)}
             </div>
           </div>
           <div>
-            <div className="text-xs font-mono text-slate-400">Mejoras</div>
+            <div className="text-xs font-mono text-slate-400">{t.upgrades}</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-amber-300">
               {stats.upgradesCollected}
             </div>
@@ -69,7 +84,7 @@ export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
 
         <div className="mt-3 flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
           <span>
-            Shards · <strong className="text-emerald-300">{stats.shardsCollected}</strong>
+            {t.shards} · <strong className="text-emerald-300">{stats.shardsCollected}</strong>
           </span>
           <span className="text-slate-500">#{stats.seed}</span>
         </div>
@@ -78,8 +93,10 @@ export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
           <button
             type="button"
             data-start="true"
+            onMouseEnter={() => onPlayHover?.()}
             onClick={(e) => {
               e.currentTarget.blur();
+              onPlayClick?.();
               onNewRun();
             }}
             className={`flex-1 py-3 px-5 rounded-md font-display text-xl font-extrabold tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
@@ -89,18 +106,20 @@ export function EndModal({ victory, stats, onNewRun, onTitle }: EndModalProps) {
             }`}
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            NUEVA RUN
+            {t.newRun}
           </button>
 
           <button
             type="button"
+            onMouseEnter={() => onPlayHover?.()}
             onClick={(e) => {
               e.currentTarget.blur();
+              onPlayClick?.();
               onTitle();
             }}
             className="py-3 px-4 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium border border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
           >
-            Menú
+            {t.menu}
           </button>
         </div>
       </div>

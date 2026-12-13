@@ -14,6 +14,8 @@ import {
   swapRemove,
   sweepCircleRect,
 } from './physics';
+import { Language } from './settings';
+import { getStrings } from './i18n';
 import {
   BeamEffect,
   COLORS,
@@ -56,7 +58,16 @@ export interface CombatContext {
   emitHud: () => void;
   onPlayerKilled: () => void;
   onBossKilled: () => void;
+  autoReload?: boolean;
+  language?: Language;
   showDamageNumbers?: boolean;
+  screenShakeScale?: number;
+}
+
+export function computeScaledShake(trauma: number, scale: number): number {
+  const safeTrauma = clamp(Number.isFinite(trauma) ? trauma : 0, 0, 1);
+  const safeScale = clamp(Number.isFinite(scale) ? scale : 1, 0, 1);
+  return safeTrauma * safeTrauma * 15 * safeScale;
 }
 
 function specialWeaponNeedsAmmo(weapons: PlayerEntity['weapons']): boolean {
@@ -210,20 +221,29 @@ export function destroyObstacle(
 export function firePlayerWeapon(ctx: CombatContext): void {
   const { player: p } = ctx;
   const stats = p.stats;
+  const strings = getStrings(ctx.language ?? 'es');
   let activeWeapon = p.weapons[p.activeWeaponIndex] ?? p.weapons[0];
 
   if (activeWeapon.ammo !== null && activeWeapon.ammo <= 0) {
     p.activeWeaponIndex = 0;
     activeWeapon = p.weapons[0];
     ctx.audio.playWeaponSwitch();
-    ctx.showBanner('PULSE CARBINE', 'info', 1.2);
+    ctx.showBanner(strings.feedback.pulseCarbine, 'info', 1.2);
     ctx.emitHud();
   }
 
   if (activeWeapon.magAmmo <= 0) {
-    startPlayerReload(ctx, activeWeapon.id);
-    ctx.emitHud();
-    return;
+    if (ctx.autoReload !== false) {
+      startPlayerReload(ctx, activeWeapon.id);
+      ctx.emitHud();
+      return;
+    } else {
+      ctx.audio.playReloadJam?.();
+      p.fireCooldown = Math.max(p.fireCooldown, 0.28);
+      ctx.spawnFloatingText(p.x, p.y - 16, strings.feedback.pressReload, '#fbbf24', 0.95);
+      ctx.emitHud();
+      return;
+    }
   }
 
   activeWeapon.magAmmo -= 1;
@@ -674,7 +694,9 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   }
 
   if (activeWeapon.magAmmo <= 0 && (activeWeapon.ammo === null || activeWeapon.ammo > 0)) {
-    startPlayerReload(ctx, activeWeapon.id);
+    if (ctx.autoReload !== false) {
+      startPlayerReload(ctx, activeWeapon.id);
+    }
   }
 
   ctx.emitHud();
@@ -1068,9 +1090,10 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
           if (e.shieldArc > 0) {
             const incoming = Math.atan2(prevY - e.y, prevX - e.x);
             if (Math.abs(normalizeAngle(incoming - e.aimAngle)) <= e.shieldArc) {
+              const strings = getStrings(ctx.language ?? 'es');
               ctx.audio.playRicochet();
               ctx.particles.burst(b.x, b.y, '#38bdf8', 7, 60, 190, 2.5, 5, 0.14, 0.26, 'spark');
-              ctx.spawnFloatingText(e.x, e.y - e.radius - 10, 'BLOQUEADO', '#38bdf8', 0.95);
+              ctx.spawnFloatingText(e.x, e.y - e.radius - 10, strings.feedback.blocked, '#38bdf8', 0.95);
 
               const nbx = b.x - e.x;
               const nby = b.y - e.y;
@@ -1157,6 +1180,7 @@ export function damagePlayer(
 ): void {
   const p = ctx.player;
   if (p.dashTimer > 0 || p.invulnTimer > 0 || ctx.isEndPending()) return;
+  const strings = getStrings(ctx.language ?? 'es');
 
   if (p.shield > 0) {
     p.shield--;
@@ -1170,7 +1194,7 @@ export function damagePlayer(
     ctx.addTrauma(0.32, p.x - sourceX, p.y - sourceY);
     ctx.particles.ring(p.x, p.y, COLORS.PLAYER_SHIELD, 20, 0.4);
     ctx.particles.burst(p.x, p.y, COLORS.PLAYER_SHIELD, 18, 90, 260, 3, 6, 0.2, 0.45, 'diamond');
-    ctx.spawnFloatingText(p.x, p.y - 16, 'ESCUDO', COLORS.PLAYER_SHIELD, 1.05);
+    ctx.spawnFloatingText(p.x, p.y - 16, strings.feedback.shieldHit, COLORS.PLAYER_SHIELD, 1.05);
     ctx.emitHud();
     return;
   }
@@ -1188,7 +1212,9 @@ export function damagePlayer(
   ctx.addHitstop(0.038);
   ctx.addTrauma(0.58, p.x - sourceX, p.y - sourceY);
   ctx.particles.burst(p.x, p.y, '#ff2a5f', 18, 90, 260, 3, 6, 0.2, 0.48, 'diamond');
-  ctx.spawnFloatingText(p.x, p.y - 12, `-${amount}`, '#ff2a5f', 1.15);
+  if (ctx.showDamageNumbers !== false) {
+    ctx.spawnFloatingText(p.x, p.y - 12, `-${amount}`, '#ff2a5f', 1.15);
+  }
 
   if (p.stats.hp <= 0) {
     ctx.particles.ring(p.x, p.y, '#ff2a5f', 20, 0.55);

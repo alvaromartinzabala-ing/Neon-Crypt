@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArmoryModal } from './components/ArmoryModal';
 import { EndModal } from './components/EndModal';
 import { GameHud } from './components/GameHud';
 import { PauseModal } from './components/PauseModal';
+import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
+import { DEFAULT_RECORDS, DEFAULT_SETTINGS, GameSettings } from './game/settings';
 import type { HudSnapshot, UpgradeId } from './game/types';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [armoryOpen, setArmoryOpen] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -36,7 +41,13 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    engineRef.current?.setModalOpen(settingsOpen || armoryOpen);
+  }, [settingsOpen, armoryOpen]);
+
   const handleStartNewRun = useCallback(() => {
+    setSettingsOpen(false);
+    setArmoryOpen(false);
     engineRef.current?.startNewRun();
   }, []);
 
@@ -49,6 +60,8 @@ export default function App() {
   }, []);
 
   const handleReturnToTitle = useCallback(() => {
+    setSettingsOpen(false);
+    setArmoryOpen(false);
     engineRef.current?.returnToTitle();
   }, []);
 
@@ -68,7 +81,52 @@ export default function App() {
     engineRef.current?.toggleDamageNumbers();
   }, []);
 
+  const handleOpenSettings = useCallback(() => {
+    engineRef.current?.playUiClick();
+    setSettingsOpen(true);
+  }, []);
+
+  const handleCloseSettings = useCallback(() => {
+    setSettingsOpen(false);
+  }, []);
+
+  const handleOpenArmory = useCallback(() => {
+    engineRef.current?.playUiClick();
+    setArmoryOpen(true);
+  }, []);
+
+  const handleCloseArmory = useCallback(() => {
+    setArmoryOpen(false);
+  }, []);
+
+  const handleUpdateSettings = useCallback((partial: Partial<GameSettings>) => {
+    engineRef.current?.updateSettings(partial);
+  }, []);
+
+  const handleResetSettings = useCallback(() => {
+    engineRef.current?.resetSettingsToDefault();
+  }, []);
+
+  const handlePlayHover = useCallback(() => {
+    engineRef.current?.playUiHover();
+  }, []);
+
+  const handlePlayClick = useCallback(() => {
+    engineRef.current?.playUiClick();
+  }, []);
+
+  const handlePlaySample = useCallback(() => {
+    engineRef.current?.playSettingsSample();
+  }, []);
+
+  const handleToggleLanguage = useCallback(() => {
+    const current = engineRef.current?.getSettings().language ?? DEFAULT_SETTINGS.language;
+    engineRef.current?.updateSettings({ language: current === 'es' ? 'en' : 'es' });
+  }, []);
+
   const isPlaying = hud?.phase === 'playing';
+  const settings = hud?.settings ?? DEFAULT_SETTINGS;
+  const records = hud?.records ?? DEFAULT_RECORDS;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#090b10]">
@@ -82,10 +140,22 @@ export default function App() {
       </div>
 
       {/* Title Screen */}
-      {hud?.phase === 'title' && <TitleScreen onStart={handleStartNewRun} />}
+      {hud?.phase === 'title' && (
+        <TitleScreen
+          onStartRun={handleStartNewRun}
+          onOpenSettings={handleOpenSettings}
+          onOpenArmory={handleOpenArmory}
+          settings={settings}
+          records={records}
+          modalOpen={settingsOpen || armoryOpen}
+          onToggleLanguage={handleToggleLanguage}
+          onPlayHover={handlePlayHover}
+          onPlayClick={handlePlayClick}
+        />
+      )}
 
-      {/* Active Playing HUD */}
-      {hud && hud.phase !== 'title' && (
+      {/* Game HUD (rendered whenever hud !== null) */}
+      {hud !== null && (
         <GameHud
           hud={hud}
           onToggleMute={handleToggleMute}
@@ -96,29 +166,62 @@ export default function App() {
         />
       )}
 
-      {/* Upgrade Selection Modal */}
-      {hud?.phase === 'upgrade' && hud.upgradeChoices.length > 0 && (
-        <UpgradeModal choices={hud.upgradeChoices} onSelect={handleSelectUpgrade} />
-      )}
-
       {/* Pause Modal */}
       {hud?.phase === 'paused' && (
         <PauseModal
+          language={settings.language}
           onResume={handleTogglePause}
+          onOpenSettings={handleOpenSettings}
           onRestart={handleStartNewRun}
-          onTitle={handleReturnToTitle}
+          onQuitToTitle={handleReturnToTitle}
+          onPlayHover={handlePlayHover}
+          onPlayClick={handlePlayClick}
+        />
+      )}
+
+      {/* Upgrade Selection Modal */}
+      {hud?.phase === 'upgrade' && hud.upgradeChoices.length > 0 && (
+        <UpgradeModal
+          language={settings.language}
+          choices={hud.upgradeChoices}
+          onSelect={handleSelectUpgrade}
+          onPlayHover={handlePlayHover}
+          onPlayClick={handlePlayClick}
         />
       )}
 
       {/* Game Over / Victory Modal */}
       {hud && (hud.phase === 'gameover' || hud.phase === 'victory') && (
         <EndModal
+          language={settings.language}
           victory={hud.phase === 'victory'}
           stats={hud.runStats}
           onNewRun={handleStartNewRun}
           onTitle={handleReturnToTitle}
+          onPlayHover={handlePlayHover}
+          onPlayClick={handlePlayClick}
         />
       )}
+
+      {/* Mount SettingsModal and ArmoryModal AFTER phase modals */}
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        onUpdate={handleUpdateSettings}
+        onReset={handleResetSettings}
+        onClose={handleCloseSettings}
+        onPlayHover={handlePlayHover}
+        onPlayClick={handlePlayClick}
+        onPlaySample={handlePlaySample}
+      />
+
+      <ArmoryModal
+        open={armoryOpen}
+        language={settings.language}
+        onClose={handleCloseArmory}
+        onPlayHover={handlePlayHover}
+        onPlayClick={handlePlayClick}
+      />
     </div>
   );
 }
