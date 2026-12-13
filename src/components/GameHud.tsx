@@ -16,6 +16,7 @@ interface GameHudProps {
   onTogglePause: () => void;
   onTeleportRoom: (roomKey: string) => void;
   onSelectWeapon: (slotIndex: number) => void;
+  onToggleDamageNumbers?: () => void;
 }
 
 function Minimap({
@@ -185,11 +186,8 @@ function WeaponDock({
         }
 
         const isInfinite = slot.maxAmmo === null;
-        const ammoRatio =
-          isInfinite || !slot.maxAmmo
-            ? 1
-            : Math.max(0, Math.min(1, (slot.ammo ?? 0) / slot.maxAmmo));
-        const isEmpty = !isInfinite && (slot.ammo ?? 0) <= 0;
+        const magRatio = Math.max(0, Math.min(1, slot.magAmmo / slot.magSize));
+        const isMagEmpty = slot.magAmmo <= 0;
 
         return (
           <button
@@ -217,25 +215,39 @@ function WeaponDock({
                 >
                   [{idx + 1}]
                 </span>
+                {slot.empowered && (
+                  <span
+                    className="text-amber-400"
+                    aria-hidden="true"
+                    title="Disparos potenciados"
+                  >
+                    ✦
+                  </span>
+                )}
                 <WeaponIcon id={slot.id} color={slot.accent} className="w-4 h-4 shrink-0" />
                 <span className="text-[11px] font-mono font-semibold text-slate-100 truncate">
                   {slot.name}
                 </span>
               </div>
-              <span
-                className="text-[11px] font-mono tabular-nums font-bold shrink-0"
-                style={{ color: isEmpty ? '#fb7185' : slot.accent }}
-              >
-                {isInfinite ? '∞' : `${slot.ammo ?? 0}/${slot.maxAmmo}`}
-              </span>
+              <div className="flex items-baseline gap-1 text-right shrink-0">
+                <span
+                  className="text-[11px] font-mono tabular-nums font-bold"
+                  style={{ color: isMagEmpty ? '#fb7185' : slot.accent }}
+                >
+                  {slot.magAmmo}/{slot.magSize}
+                </span>
+                <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                  · {isInfinite ? '∞' : `${slot.ammo ?? 0}/${slot.maxAmmo}`}
+                </span>
+              </div>
             </div>
 
             <div className="mt-1.5 h-1 w-full bg-slate-800 rounded-[1px] overflow-hidden">
               <div
                 className="h-full origin-left transition-transform duration-100"
                 style={{
-                  backgroundColor: isEmpty ? '#fb7185' : slot.accent,
-                  transform: `scaleX(${ammoRatio})`,
+                  backgroundColor: isMagEmpty ? '#fb7185' : slot.accent,
+                  transform: `scaleX(${magRatio})`,
                 }}
               />
             </div>
@@ -258,6 +270,7 @@ export function GameHud({
   onTogglePause,
   onTeleportRoom,
   onSelectWeapon,
+  onToggleDamageNumbers,
 }: GameHudProps) {
   const heartSlots = Math.ceil(hud.maxHp / 2);
   const hearts: Array<'full' | 'half' | 'empty'> = [];
@@ -450,6 +463,47 @@ export function GameHud({
             >
               <PauseIcon />
             </button>
+            {onToggleDamageNumbers && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleDamageNumbers();
+                }}
+                aria-label={hud.showDamageNumbers ? 'Ocultar números de daño' : 'Mostrar números de daño'}
+                title={`${hud.showDamageNumbers ? 'Ocultar' : 'Mostrar'} números de daño`}
+                className={`cyber-hud-cluster w-9 h-9 rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer ${
+                  hud.showDamageNumbers ? '' : 'opacity-45'
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-4 h-4"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <text
+                    x="12"
+                    y="16"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                    fontSize="11"
+                    fill="#facc15"
+                    textAnchor="middle"
+                  >
+                    12
+                  </text>
+                  <path
+                    d="M9 8l-2 2M15 8l2 2M9 16l-2-2M15 16l2-2"
+                    stroke="#facc15"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            )}
           </div>
 
           <Minimap
@@ -460,8 +514,39 @@ export function GameHud({
         </div>
       </div>
 
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between gap-3">
         <WeaponDock weapons={hud.weapons} onSelectWeapon={onSelectWeapon} />
+        {hud.reloadProgress !== null && (
+          <div className="flex flex-col items-end gap-1 w-[200px]">
+            <span className="text-[10px] font-mono tabular-nums">
+              {hud.activeReloadLocked
+                ? 'RECARGA BLOQUEADA'
+                : `RECARGANDO ${Math.round(hud.reloadProgress * 100)}%`}
+            </span>
+            <div
+              className="relative h-2 w-full bg-slate-800 rounded-[2px] overflow-hidden border border-slate-600/80"
+            >
+              {!hud.activeReloadLocked && (
+                <span
+                  className="absolute inset-y-0 bg-amber-400/35 border-x border-amber-300/90"
+                  style={{
+                    left: `${Math.max(0, Math.min(1, hud.reloadWindowStart)) * 100}%`,
+                    width: `${Math.max(0, Math.min(1, hud.reloadWindowEnd - hud.reloadWindowStart)) * 100}%`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              <div
+                className={`relative h-full origin-left transition-transform duration-75 ${
+                  hud.activeReloadLocked ? 'bg-rose-500' : 'bg-sky-400'
+                }`}
+                style={{
+                  transform: `scaleX(${Math.max(0, Math.min(1, hud.reloadProgress))})`,
+                }}
+              />
+            </div>
+          </div>
+        )}
         <div />
       </div>
     </div>

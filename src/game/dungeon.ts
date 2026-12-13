@@ -3,6 +3,7 @@ import {
   DungeonFloor,
   EnemyKind,
   EnemySpawnSpec,
+  FloorHazard,
   Obstacle,
   ObstacleKind,
   Pedestal,
@@ -15,6 +16,7 @@ import {
 } from './types';
 import { ALL_UPGRADE_IDS, UPGRADE_CATALOG } from './upgrades';
 import { rollSpecialWeaponId, WEAPON_CATALOG } from './weapons';
+import { circleIntersectsRect, rectIntersectsRect } from './physics';
 
 export function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -51,6 +53,8 @@ function createEmptyRoom(gx: number, gy: number): RoomData {
     visited: false,
     cleared: false,
     obstacles: [],
+    hazards: [],
+    decals: [],
     spawns: [],
     pedestals: [],
     pickups: [],
@@ -67,8 +71,30 @@ function createObstacle(
   h: number,
   kind: ObstacleKind
 ): Obstacle {
-  const destructible = kind !== 'pillar';
-  const hp = kind === 'barrel' ? 24 : kind === 'crate' ? 46 : 9999;
+  let hp: number;
+  let destructible: boolean;
+  switch (kind) {
+    case 'barrel':
+      hp = 24;
+      destructible = true;
+      break;
+    case 'urn':
+      hp = 18;
+      destructible = true;
+      break;
+    case 'crate':
+      hp = 46;
+      destructible = true;
+      break;
+    case 'low_cover':
+      hp = 76;
+      destructible = true;
+      break;
+    case 'pillar':
+      hp = 9999;
+      destructible = false;
+      break;
+  }
   return {
     id,
     kind,
@@ -83,11 +109,52 @@ function createObstacle(
   };
 }
 
+export function isObstacleClearOfDoors(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  doors: Record<Direction, boolean>,
+  margin = 105
+): boolean {
+  const cx = WORLD.ROOM_WIDTH / 2;
+  const cy = WORLD.ROOM_HEIGHT / 2;
+  const hw = WORLD.DOOR_WIDTH / 2 + margin;
+  const wt = WORLD.WALL_THICKNESS;
+
+  if (doors.north) {
+    const doorRect = { x: cx - hw, y: wt - margin, w: hw * 2, h: margin * 2 };
+    if (x < doorRect.x + doorRect.w && x + w > doorRect.x && y < doorRect.y + doorRect.h && y + h > doorRect.y) {
+      return false;
+    }
+  }
+  if (doors.south) {
+    const doorRect = { x: cx - hw, y: WORLD.ROOM_HEIGHT - wt - margin, w: hw * 2, h: margin * 2 };
+    if (x < doorRect.x + doorRect.w && x + w > doorRect.x && y < doorRect.y + doorRect.h && y + h > doorRect.y) {
+      return false;
+    }
+  }
+  if (doors.west) {
+    const doorRect = { x: wt - margin, y: cy - hw, w: margin * 2, h: hw * 2 };
+    if (x < doorRect.x + doorRect.w && x + w > doorRect.x && y < doorRect.y + doorRect.h && y + h > doorRect.y) {
+      return false;
+    }
+  }
+  if (doors.east) {
+    const doorRect = { x: WORLD.ROOM_WIDTH - wt - margin, y: cy - hw, w: margin * 2, h: hw * 2 };
+    if (x < doorRect.x + doorRect.w && x + w > doorRect.x && y < doorRect.y + doorRect.h && y + h > doorRect.y) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function isFloorPointClear(
   x: number,
   y: number,
   obstacles: Obstacle[],
-  clearance = 38
+  clearance = 38,
+  doors?: Record<Direction, boolean>
 ): boolean {
   const wt = WORLD.WALL_THICKNESS + clearance;
   if (
@@ -97,6 +164,24 @@ export function isFloorPointClear(
     y > WORLD.ROOM_HEIGHT - wt
   ) {
     return false;
+  }
+  if (doors) {
+    const cx = WORLD.ROOM_WIDTH / 2;
+    const cy = WORLD.ROOM_HEIGHT / 2;
+    const halfWall = WORLD.WALL_THICKNESS / 2;
+    const doorCenters: Record<Direction, Vec2> = {
+      north: { x: cx, y: halfWall },
+      south: { x: cx, y: WORLD.ROOM_HEIGHT - halfWall },
+      west: { x: halfWall, y: cy },
+      east: { x: WORLD.ROOM_WIDTH - halfWall, y: cy },
+    };
+    const directions: Direction[] = ['north', 'south', 'east', 'west'];
+    for (let i = 0; i < directions.length; i++) {
+      const dir = directions[i];
+      if (!doors[dir]) continue;
+      const center = doorCenters[dir];
+      if (Math.hypot(x - center.x, y - center.y) < 105) return false;
+    }
   }
   for (let i = 0; i < obstacles.length; i++) {
     const o = obstacles[i];
@@ -120,9 +205,10 @@ export function findClearFloorPoint(
   preferX: number,
   preferY: number,
   obstacles: Obstacle[],
-  clearance = 38
+  clearance = 38,
+  doors?: Record<Direction, boolean>
 ): Vec2 {
-  if (isFloorPointClear(preferX, preferY, obstacles, clearance)) {
+  if (isFloorPointClear(preferX, preferY, obstacles, clearance, doors)) {
     return { x: preferX, y: preferY };
   }
 
@@ -142,7 +228,7 @@ export function findClearFloorPoint(
   for (let i = 0; i < offsets.length; i++) {
     const cx = preferX + offsets[i][0];
     const cy = preferY + offsets[i][1];
-    if (isFloorPointClear(cx, cy, obstacles, clearance)) {
+    if (isFloorPointClear(cx, cy, obstacles, clearance, doors)) {
       return { x: cx, y: cy };
     }
   }
@@ -152,7 +238,7 @@ export function findClearFloorPoint(
       const ang = (a / 12) * Math.PI * 2;
       const cx = preferX + Math.cos(ang) * r;
       const cy = preferY + Math.sin(ang) * r;
-      if (isFloorPointClear(cx, cy, obstacles, clearance)) {
+      if (isFloorPointClear(cx, cy, obstacles, clearance, doors)) {
         return { x: cx, y: cy };
       }
     }
@@ -250,93 +336,213 @@ export function createShopPedestals(
       pulse: 0.7,
       chargeProgress: 0,
     },
+    {
+      id: `${roomKeyStr}-shop-ammo-${rerollCount}`,
+      kind: 'shop_ammo',
+      x: cx - 190,
+      y: cy + 128,
+      radius: 24,
+      collected: false,
+      label: 'MUNICIÓN',
+      sublabel: 'Recarga armas',
+      cost: 9,
+      pulse: 4.2,
+      chargeProgress: 0,
+    },
   ];
 }
 
-function generateCombatObstacles(roomKeyStr: string, rng: () => number): Obstacle[] {
+function generateCombatObstacles(roomKeyStr: string, rng: () => number, doors: Record<Direction, boolean>): Obstacle[] {
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
-  const pattern = Math.floor(rng() * 5);
+  const pattern = Math.floor(rng() * 8);
   const obstacles: Obstacle[] = [];
+  let obstacleIndex = 0;
+
+  const tryPlace = (id: string, x: number, y: number, w: number, h: number, kind: ObstacleKind): boolean => {
+    if (!isObstacleClearOfDoors(x, y, w, h, doors)) return false;
+    for (const o of obstacles) {
+      if (x < o.x + o.w + 16 && x + w > o.x - 16 && y < o.y + o.h + 16 && y + h > o.y - 16) {
+        return false;
+      }
+    }
+    obstacles.push(createObstacle(`${roomKeyStr}-${id}`, x, y, w, h, kind));
+    return true;
+  };
 
   if (pattern === 0) {
-    const offsets = [
-      [-230, -130],
-      [230, -130],
-      [-230, 130],
-      [230, 130],
+    const pillarPositions = [
+      [cx - 230, cy - 130, 64, 64],
+      [cx + 166, cy - 130, 64, 64],
+      [cx - 230, cy + 66, 64, 64],
+      [cx + 166, cy + 66, 64, 64],
     ];
-    offsets.forEach(([ox, oy], idx) => {
-      obstacles.push(
-        createObstacle(`${roomKeyStr}-p${idx}`, cx + ox - 32, cy + oy - 32, 64, 64, 'pillar')
-      );
-    });
-    obstacles.push(
-      createObstacle(`${roomKeyStr}-b0`, cx - 86, cy - 22, 44, 44, 'barrel'),
-      createObstacle(`${roomKeyStr}-b1`, cx + 42, cy - 22, 44, 44, 'barrel')
-    );
+    for (const [x, y, w, h] of pillarPositions) {
+      tryPlace(`p${obstacleIndex++}`, x, y, w, h, 'pillar');
+    }
+    tryPlace(`b${obstacleIndex++}`, cx - 86, cy - 22, 44, 44, 'barrel');
+    tryPlace(`b${obstacleIndex++}`, cx + 42, cy - 22, 44, 44, 'barrel');
   } else if (pattern === 1) {
-    obstacles.push(
-      createObstacle(`${roomKeyStr}-p0`, cx - 210, cy - 110, 72, 56, 'pillar'),
-      createObstacle(`${roomKeyStr}-p1`, cx + 138, cy + 54, 72, 56, 'pillar'),
-      createObstacle(`${roomKeyStr}-c0`, cx - 130, cy - 110, 48, 56, 'crate'),
-      createObstacle(`${roomKeyStr}-c1`, cx + 82, cy + 54, 48, 56, 'crate'),
-      createObstacle(`${roomKeyStr}-b0`, cx + 155, cy - 132, 44, 44, 'barrel'),
-      createObstacle(`${roomKeyStr}-b1`, cx - 199, cy + 88, 44, 44, 'barrel')
-    );
+    tryPlace(`p${obstacleIndex++}`, cx - 210, cy - 110, 72, 56, 'pillar');
+    tryPlace(`p${obstacleIndex++}`, cx + 138, cy + 54, 72, 56, 'pillar');
+    tryPlace(`c${obstacleIndex++}`, cx - 130, cy - 110, 48, 56, 'crate');
+    tryPlace(`c${obstacleIndex++}`, cx + 82, cy + 54, 48, 56, 'crate');
+    tryPlace(`u${obstacleIndex++}`, cx - 180, cy + 100, 34, 34, 'urn');
+    tryPlace(`u${obstacleIndex++}`, cx + 160, cy - 140, 34, 34, 'urn');
+    tryPlace(`b${obstacleIndex++}`, cx + 155, cy - 132, 44, 44, 'barrel');
+    tryPlace(`b${obstacleIndex++}`, cx - 199, cy + 88, 44, 44, 'barrel');
   } else if (pattern === 2) {
-    obstacles.push(
-      createObstacle(`${roomKeyStr}-p0`, cx - 44, cy - 44, 88, 88, 'pillar'),
-      createObstacle(`${roomKeyStr}-b0`, cx - 250, cy - 22, 44, 44, 'barrel'),
-      createObstacle(`${roomKeyStr}-b1`, cx + 206, cy - 22, 44, 44, 'barrel'),
-      createObstacle(`${roomKeyStr}-c0`, cx - 28, cy - 175, 56, 48, 'crate'),
-      createObstacle(`${roomKeyStr}-c1`, cx - 28, cy + 127, 56, 48, 'crate')
-    );
+    tryPlace(`p${obstacleIndex++}`, cx - 44, cy - 44, 88, 88, 'pillar');
+    tryPlace(`c${obstacleIndex++}`, cx - 28, cy - 175, 56, 48, 'crate');
+    tryPlace(`c${obstacleIndex++}`, cx - 28, cy + 127, 56, 48, 'crate');
+    tryPlace(`u${obstacleIndex++}`, cx - 250, cy - 20, 34, 34, 'urn');
+    tryPlace(`u${obstacleIndex++}`, cx + 206, cy - 20, 34, 34, 'urn');
+    tryPlace(`b${obstacleIndex++}`, cx - 250, cy - 22, 44, 44, 'barrel');
+    tryPlace(`b${obstacleIndex++}`, cx + 206, cy - 22, 44, 44, 'barrel');
   } else if (pattern === 3) {
-    obstacles.push(
-      createObstacle(`${roomKeyStr}-p0`, cx - 250, cy - 145, 64, 56, 'pillar'),
-      createObstacle(`${roomKeyStr}-c0`, cx + 186, cy - 145, 64, 56, 'crate'),
-      createObstacle(`${roomKeyStr}-c1`, cx - 250, cy + 90, 64, 56, 'crate'),
-      createObstacle(`${roomKeyStr}-p1`, cx + 186, cy + 90, 64, 56, 'pillar'),
-      createObstacle(`${roomKeyStr}-b0`, cx - 22, cy - 120, 44, 44, 'barrel'),
-      createObstacle(`${roomKeyStr}-b1`, cx - 22, cy + 76, 44, 44, 'barrel')
-    );
+    tryPlace(`p${obstacleIndex++}`, cx - 250, cy - 145, 64, 56, 'pillar');
+    tryPlace(`p${obstacleIndex++}`, cx + 186, cy + 90, 64, 56, 'pillar');
+    tryPlace(`c${obstacleIndex++}`, cx + 186, cy - 145, 64, 56, 'crate');
+    tryPlace(`c${obstacleIndex++}`, cx - 250, cy + 90, 64, 56, 'crate');
+    tryPlace(`l${obstacleIndex++}`, cx - 22, cy - 120, 84, 30, 'low_cover');
+    tryPlace(`l${obstacleIndex++}`, cx - 22, cy + 76, 84, 30, 'low_cover');
+    tryPlace(`b${obstacleIndex++}`, cx - 22, cy - 22, 44, 44, 'barrel');
+    tryPlace(`b${obstacleIndex++}`, cx - 22, cy + 22, 44, 44, 'barrel');
+  } else if (pattern === 4) {
+    tryPlace(`p${obstacleIndex++}`, cx - 175, cy - 120, 48, 96, 'pillar');
+    tryPlace(`p${obstacleIndex++}`, cx + 127, cy + 24, 48, 96, 'pillar');
+    tryPlace(`c${obstacleIndex++}`, cx - 80, cy - 160, 48, 56, 'crate');
+    tryPlace(`c${obstacleIndex++}`, cx + 180, cy + 120, 48, 56, 'crate');
+    tryPlace(`u${obstacleIndex++}`, cx - 173, cy + 44, 34, 34, 'urn');
+    tryPlace(`u${obstacleIndex++}`, cx + 129, cy - 88, 34, 34, 'urn');
+    tryPlace(`b${obstacleIndex++}`, cx - 173, cy - 80, 44, 44, 'barrel');
+    tryPlace(`b${obstacleIndex++}`, cx + 129, cy + 80, 44, 44, 'barrel');
+  } else if (pattern === 5) {
+    tryPlace(`p${obstacleIndex++}`, cx - 220, cy - 100, 56, 72, 'pillar');
+    tryPlace(`p${obstacleIndex++}`, cx + 164, cy + 28, 56, 72, 'pillar');
+    tryPlace(`l${obstacleIndex++}`, cx - 44, cy - 170, 30, 84, 'low_cover');
+    tryPlace(`l${obstacleIndex++}`, cx + 50, cy + 140, 30, 84, 'low_cover');
+    tryPlace(`c${obstacleIndex++}`, cx - 280, cy - 20, 48, 56, 'crate');
+    tryPlace(`c${obstacleIndex++}`, cx + 230, cy - 20, 48, 56, 'crate');
+    tryPlace(`b${obstacleIndex++}`, cx - 60, cy - 130, 44, 44, 'barrel');
+    tryPlace(`b${obstacleIndex++}`, cx + 70, cy + 100, 44, 44, 'barrel');
+  } else if (pattern === 6) {
+    tryPlace(`p${obstacleIndex++}`, cx - 44, cy - 120, 88, 56, 'pillar');
+    tryPlace(`p${obstacleIndex++}`, cx - 44, cy + 64, 88, 56, 'pillar');
+    tryPlace(`c${obstacleIndex++}`, cx - 260, cy - 140, 48, 56, 'crate');
+    tryPlace(`c${obstacleIndex++}`, cx + 210, cy + 100, 48, 56, 'crate');
+    tryPlace(`u${obstacleIndex++}`, cx - 280, cy + 80, 34, 34, 'urn');
+    tryPlace(`u${obstacleIndex++}`, cx + 230, cy - 160, 34, 34, 'urn');
+    tryPlace(`b${obstacleIndex++}`, cx - 20, cy - 22, 44, 44, 'barrel');
+    tryPlace(`b${obstacleIndex++}`, cx - 20, cy + 22, 44, 44, 'barrel');
   } else {
-    obstacles.push(
-      createObstacle(`${roomKeyStr}-p0`, cx - 175, cy - 120, 48, 96, 'pillar'),
-      createObstacle(`${roomKeyStr}-p1`, cx + 127, cy + 24, 48, 96, 'pillar'),
-      createObstacle(`${roomKeyStr}-b0`, cx - 173, cy + 44, 44, 44, 'barrel'),
-      createObstacle(`${roomKeyStr}-b1`, cx + 129, cy - 88, 44, 44, 'barrel')
-    );
+    tryPlace(`p${obstacleIndex++}`, cx - 280, cy - 160, 56, 56, 'pillar');
+    tryPlace(`p${obstacleIndex++}`, cx + 224, cy + 104, 56, 56, 'pillar');
+    tryPlace(`c${obstacleIndex++}`, cx + 224, cy - 160, 48, 56, 'crate');
+    tryPlace(`c${obstacleIndex++}`, cx - 280, cy + 104, 48, 56, 'crate');
+    tryPlace(`l${obstacleIndex++}`, cx - 44, cy - 170, 84, 30, 'low_cover');
+    tryPlace(`l${obstacleIndex++}`, cx + 44, cy + 140, 84, 30, 'low_cover');
+    tryPlace(`u${obstacleIndex++}`, cx - 180, cy + 140, 34, 34, 'urn');
+    tryPlace(`u${obstacleIndex++}`, cx + 180, cy - 140, 34, 34, 'urn');
+    tryPlace(`b${obstacleIndex++}`, cx - 22, cy + 150, 44, 44, 'barrel');
+  }
+
+  const hasBarrel = obstacles.some((o) => o.kind === 'barrel');
+  if (!hasBarrel) {
+    const barrelSpots: ReadonlyArray<[number, number]> = [
+      [cx - 22, cy - 22],
+      [cx - 22, cy + 22],
+      [cx + 22, cy - 22],
+      [cx + 22, cy + 22],
+      [cx - 297, cy - 162],
+      [cx + 253, cy - 162],
+      [cx - 297, cy + 118],
+      [cx + 253, cy + 118],
+      [cx - 22, cy - 182],
+      [cx - 22, cy + 138],
+      [cx - 202, cy - 22],
+      [cx + 158, cy - 22],
+    ];
+    let placedBarrel = false;
+    for (let i = 0; i < barrelSpots.length && !placedBarrel; i++) {
+      placedBarrel = tryPlace(
+        `b${obstacleIndex++}`,
+        barrelSpots[i][0],
+        barrelSpots[i][1],
+        44,
+        44,
+        'barrel'
+      );
+    }
+    if (!placedBarrel) {
+      const inset = WORLD.WALL_THICKNESS + 30;
+      for (let by = inset; by <= WORLD.ROOM_HEIGHT - inset - 44 && !placedBarrel; by += 56) {
+        for (let bx = inset; bx <= WORLD.ROOM_WIDTH - inset - 44 && !placedBarrel; bx += 56) {
+          placedBarrel = tryPlace(`b${obstacleIndex++}`, bx, by, 44, 44, 'barrel');
+        }
+      }
+    }
   }
 
   return obstacles;
 }
 
-function generateBossObstacles(roomKeyStr: string): Obstacle[] {
+function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, boolean>): Obstacle[] {
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
-  return [
-    createObstacle(`${roomKeyStr}-bp0`, cx - 290, cy - 160, 56, 56, 'pillar'),
-    createObstacle(`${roomKeyStr}-bp1`, cx + 234, cy - 160, 56, 56, 'pillar'),
-    createObstacle(`${roomKeyStr}-bp2`, cx - 290, cy + 104, 56, 56, 'pillar'),
-    createObstacle(`${roomKeyStr}-bp3`, cx + 234, cy + 104, 56, 56, 'pillar'),
-    createObstacle(`${roomKeyStr}-bb0`, cx - 22, cy + 150, 44, 44, 'barrel'),
-  ];
+  const obstacles: Obstacle[] = [];
+
+  const tryPlace = (id: string, x: number, y: number, w: number, h: number, kind: ObstacleKind): boolean => {
+    if (!isObstacleClearOfDoors(x, y, w, h, doors)) return false;
+    for (const o of obstacles) {
+      if (x < o.x + o.w + 16 && x + w > o.x - 16 && y < o.y + o.h + 16 && y + h > o.y - 16) {
+        return false;
+      }
+    }
+    obstacles.push(createObstacle(`${roomKeyStr}-${id}`, x, y, w, h, kind));
+    return true;
+  };
+
+  tryPlace('bp0', cx - 290, cy - 160, 56, 56, 'pillar');
+  tryPlace('bp1', cx + 234, cy - 160, 56, 56, 'pillar');
+  tryPlace('bp2', cx - 290, cy + 104, 56, 56, 'pillar');
+  tryPlace('bp3', cx + 234, cy + 104, 56, 56, 'pillar');
+  tryPlace('bb0', cx - 22, cy + 150, 44, 44, 'barrel');
+
+  tryPlace('bu0', cx - 370, cy - 17, 34, 34, 'urn');
+  tryPlace('bu1', cx + 322, cy - 17, 34, 34, 'urn');
+  tryPlace('bc0', cx - 330, WORLD.WALL_THICKNESS + 14, 48, 56, 'crate');
+  tryPlace('bc1', cx + 282, WORLD.WALL_THICKNESS + 14, 48, 56, 'crate');
+
+  return obstacles;
 }
 
-function generateCombatSpawns(
+export function generateCombatSpawns(
   distance: number,
   obstacles: Obstacle[],
-  rng: () => number
+  rng: () => number,
+  hazards: FloorHazard[] = [],
+  doors?: Record<Direction, boolean>
 ): EnemySpawnSpec[] {
   const count = Math.min(7, 3 + Math.floor(distance * 0.85) + (rng() > 0.55 ? 1 : 0));
-  const pool: EnemyKind[] =
-    distance <= 1
-      ? ['rusher', 'rusher', 'shotgunner', 'sniper']
-      : distance === 2
-        ? ['rusher', 'sniper', 'shotgunner', 'orbiter', 'rusher']
-        : ['rusher', 'sniper', 'shotgunner', 'orbiter', 'shotgunner', 'sniper'];
+  const pool: EnemyKind[] = ['rusher', 'rusher', 'sniper', 'shotgunner'];
+  if (distance >= 2) {
+    pool.push('orbiter', 'orbiter', 'shieldbearer');
+  }
+  if (distance >= 3) {
+    pool.push('predictor', 'hex_caster', 'shieldbearer');
+  }
+  if (distance >= 4) {
+    pool.push('predictor', 'hex_caster', 'orbiter');
+  }
+
+  const isValidSpawn = (sx: number, sy: number): boolean => {
+    if (!isFloorPointClear(sx, sy, obstacles, 34, doors)) return false;
+    for (let i = 0; i < hazards.length; i++) {
+      if (circleIntersectsRect(sx, sy, 34, hazards[i])) return false;
+    }
+    return true;
+  };
 
   const anchors: Array<[number, number]> = [
     [230, 175],
@@ -359,23 +565,139 @@ function generateCombatSpawns(
   }
 
   const spawns: EnemySpawnSpec[] = [];
-  for (const [ax, ay] of anchors) {
+  for (let i = 0; i < anchors.length; i++) {
     if (spawns.length >= count) break;
+    const ax = anchors[i][0];
+    const ay = anchors[i][1];
     const sx = ax + (rng() - 0.5) * 40;
     const sy = ay + (rng() - 0.5) * 32;
-    if (!isFloorPointClear(sx, sy, obstacles, 34)) continue;
+    if (!isValidSpawn(sx, sy)) continue;
     const kind = pool[Math.floor(rng() * pool.length)];
     spawns.push({ kind, x: sx, y: sy });
   }
 
   if (spawns.length < 2) {
-    const safeA = findClearFloorPoint(320, 220, obstacles, 34);
-    const safeB = findClearFloorPoint(760, 440, obstacles, 34);
-    spawns.push({ kind: 'rusher', x: safeA.x, y: safeA.y }, { kind: 'shotgunner', x: safeB.x, y: safeB.y });
+    const fallbackPoints: ReadonlyArray<[number, number]> = [
+      [320, 220],
+      [760, 440],
+      [320, 440],
+      [760, 220],
+      [540, 220],
+      [540, 450],
+      [210, 330],
+      [870, 330],
+    ];
+    for (let i = 0; i < fallbackPoints.length && spawns.length < 2; i++) {
+      const fx = fallbackPoints[i][0];
+      const fy = fallbackPoints[i][1];
+      if (!isValidSpawn(fx, fy)) continue;
+      const kind = pool[Math.floor(rng() * pool.length)];
+      spawns.push({ kind, x: fx, y: fy });
+    }
+  }
+
+  if (spawns.length < 2) {
+    const inset = WORLD.WALL_THICKNESS + 70;
+    for (let gy = inset; gy <= WORLD.ROOM_HEIGHT - inset && spawns.length < 2; gy += 64) {
+      for (let gx = inset; gx <= WORLD.ROOM_WIDTH - inset && spawns.length < 2; gx += 64) {
+        if (isValidSpawn(gx, gy)) {
+          spawns.push({ kind: 'rusher', x: gx, y: gy });
+        }
+      }
+    }
   }
 
   return spawns;
 }
+
+export function generateCombatHazards(
+  roomKeyStr: string,
+  obstacles: Obstacle[],
+  doors: Record<Direction, boolean>,
+  rng: () => number
+): FloorHazard[] {
+  if (rng() > 0.75) return [];
+
+  const hazards: FloorHazard[] = [];
+  const count = 1 + Math.floor(rng() * 3);
+  const wallMargin = WORLD.WALL_THICKNESS + 8;
+  const minX = wallMargin;
+  const maxX = WORLD.ROOM_WIDTH - wallMargin;
+  const minY = wallMargin;
+  const maxY = WORLD.ROOM_HEIGHT - wallMargin;
+
+  const isClear = (x: number, y: number, w: number, h: number): boolean => {
+    if (x < minX || y < minY || x + w > maxX || y + h > maxY) return false;
+    if (!isObstacleClearOfDoors(x, y, w, h, doors, 125)) return false;
+
+    const rect = { x, y, w, h };
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      const padded = { x: o.x - 22, y: o.y - 22, w: o.w + 44, h: o.h + 44 };
+      if (rectIntersectsRect(rect, padded)) return false;
+    }
+    for (let i = 0; i < hazards.length; i++) {
+      const other = hazards[i];
+      if (
+        rectIntersectsRect(rect, {
+          x: other.x - 12,
+          y: other.y - 12,
+          w: other.w + 24,
+          h: other.h + 24,
+        })
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  let attempts = 0;
+  while (hazards.length < count && attempts < 160) {
+    attempts++;
+    const isLaser = rng() < 0.45;
+    let w: number;
+    let h: number;
+    let orientation: FloorHazard['orientation'];
+    if (isLaser) {
+      const vertical = rng() < 0.5;
+      w = vertical ? 18 : 160;
+      h = vertical ? 160 : 18;
+      orientation = vertical ? 'vertical' : 'horizontal';
+    } else {
+      w = 58;
+      h = 58;
+      orientation = undefined;
+    }
+
+    const spanX = Math.max(0, maxX - minX - w);
+    const spanY = Math.max(0, maxY - minY - h);
+    const x = minX + rng() * spanX;
+    const y = minY + rng() * spanY;
+    if (!isClear(x, y, w, h)) continue;
+
+    const idx = hazards.length;
+    hazards.push({
+      id: `${roomKeyStr}-hz-${idx}`,
+      kind: isLaser ? 'laser_emitter' : 'spikes',
+      x,
+      y,
+      w,
+      h,
+      orientation,
+      phase: 'idle',
+      timer: 0.35 + idx * 0.55 + rng() * 0.35,
+      idleDuration: 2.1,
+      warningDuration: 0.85,
+      activeDuration: 1.1,
+      hitEnemyIds: [],
+      playerHitCooldown: 0,
+    });
+  }
+
+  return hazards;
+}
+
 
 export function generateDungeonFloor(
   seed: number = Math.floor(Math.random() * 1_000_000)
@@ -548,10 +870,17 @@ export function generateDungeonFloor(
   // 4. Populate combat & boss rooms
   for (const room of rooms.values()) {
     if (room.type === 'combat') {
-      room.obstacles = generateCombatObstacles(room.key, rng);
-      room.spawns = generateCombatSpawns(room.distance, room.obstacles, rng);
+      room.obstacles = generateCombatObstacles(room.key, rng, room.doors);
+      room.hazards = generateCombatHazards(room.key, room.obstacles, room.doors, rng);
+      room.spawns = generateCombatSpawns(
+        room.distance,
+        room.obstacles,
+        rng,
+        room.hazards,
+        room.doors
+      );
     } else if (room.type === 'boss') {
-      room.obstacles = generateBossObstacles(room.key);
+      room.obstacles = generateBossObstacles(room.key, room.doors);
       room.spawns = [
         {
           kind: 'boss',

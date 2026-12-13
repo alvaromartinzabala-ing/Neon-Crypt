@@ -10,7 +10,15 @@ export type Direction = 'north' | 'south' | 'east' | 'west';
 
 export type RoomType = 'start' | 'combat' | 'treasure' | 'shop' | 'boss';
 
-export type EnemyKind = 'rusher' | 'sniper' | 'shotgunner' | 'orbiter' | 'boss';
+export type EnemyKind =
+  | 'rusher'
+  | 'sniper'
+  | 'shotgunner'
+  | 'orbiter'
+  | 'shieldbearer'
+  | 'predictor'
+  | 'hex_caster'
+  | 'boss';
 
 export type UpgradeId =
   | 'multishot'
@@ -23,17 +31,24 @@ export type UpgradeId =
 
 export type WeaponId =
   | 'pulse'
+  | 'scatter_blaster'
   | 'railgun'
+  | 'plasma_smg'
   | 'plasma_launcher'
-  | 'scatter_blaster';
+  | 'ricochet_disc'
+  | 'arc_cannon'
+  | 'sonic_wave';
 
 export interface WeaponDefinition {
   id: WeaponId;
   name: string;
   shortRole: string;
-  maxAmmo: number | null; // null = infinite
+  maxAmmo: number | null; // null = infinite reserve
+  magSize: number;
+  reloadTime: number;
   cooldown: number; // base seconds between shots (pulse uses player fireRate)
   damage: number;
+  chargeTime?: number;
   accent: string;
 }
 
@@ -41,6 +56,9 @@ export interface WeaponInstance {
   id: WeaponId;
   ammo: number | null;
   maxAmmo: number | null;
+  magAmmo: number;
+  magSize: number;
+  empoweredShots: number;
 }
 
 export interface Vec2 {
@@ -55,7 +73,7 @@ export interface Rect {
   h: number;
 }
 
-export type ObstacleKind = 'pillar' | 'crate' | 'barrel';
+export type ObstacleKind = 'pillar' | 'crate' | 'urn' | 'barrel' | 'low_cover';
 
 export interface Obstacle {
   id: string;
@@ -75,6 +93,7 @@ export type PedestalKind =
   | 'weapon_free'
   | 'shop_heal'
   | 'shop_shield'
+  | 'shop_ammo'
   | 'shop_upgrade'
   | 'shop_weapon'
   | 'shop_reroll';
@@ -95,7 +114,7 @@ export interface Pedestal {
   chargeProgress: number; // 0..1 stand-to-buy progress for shop pedestals
 }
 
-export type PickupKind = 'shard' | 'half_heart';
+export type PickupKind = 'shard' | 'half_heart' | 'ammo';
 
 export interface PickupEntity {
   id: number;
@@ -118,6 +137,44 @@ export interface BeamEffect {
   life: number;
   maxLife: number;
   width: number;
+  points?: Vec2[];
+}
+
+export type FloorHazardKind = 'spikes' | 'laser_emitter';
+export type FloorHazardPhase = 'idle' | 'warning' | 'active';
+
+export interface FloorHazard {
+  id: string;
+  kind: FloorHazardKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  orientation?: 'horizontal' | 'vertical';
+  phase: FloorHazardPhase;
+  timer: number;
+  idleDuration: number;
+  warningDuration: number;
+  activeDuration: number;
+  hitEnemyIds: number[];
+  playerHitCooldown: number;
+}
+
+export type RoomDecalKind = 'casing' | 'debris' | 'scorch' | 'stain';
+
+export interface RoomDecal {
+  kind: RoomDecalKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  vAngle: number;
+  size: number;
+  color: string;
+  alpha: number;
+  life: number;
+  maxLife: number;
 }
 
 export interface EnemySpawnSpec {
@@ -137,6 +194,8 @@ export interface RoomData {
   visited: boolean;
   cleared: boolean;
   obstacles: Obstacle[];
+  hazards: FloorHazard[];
+  decals: RoomDecal[];
   spawns: EnemySpawnSpec[];
   pedestals: Pedestal[];
   pickups: PickupEntity[];
@@ -203,9 +262,19 @@ export interface PlayerEntity {
   muzzleFlash: number;
   walkPhase: number;
   afterimages: Afterimage[];
+  reloadTimer: number;
+  reloadDuration: number;
+  reloadWindowStart: number;
+  reloadWindowEnd: number;
+  activeReloadLocked: boolean;
+  chargeTimer: number;
+  chargeDuration: number;
+  smgSpread: number;
 }
 
-export type BossPattern = 'spiral' | 'charge' | 'summon';
+export type EnemyAIState = 'advance' | 'strafe' | 'retreat' | 'cover' | 'flank' | 'telegraph';
+
+export type BossPattern = 'spiral' | 'fan_sweep' | 'charge' | 'summon';
 
 export interface EnemyEntity {
   id: number;
@@ -227,6 +296,10 @@ export interface EnemyEntity {
   aimAngle: number;
   strafeDir: number;
   strafeTimer: number;
+  aiState: EnemyAIState;
+  coverTimer: number;
+  stunTimer: number;
+  shieldArc: number;
   // Boss-specific fields
   bossPattern: BossPattern;
   bossPatternStep: number;
@@ -257,6 +330,10 @@ export interface ProjectileEntity {
   homingStrength: number;
   knockbackForce?: number;
   explosiveRadius?: number;
+  isDisc?: boolean;
+  isWave?: boolean;
+  stunDuration?: number;
+  empowered?: boolean;
   hitIds: Set<number> | null;
   life: number;
   maxLife: number;
@@ -336,6 +413,9 @@ export interface WeaponHudSlot {
   shortRole: string;
   ammo: number | null;
   maxAmmo: number | null;
+  magAmmo: number;
+  magSize: number;
+  empowered: boolean;
   accent: string;
   active: boolean;
 }
@@ -374,6 +454,11 @@ export interface HudSnapshot {
   upgradeChoices: UpgradeDefinition[];
   runStats: RunStats;
   muted: boolean;
+  reloadProgress: number | null;
+  reloadWindowStart: number;
+  reloadWindowEnd: number;
+  activeReloadLocked: boolean;
+  showDamageNumbers: boolean;
   bannerText: string | null;
   bannerTone: 'info' | 'danger' | 'gold';
 }
@@ -410,12 +495,20 @@ export const COLORS = {
   SNIPER: '#a855f7',
   SHOTGUNNER: '#ff7a18',
   ORBITER: '#00e5ff',
+  SHIELDBEARER: '#38bdf8',
+  PREDICTOR: '#facc15',
+  HEX_CASTER: '#c084fc',
   BOSS: '#f43f5e',
   BOSS_ACCENT: '#fbbf24',
   TREASURE: '#fbbf24',
   SHOP: '#10b981',
   CRATE: '#334155',
   CRATE_EDGE: '#64748b',
+  URN: '#d97706',
+  LOW_COVER: '#475569',
+  SPIKES: '#94a3b8',
+  LASER_TRAP: '#f43f5e',
+  AMMO: '#facc15',
   PILLAR: '#182235',
   PILLAR_EDGE: '#38bdf8',
 } as const;

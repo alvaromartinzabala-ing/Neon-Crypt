@@ -1,20 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProceduralAudio } from './audio';
-import { CombatContext, damagePlayer, firePlayerWeapon, updateProjectiles } from './combat';
+import {
+  CombatContext,
+  damagePlayer,
+  detonateExplosion,
+  destroyObstacle,
+  firePlayerWeapon,
+  updateProjectiles,
+} from './combat';
 import {
   createShopPedestals,
   findClearFloorPoint,
+  generateCombatHazards,
+  generateCombatSpawns,
   generateDungeonFloor,
   getNeighborRoom,
   isFloorPointClear,
+  isObstacleClearOfDoors,
 } from './dungeon';
-import { createEnemy, createPlayer, ParticlePool } from './entities';
+import {
+  createEnemy,
+  createPlayer,
+  EnemyUpdateCallbacks,
+  ParticlePool,
+  triggerPlayerReloadInput,
+  updateEnemies,
+} from './entities';
 import { buildHudSnapshot } from './hud';
-import { activatePedestal, checkRoomCleared, InteractionContext } from './interactions';
+import {
+  activatePedestal,
+  checkRoomCleared,
+  InteractionContext,
+  updatePickups,
+  updateRoomHazards,
+} from './interactions';
 import {
   checkDoorTransition,
+  circleIntersectsRect,
   distancePointToSegment,
+  findCoverPosition,
   getEntryPositionForDoor,
   hasLineOfSight,
   raycastRoomEndpoint,
@@ -36,7 +61,242 @@ import {
   cycleWeaponIndex,
   equipOrReplaceSpecialWeapon,
 } from './weapons';
-import { BeamEffect, Direction, EnemyEntity, Obstacle, ProjectileEntity, WORLD } from './types';
+import {
+  BeamEffect,
+  Direction,
+  EnemyEntity,
+  FloorHazard,
+  Obstacle,
+  PlayerEntity,
+  ProjectileEntity,
+  RoomData,
+  WeaponId,
+  WORLD,
+} from './types';
+
+function createTestRoom(): RoomData {
+  return {
+    gx: 0,
+    gy: 0,
+    key: 'test-room',
+    type: 'combat',
+    distance: 1,
+    doors: { north: false, south: false, east: false, west: false },
+    discovered: true,
+    visited: true,
+    cleared: false,
+    obstacles: [],
+    hazards: [],
+    decals: [],
+    spawns: [],
+    pedestals: [],
+    pickups: [],
+    rewardSpawned: false,
+    rerollCount: 0,
+  };
+}
+
+function createTestObstacle(
+  id: string,
+  kind: Obstacle['kind'],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  hp: number
+): Obstacle {
+  return {
+    id,
+    kind,
+    x,
+    y,
+    w,
+    h,
+    destructible: kind !== 'pillar',
+    hp,
+    maxHp: hp,
+    hitFlash: 0,
+  };
+}
+
+function createTestProjectile(
+  id: number,
+  fromPlayer: boolean,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  overrides: Partial<ProjectileEntity> = {}
+): ProjectileEntity {
+  return {
+    id,
+    fromPlayer,
+    x,
+    y,
+    vx,
+    vy,
+    radius: 6,
+    damage: 20,
+    color: '#38bdf8',
+    bouncesLeft: 0,
+    pierceLeft: 0,
+    homingStrength: 0,
+    hitIds: null,
+    life: 2,
+    maxLife: 2,
+    trailX: x,
+    trailY: y,
+    ...overrides,
+  };
+}
+
+interface TestCombatHarness {
+  ctx: CombatContext;
+  player: PlayerEntity;
+  room: RoomData;
+  enemies: EnemyEntity[];
+  projectiles: ProjectileEntity[];
+  beams: BeamEffect[];
+  floatingTexts: string[];
+}
+
+function createCombatHarness(weaponIds: WeaponId[] = ['pulse']): TestCombatHarness {
+  const room = createTestRoom();
+  const player = createPlayer();
+  player.weapons = weaponIds.map((id) => createWeaponInstance(id));
+  player.activeWeaponIndex = 0;
+
+  const enemies: EnemyEntity[] = [];
+  const projectiles: ProjectileEntity[] = [];
+  const beams: BeamEffect[] = [];
+  const floatingTexts: string[] = [];
+  const particles = new ParticlePool(128);
+  const audio = new ProceduralAudio();
+  const runStats = {
+    enemiesDefeated: 0,
+    roomsCleared: 0,
+    totalCombatRooms: 6,
+    elapsedSeconds: 0,
+    upgradesCollected: 0,
+    shardsCollected: 0,
+    damageTaken: 0,
+    seed: 7,
+  };
+  let nextId = 1000;
+
+  const ctx: CombatContext = {
+    player,
+    room,
+    enemies,
+    projectiles,
+    beams,
+    particles,
+    audio,
+    runStats,
+    isEndPending: () => false,
+    nextId: () => nextId++,
+    addTrauma: () => {},
+    addHitstop: () => {},
+    spawnFloatingText: (_x: number, _y: number, text: string) => {
+      floatingTexts.push(text);
+    },
+    spawnPickup: (kind, x, y, value = 1, magnetized = false) => {
+      room.pickups.push({
+        id: nextId++,
+        kind,
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        value,
+        magnetized,
+        age: 0,
+      });
+    },
+    showBanner: () => {},
+    emitHud: () => {},
+    onPlayerKilled: () => {},
+    onBossKilled: () => {},
+  };
+
+  return { ctx, player, room, enemies, projectiles, beams, floatingTexts };
+}
+
+interface TestInteractionHarness {
+  ctx: InteractionContext;
+  player: PlayerEntity;
+  room: RoomData;
+  enemies: EnemyEntity[];
+}
+
+function createInteractionHarness(weaponIds: WeaponId[]): TestInteractionHarness {
+  const room = createTestRoom();
+  const player = createPlayer();
+  player.weapons = weaponIds.map((id) => createWeaponInstance(id));
+  const enemies: EnemyEntity[] = [];
+  const particles = new ParticlePool(64);
+  const audio = new ProceduralAudio();
+  const runStats = {
+    enemiesDefeated: 0,
+    roomsCleared: 0,
+    totalCombatRooms: 6,
+    elapsedSeconds: 0,
+    upgradesCollected: 0,
+    shardsCollected: 0,
+    damageTaken: 0,
+    seed: 11,
+  };
+  const ctx: InteractionContext = {
+    state: {
+      floorSeed: 11,
+      combatRoomsClearedCount: 0,
+      shopFeedbackCooldown: 0,
+      interactPressed: false,
+    },
+    room,
+    player,
+    enemies,
+    particles,
+    audio,
+    runStats,
+    openUpgradeModal: () => {},
+    equipSpecialWeapon: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+  return { ctx, player, room, enemies };
+}
+
+interface EnemyCallbackLog {
+  callbacks: EnemyUpdateCallbacks;
+  projectiles: Array<Omit<ProjectileEntity, 'id' | 'hitIds'>>;
+  counters: { phaseTwo: number; hazardPulse: number; minion: number };
+}
+
+function createEnemyCallbacks(): EnemyCallbackLog {
+  const projectiles: Array<Omit<ProjectileEntity, 'id' | 'hitIds'>> = [];
+  const counters = { phaseTwo: 0, hazardPulse: 0, minion: 0 };
+  const callbacks: EnemyUpdateCallbacks = {
+    spawnProjectile: (p) => {
+      projectiles.push(p);
+    },
+    spawnMinion: () => {
+      counters.minion++;
+    },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {
+      counters.phaseTwo++;
+    },
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {
+      counters.hazardPulse++;
+    },
+    particles: new ParticlePool(64),
+  };
+  return { callbacks, projectiles, counters };
+}
 
 test('procedural 7x7 dungeon invariants hold across 25 random seeds including Shop & explosive barrels', () => {
   const dirs: Direction[] = ['north', 'south', 'east', 'west'];
@@ -477,4 +737,654 @@ test('pooled particle ring buffer recycles safely without unbounded growth', () 
   assert.equal(pool.items.filter((p) => p.active).length, 16);
   pool.update(1.5);
   assert.equal(pool.items.filter((p) => p.active).length, 0);
+});
+
+test('explosive barrels chain, scorch the floor, and damage enemies plus a non-dashing player', () => {
+  const h = createCombatHarness();
+  h.room.obstacles.push(
+    createTestObstacle('barrel-a', 'barrel', 500, 300, 44, 44, 24),
+    createTestObstacle('barrel-b', 'barrel', 500, 380, 44, 44, 24)
+  );
+
+  const enemy = createEnemy(1, 'rusher', 600, 300);
+  enemy.hp = 200;
+  enemy.maxHp = 200;
+  h.enemies.push(enemy);
+
+  h.player.x = 540;
+  h.player.y = 330;
+  h.player.dashTimer = 0;
+  h.player.invulnTimer = 0;
+
+  destroyObstacle(h.ctx, 0);
+
+  assert.equal(h.room.obstacles.length, 0, 'barrel chain should clear every adjacent barrel');
+  assert.ok(enemy.hp < 200, 'explosion should damage enemies caught in the blast');
+  assert.equal(h.player.stats.hp, 5, 'non-dashing player takes exactly one blast hit');
+  assert.ok(
+    h.room.decals.filter((decal) => decal.kind === 'scorch').length >= 2,
+    'each explosion should leave a scorch decal'
+  );
+});
+
+test('urn, crate, and low_cover destructibles break cleanly through updateProjectiles', () => {
+  const kinds: Array<Obstacle['kind']> = ['urn', 'crate', 'low_cover'];
+
+  for (const kind of kinds) {
+    const h = createCombatHarness();
+    h.player.x = 300;
+    h.player.y = 330;
+    h.room.obstacles.push(createTestObstacle(`test-${kind}`, kind, 500, 310, 50, 40, 1));
+    h.projectiles.push(createTestProjectile(1, true, 450, 330, 400, 0, { damage: 100 }));
+
+    updateProjectiles(h.ctx, 0.2);
+
+    assert.equal(h.room.obstacles.length, 0, `${kind} should be destroyed`);
+    assert.ok(
+      h.room.decals.some((decal) => decal.kind === 'debris'),
+      `${kind} should leave debris decals`
+    );
+  }
+});
+
+test('door clearance and combat hazard generation keep hazards, obstacles, and spawns unobstructed', () => {
+  const floor = generateDungeonFloor(2025);
+
+  for (const room of floor.rooms.values()) {
+    if (room.type !== 'combat' && room.type !== 'boss') continue;
+
+    for (const obstacle of room.obstacles) {
+      assert.equal(
+        isObstacleClearOfDoors(obstacle.x, obstacle.y, obstacle.w, obstacle.h, room.doors),
+        true,
+        `${room.key} obstacle ${obstacle.id} blocks a door`
+      );
+    }
+
+    for (const hazard of room.hazards) {
+      assert.equal(
+        isObstacleClearOfDoors(hazard.x, hazard.y, hazard.w, hazard.h, room.doors, 125),
+        true,
+        `${room.key} hazard ${hazard.id} blocks a door`
+      );
+    }
+
+    for (const spawn of room.spawns) {
+      assert.equal(
+        isFloorPointClear(spawn.x, spawn.y, room.obstacles, 34, room.doors),
+        true,
+        `${room.key} spawn is obstructed`
+      );
+      for (const hazard of room.hazards) {
+        assert.equal(
+          circleIntersectsRect(spawn.x, spawn.y, 34, hazard),
+          false,
+          `${room.key} spawn overlaps a floor hazard`
+        );
+      }
+    }
+  }
+
+  const allDoors: Record<Direction, boolean> = {
+    north: true,
+    south: true,
+    east: true,
+    west: true,
+  };
+  const hazards = generateCombatHazards('hazard-test', [], allDoors, () => 0.5);
+  assert.ok(hazards.length >= 1, 'deterministic generator should place at least one hazard');
+  for (const hazard of hazards) {
+    assert.equal(
+      isObstacleClearOfDoors(hazard.x, hazard.y, hazard.w, hazard.h, allDoors, 125),
+      true
+    );
+  }
+
+  const spawns = generateCombatSpawns(3, [], () => 0.5, hazards, allDoors);
+  assert.ok(spawns.length >= 2, 'combat spawns should still be generated');
+  for (const spawn of spawns) {
+    assert.equal(isFloorPointClear(spawn.x, spawn.y, [], 34, allDoors), true);
+    for (const hazard of hazards) {
+      assert.equal(circleIntersectsRect(spawn.x, spawn.y, 34, hazard), false);
+    }
+  }
+});
+
+test('floor hazards cycle idle -> warning -> active -> idle with once-per-cycle damage and dash i-frames', () => {
+  const room = createTestRoom();
+  const player = createPlayer();
+  player.x = 300;
+  player.y = 300;
+  player.dashTimer = 0;
+
+  const enemy = createEnemy(1, 'rusher', 300, 300);
+  const enemies = [enemy];
+  const hazard: FloorHazard = {
+    id: 'hazard-test',
+    kind: 'spikes',
+    x: 270,
+    y: 270,
+    w: 60,
+    h: 60,
+    phase: 'idle',
+    timer: 0.1,
+    idleDuration: 0.2,
+    warningDuration: 0.2,
+    activeDuration: 0.5,
+    hitEnemyIds: [],
+    playerHitCooldown: 0,
+  };
+  room.hazards.push(hazard);
+
+  const audio = new ProceduralAudio();
+  let playerHits = 0;
+  let enemyHits = 0;
+  const damagePlayerCallback = (amount: number) => {
+    playerHits++;
+    player.stats.hp = Math.max(0, player.stats.hp - amount);
+  };
+  const damageEnemyCallback = (target: EnemyEntity, amount: number) => {
+    enemyHits++;
+    target.hp -= amount;
+  };
+
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.1
+  );
+  assert.equal(hazard.phase, 'warning');
+
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.2
+  );
+  assert.equal(hazard.phase, 'active');
+  assert.equal(playerHits, 1);
+  assert.equal(enemyHits, 1);
+  assert.ok(hazard.hitEnemyIds.includes(enemy.id));
+
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.1
+  );
+  assert.equal(hazard.phase, 'active');
+  assert.equal(enemyHits, 1, 'same activation cycle damages each enemy only once');
+
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.4
+  );
+  assert.equal(hazard.phase, 'idle');
+  assert.equal(hazard.hitEnemyIds.length, 0);
+
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.2
+  );
+  assert.equal(hazard.phase, 'warning');
+
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.2
+  );
+  assert.equal(hazard.phase, 'active');
+  assert.equal(enemyHits, 2, 'next activation cycle can damage the enemy again');
+
+  hazard.phase = 'active';
+  hazard.timer = 1;
+  hazard.playerHitCooldown = 0;
+  hazard.hitEnemyIds.length = 0;
+  player.dashTimer = 0.1;
+  const hitsBeforeDash = playerHits;
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.01
+  );
+  assert.equal(playerHits, hitsBeforeDash, 'dashing player should be immune to floor hazards');
+
+  player.dashTimer = 0;
+  hazard.playerHitCooldown = 0;
+  updateRoomHazards(
+    room,
+    player,
+    enemies,
+    damagePlayerCallback,
+    damageEnemyCallback,
+    audio,
+    0.01
+  );
+  assert.equal(playerHits, hitsBeforeDash + 1, 'non-dashing player should take hazard damage');
+});
+
+test('findCoverPosition places tactical cover behind a pillar opposite the player', () => {
+  const pillar = createTestObstacle('cover-pillar', 'pillar', 500, 300, 64, 64, 9999);
+  const playerX = 300;
+  const playerY = 332;
+  const enemyX = 650;
+  const enemyY = 332;
+
+  const cover = findCoverPosition(enemyX, enemyY, 17, playerX, playerY, [pillar]);
+
+  assert.ok(cover, 'a cover position should be found');
+  assert.ok(
+    cover.x > pillar.x + pillar.w,
+    'cover must be on the far side of the pillar from the player'
+  );
+  assert.ok(Math.abs(cover.y - (pillar.y + pillar.h / 2)) < 1);
+  assert.equal(hasLineOfSight(playerX, playerY, cover.x, cover.y, [pillar]), false);
+  assert.equal(circleIntersectsRect(cover.x, cover.y, 17, pillar), false);
+});
+
+test('shieldbearer blocks frontal fire, takes flank damage, and is hit by radial explosions', () => {
+  const h = createCombatHarness();
+  const shieldbearer = createEnemy(1, 'shieldbearer', 600, 330);
+  shieldbearer.aimAngle = Math.PI;
+  h.enemies.push(shieldbearer);
+
+  h.projectiles.push(createTestProjectile(1, true, 560, 330, 300, 0, { damage: 50 }));
+  updateProjectiles(h.ctx, 0.05);
+
+  assert.equal(shieldbearer.hp, shieldbearer.maxHp, 'frontal hit inside shieldArc deals 0 damage');
+  assert.equal(h.projectiles.length, 0, 'blocked projectile is consumed');
+  assert.ok(h.floatingTexts.includes('BLOQUEADO'));
+
+  h.projectiles.push(createTestProjectile(2, true, 640, 330, -300, 0, { damage: 50 }));
+  updateProjectiles(h.ctx, 0.05);
+
+  assert.equal(shieldbearer.hp, shieldbearer.maxHp - 50, 'flank shot bypasses the shield');
+  assert.equal(shieldbearer.dying, false);
+
+  const radialTarget = createEnemy(2, 'shieldbearer', 800, 330);
+  h.enemies.push(radialTarget);
+  detonateExplosion(h.ctx, radialTarget.x, radialTarget.y, 100, 20, false);
+
+  assert.ok(radialTarget.hp < radialTarget.maxHp, 'radial explosion damages the shieldbearer');
+  assert.equal(radialTarget.dying, false);
+});
+
+test('predictor leads a moving player using player velocity', () => {
+  const stillPlayer = createPlayer();
+  stillPlayer.x = 400;
+  stillPlayer.y = 300;
+  stillPlayer.vx = 0;
+  stillPlayer.vy = 0;
+  const stillPredictor = createEnemy(1, 'predictor', 200, 400);
+  stillPredictor.attackCooldown = 5;
+  const stillLog = createEnemyCallbacks();
+  updateEnemies([stillPredictor], stillPlayer, [], 0.016, stillLog.callbacks);
+
+  const movingPlayer = createPlayer();
+  movingPlayer.x = 400;
+  movingPlayer.y = 300;
+  movingPlayer.vx = 300;
+  movingPlayer.vy = 0;
+  const movingPredictor = createEnemy(2, 'predictor', 200, 400);
+  movingPredictor.attackCooldown = 5;
+  const movingLog = createEnemyCallbacks();
+  updateEnemies([movingPredictor], movingPlayer, [], 0.016, movingLog.callbacks);
+
+  const distanceToPlayer = Math.hypot(400 - 200, 300 - 400);
+  const leadTime = Math.max(0.08, Math.min(0.72, distanceToPlayer / 390));
+  const expectedLeadAngle = Math.atan2(
+    movingPlayer.y + movingPlayer.vy * leadTime - 400,
+    movingPlayer.x + movingPlayer.vx * leadTime - 200
+  );
+
+  assert.ok(
+    Math.abs(movingPredictor.aimAngle - expectedLeadAngle) < 1e-9,
+    'predictor should aim at the player velocity lead point'
+  );
+  assert.ok(
+    movingPredictor.aimAngle > stillPredictor.aimAngle + 0.1,
+    'moving target should shift the predictor aim ahead of the direct angle'
+  );
+});
+
+test('hex-caster telegraphs before firing alternating spiral and ring volleys', () => {
+  const player = createPlayer();
+  player.x = 500;
+  player.y = 500;
+  player.vx = 0;
+  player.vy = 0;
+  const hexCaster = createEnemy(1, 'hex_caster', 500, 300);
+  hexCaster.attackCooldown = 0;
+  const log = createEnemyCallbacks();
+
+  updateEnemies([hexCaster], player, [], 0.016, log.callbacks);
+  assert.ok(hexCaster.telegraphTimer > 0, 'hex-caster must telegraph before attacking');
+  assert.equal(log.projectiles.length, 0);
+
+  const spiralAngleBefore = hexCaster.bossSpiralAngle;
+  updateEnemies([hexCaster], player, [], 0.6, log.callbacks);
+
+  assert.equal(log.projectiles.length, 6, 'first pattern fires a six-arm spiral');
+  assert.equal(hexCaster.bossPatternStep, 1);
+  assert.ok(Math.abs(hexCaster.bossSpiralAngle - (spiralAngleBefore + 0.42)) < 1e-9);
+  assert.ok(log.projectiles.every((projectile) => !projectile.fromPlayer));
+
+  hexCaster.attackCooldown = 0;
+  updateEnemies([hexCaster], player, [], 0.016, log.callbacks);
+  assert.ok(hexCaster.telegraphTimer > 0);
+
+  const ringAngleBefore = hexCaster.bossSpiralAngle;
+  updateEnemies([hexCaster], player, [], 0.6, log.callbacks);
+
+  assert.equal(log.projectiles.length, 16, 'second pattern adds a ten-projectile ring');
+  assert.equal(hexCaster.bossPatternStep, 2);
+  assert.ok(Math.abs(hexCaster.bossSpiralAngle - (ringAngleBefore + Math.PI / 10)) < 1e-9);
+});
+
+test('boss enters phase II below half HP, sweeps fans, and pulses hazards during summon', () => {
+  const h = createCombatHarness();
+  const boss = createEnemy(1, 'boss', WORLD.ROOM_WIDTH / 2, WORLD.ROOM_HEIGHT / 2 - 40);
+  h.enemies.push(boss);
+  h.player.x = WORLD.ROOM_WIDTH / 2;
+  h.player.y = WORLD.ROOM_HEIGHT / 2 + 100;
+
+  const log = createEnemyCallbacks();
+  boss.hp = boss.maxHp * 0.5 - 1;
+  boss.bossPattern = 'spiral';
+  boss.bossPatternStep = 19;
+  boss.attackCooldown = 0;
+
+  updateEnemies(h.enemies, h.player, [], 0.016, log.callbacks);
+
+  assert.equal(boss.bossEnraged, true);
+  assert.equal(log.counters.phaseTwo, 1);
+  assert.equal(boss.bossPattern, 'fan_sweep', 'enraged boss cycles into fan_sweep');
+  assert.equal(log.projectiles.length, 4, 'enraged spiral fires four arms before phase sweep');
+
+  updateEnemies(h.enemies, h.player, [], 0.016, log.callbacks);
+  assert.equal(log.counters.phaseTwo, 1, 'phase transition callback should only fire once');
+
+  const projectilesBeforeFan = log.projectiles.length;
+  boss.attackCooldown = 0;
+  updateEnemies(h.enemies, h.player, [], 0.016, log.callbacks);
+
+  assert.equal(
+    log.projectiles.length - projectilesBeforeFan,
+    7,
+    'fan_sweep fires a seven-projectile fan'
+  );
+  assert.equal(boss.bossPattern, 'fan_sweep');
+
+  boss.bossPattern = 'summon';
+  boss.bossPatternStep = 0;
+  boss.telegraphTimer = 0.01;
+  const minionsBefore = log.counters.minion;
+  const pulsesBefore = log.counters.hazardPulse;
+  updateEnemies(h.enemies, h.player, [], 0.02, log.callbacks);
+
+  assert.equal(log.counters.minion, minionsBefore + 2, 'summon spawns two rushers');
+  assert.equal(
+    log.counters.hazardPulse,
+    pulsesBefore + 1,
+    'summon triggers the boss hazard pulse callback'
+  );
+  assert.equal(boss.bossPattern, 'spiral');
+});
+
+test('all eight catalog weapons fire through firePlayerWeapon', () => {
+  const expectedWeapons: WeaponId[] = [
+    'pulse',
+    'scatter_blaster',
+    'railgun',
+    'plasma_smg',
+    'plasma_launcher',
+    'ricochet_disc',
+    'arc_cannon',
+    'sonic_wave',
+  ];
+  assert.deepEqual(Object.keys(WEAPON_CATALOG).sort(), [...expectedWeapons].sort());
+
+  for (const id of expectedWeapons) {
+    const h = createCombatHarness([id]);
+    h.player.x = 300;
+    h.player.y = 330;
+    h.player.aimAngle = 0;
+    const projectilesBefore = h.projectiles.length;
+    const beamsBefore = h.beams.length;
+    const def = WEAPON_CATALOG[id];
+
+    firePlayerWeapon(h.ctx);
+
+    assert.equal(
+      h.player.weapons[0].magAmmo,
+      def.magSize - 1,
+      `${id} should consume one magazine round`
+    );
+    assert.equal(
+      h.player.weapons[0].ammo,
+      def.maxAmmo === null ? null : def.maxAmmo - 1,
+      `${id} should consume reserve ammo when finite`
+    );
+    if (id === 'railgun' || id === 'arc_cannon') {
+      assert.equal(h.beams.length, beamsBefore + 1, `${id} should emit a beam`);
+    } else {
+      assert.ok(h.projectiles.length > projectilesBefore, `${id} should spawn projectiles`);
+    }
+  }
+});
+
+test('railgun pierces destructible props and multiple enemies in one shot', () => {
+  const h = createCombatHarness(['railgun']);
+  h.player.x = 200;
+  h.player.y = 330;
+  h.player.aimAngle = 0;
+  h.room.obstacles.push(
+    createTestObstacle('rail-crate-a', 'crate', 400, 310, 40, 40, 20),
+    createTestObstacle('rail-crate-b', 'crate', 520, 310, 40, 40, 20)
+  );
+  const firstEnemy = createEnemy(1, 'rusher', 700, 330);
+  const secondEnemy = createEnemy(2, 'rusher', 850, 330);
+  h.enemies.push(firstEnemy, secondEnemy);
+
+  firePlayerWeapon(h.ctx);
+
+  assert.equal(h.beams.length, 1);
+  assert.equal(h.room.obstacles.length, 0, 'railgun should pierce and destroy both crates');
+  assert.equal(firstEnemy.dying, true, 'first enemy is pierced by the rail beam');
+  assert.equal(secondEnemy.dying, true, 'rail beam continues through to the second enemy');
+});
+
+test('plasma_smg builds spread and ricochet_disc launches a multi-bounce disc', () => {
+  const smgHarness = createCombatHarness(['plasma_smg']);
+  smgHarness.player.x = 300;
+  smgHarness.player.y = 330;
+  smgHarness.player.aimAngle = 0;
+  assert.equal(smgHarness.player.smgSpread, 0);
+
+  firePlayerWeapon(smgHarness.ctx);
+
+  assert.ok(smgHarness.player.smgSpread > 0, 'SMG fire should increment smgSpread');
+  assert.ok(Math.abs(smgHarness.player.smgSpread - 0.032) < 1e-9);
+  assert.ok(smgHarness.projectiles.length >= 1);
+
+  const discHarness = createCombatHarness(['ricochet_disc']);
+  discHarness.player.x = 300;
+  discHarness.player.y = 330;
+  discHarness.player.aimAngle = 0;
+
+  firePlayerWeapon(discHarness.ctx);
+
+  const disc = discHarness.projectiles.find((projectile) => projectile.isDisc);
+  assert.ok(disc, 'ricochet_disc should spawn an isDisc projectile');
+  assert.ok(disc.bouncesLeft >= 3, 'disc should start with at least three bounces');
+  assert.equal(disc.bouncesLeft, 3 + discHarness.player.stats.ricochetBounces);
+});
+
+test('arc_cannon chains beams, sonic_wave clears hostile fire, and plasma_launcher explodes on impact', () => {
+  const arcHarness = createCombatHarness(['arc_cannon']);
+  arcHarness.player.x = 300;
+  arcHarness.player.y = 330;
+  arcHarness.player.aimAngle = 0;
+  const firstEnemy = createEnemy(1, 'rusher', 450, 330);
+  const secondEnemy = createEnemy(2, 'rusher', 550, 330);
+  arcHarness.enemies.push(firstEnemy, secondEnemy);
+
+  firePlayerWeapon(arcHarness.ctx);
+
+  assert.equal(arcHarness.beams.length, 1);
+  const arcPoints = arcHarness.beams[0].points ?? [];
+  assert.ok(arcPoints.length >= 3, 'arc beam should chain through start plus nearby enemies');
+  assert.ok(firstEnemy.hp < firstEnemy.maxHp);
+  assert.ok(secondEnemy.hp < secondEnemy.maxHp);
+
+  const sonicHarness = createCombatHarness(['sonic_wave']);
+  sonicHarness.player.x = 300;
+  sonicHarness.player.y = 330;
+  sonicHarness.player.aimAngle = 0;
+  sonicHarness.projectiles.push(createTestProjectile(1, false, 340, 330, 0, 0));
+
+  firePlayerWeapon(sonicHarness.ctx);
+  assert.ok(sonicHarness.projectiles.some((projectile) => !projectile.fromPlayer));
+
+  updateProjectiles(sonicHarness.ctx, 0.01);
+
+  assert.equal(
+    sonicHarness.projectiles.some((projectile) => !projectile.fromPlayer),
+    false,
+    'sonic wave should neutralize hostile projectiles in flight'
+  );
+  assert.ok(sonicHarness.projectiles.some((projectile) => projectile.isWave));
+
+  const launcherHarness = createCombatHarness(['plasma_launcher']);
+  launcherHarness.player.x = 300;
+  launcherHarness.player.y = 330;
+  launcherHarness.player.aimAngle = 0;
+  const blastTarget = createEnemy(1, 'rusher', 450, 330);
+  launcherHarness.enemies.push(blastTarget);
+
+  firePlayerWeapon(launcherHarness.ctx);
+
+  const rocket = launcherHarness.projectiles.find(
+    (projectile) => projectile.explosiveRadius === 124
+  );
+  assert.ok(rocket, 'plasma launcher should spawn an explosive projectile');
+
+  for (let step = 0; step < 20 && !blastTarget.dying; step++) {
+    updateProjectiles(launcherHarness.ctx, 0.05);
+  }
+
+  assert.equal(blastTarget.dying, true, 'plasma rocket should explode on impact');
+  assert.ok(
+    launcherHarness.room.decals.some((decal) => decal.kind === 'scorch'),
+    'plasma launcher impact should scorch the floor'
+  );
+});
+
+test('magazine depletion starts reload and active reload windows grant empowered 1.45x shots', () => {
+  const depletionHarness = createCombatHarness();
+  depletionHarness.player.x = 300;
+  depletionHarness.player.y = 330;
+  depletionHarness.player.aimAngle = 0;
+  depletionHarness.player.weapons[0].magAmmo = 1;
+
+  firePlayerWeapon(depletionHarness.ctx);
+
+  assert.equal(depletionHarness.player.weapons[0].magAmmo, 0);
+  assert.ok(depletionHarness.player.reloadTimer > 0, 'empty magazine should start a reload');
+  assert.equal(depletionHarness.player.reloadTimer, WEAPON_CATALOG.pulse.reloadTime);
+
+  const successHarness = createCombatHarness();
+  successHarness.player.weapons[0].magAmmo = 2;
+  assert.equal(triggerPlayerReloadInput(successHarness.player), 'started');
+  successHarness.player.reloadTimer = successHarness.player.reloadDuration * 0.4;
+  assert.equal(triggerPlayerReloadInput(successHarness.player), 'active_success');
+  assert.equal(successHarness.player.weapons[0].magAmmo, WEAPON_CATALOG.pulse.magSize);
+  assert.equal(successHarness.player.weapons[0].empoweredShots, 1);
+  assert.equal(successHarness.player.reloadTimer, 0);
+
+  successHarness.player.x = 300;
+  successHarness.player.y = 330;
+  successHarness.player.aimAngle = 0;
+  firePlayerWeapon(successHarness.ctx);
+
+  const empoweredShot = successHarness.projectiles[0];
+  assert.ok(empoweredShot);
+  assert.equal(empoweredShot.empowered, true);
+  assert.equal(empoweredShot.damage, Math.round(WEAPON_CATALOG.pulse.damage * 1.45));
+  assert.equal(successHarness.player.weapons[0].empoweredShots, 0);
+
+  const failHarness = createCombatHarness();
+  failHarness.player.weapons[0].magAmmo = 2;
+  assert.equal(triggerPlayerReloadInput(failHarness.player), 'started');
+  failHarness.player.reloadTimer = failHarness.player.reloadDuration * 0.9;
+  assert.equal(triggerPlayerReloadInput(failHarness.player), 'active_fail');
+  assert.equal(failHarness.player.activeReloadLocked, true);
+  assert.equal(triggerPlayerReloadInput(failHarness.player), 'ignored');
+});
+
+test('shop_ammo and ammo pickups refill special weapon reserves', () => {
+  const shopHarness = createInteractionHarness(['pulse', 'railgun']);
+  const shopRailgun = shopHarness.player.weapons[1];
+  shopRailgun.ammo = 1;
+  shopHarness.player.shards = 20;
+  const ammoPedestal = createShopPedestals('test-shop', 0, () => 0.25).find(
+    (pedestal) => pedestal.kind === 'shop_ammo'
+  );
+  assert.ok(ammoPedestal);
+
+  const shardsBefore = shopHarness.player.shards;
+  assert.equal(activatePedestal(shopHarness.ctx, ammoPedestal), true);
+  assert.equal(shopHarness.player.shards, shardsBefore - ammoPedestal.cost);
+  assert.ok(shopRailgun.ammo !== null && shopRailgun.ammo > 1);
+  assert.equal(ammoPedestal.collected, true);
+
+  const pickupHarness = createInteractionHarness(['pulse', 'railgun']);
+  const pickupRailgun = pickupHarness.player.weapons[1];
+  pickupRailgun.ammo = 1;
+  pickupHarness.player.x = 300;
+  pickupHarness.player.y = 300;
+  pickupHarness.room.pickups.push({
+    id: 1,
+    kind: 'ammo',
+    x: 300,
+    y: 300,
+    vx: 0,
+    vy: 0,
+    value: 1,
+    magnetized: false,
+    age: 0,
+  });
+
+  updatePickups(pickupHarness.ctx, 0.016);
+
+  assert.equal(pickupHarness.room.pickups.length, 0, 'ammo pickup is consumed on contact');
+  assert.ok(pickupRailgun.ammo !== null && pickupRailgun.ammo > 1);
 });

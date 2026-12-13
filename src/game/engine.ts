@@ -1,11 +1,11 @@
 import { ProceduralAudio } from './audio';
-import { CombatContext, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles } from './combat';
-import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, getRoomTypeLabel, markRoomAndNeighborsDiscovered } from './dungeon';
-import { createEnemy, createPlayer, EnemyUpdateCallbacks, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, updateEnemies, updatePlayer } from './entities';
+import { CombatContext, damageEnemy, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles } from './combat';
+import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, getRoomTypeLabel, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
+import { createEnemy, createPlayer, EnemyUpdateCallbacks, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
 import { buildHudSnapshot } from './hud';
 import { InputController } from './input';
-import { checkRoomCleared, InteractionContext, InteractionMutableState, updatePickups, updateRoomInteractions } from './interactions';
-import { dist, getEntryPositionForDoor, swapRemove } from './physics';
+import { checkRoomCleared, InteractionContext, InteractionMutableState, updatePickups, updateRoomDecals, updateRoomHazards, updateRoomInteractions } from './interactions';
+import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { renderGameFrame, renderTitleBackdrop } from './renderer';
 import { BeamEffect, COLORS, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
 import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
@@ -43,6 +43,9 @@ export class GameEngine {
 
   private hitstopTimer = 0;
   private trauma = 0;
+  private traumaBiasX = 0;
+  private traumaBiasY = 0;
+  private showDamageNumbers = true;
   private roomTransitionAlpha = 0;
   private bannerText: string | null = null;
   private bannerTone: 'info' | 'danger' | 'gold' = 'info';
@@ -87,10 +90,13 @@ export class GameEngine {
       particles: this.particles,
       audio: this.audio,
       runStats: this.runStats,
+      showDamageNumbers: this.showDamageNumbers,
       isEndPending: () => this.pendingEndPhase !== null,
       nextId: () => this.nextEntityId++,
-      addTrauma: (amount) => {
+      addTrauma: (amount, dirX = 0, dirY = 0) => {
         this.trauma = Math.min(1, this.trauma + amount);
+        this.traumaBiasX = clamp(this.traumaBiasX + dirX * amount * 16, -14, 14);
+        this.traumaBiasY = clamp(this.traumaBiasY + dirY * amount * 16, -14, 14);
       },
       addHitstop: (duration) => {
         this.hitstopTimer = Math.max(this.hitstopTimer, duration);
@@ -146,6 +152,17 @@ export class GameEngine {
       },
       onDoorExit: (dir) => this.transitionToRoom(dir),
       onFire: () => firePlayerWeapon(this.combatCtx),
+      onReloadStart: () => {
+        this.audio.playReloadStart();
+        this.emitHud();
+      },
+      onReloadComplete: () => {
+        this.audio.playReload(false);
+        this.emitHud();
+      },
+      onRailgunChargeStart: () => {
+        this.audio.playSniperCharge();
+      },
     };
 
     this.enemyCallbacks = {
@@ -164,13 +181,41 @@ export class GameEngine {
       onBossPhaseTwo: () => {
         this.hitstopTimer = 0.04;
         this.combatCtx.addTrauma(0.55);
-        this.audio.playDoorLock();
+        this.audio.playBossPhaseChange();
         this.showBanner('THE WARDEN · FASE II', 'danger', 2.0);
       },
       onBossChargeImpact: (x, y) => {
         this.combatCtx.addTrauma(0.38);
         this.audio.playEnemyHit(true);
         this.particles.ring(x, y, COLORS.BOSS, 24, 0.4);
+      },
+      onBossHazardPulse: (bx, by) => {
+        if (this.currentRoom.hazards.length >= 3) return;
+        const isLaser = Math.random() < 0.5;
+        const vertical = Math.random() < 0.5;
+        const w = isLaser ? (vertical ? 18 : 160) : 58;
+        const h = isLaser ? (vertical ? 160 : 18) : 58;
+        const px = clamp(WORLD.ROOM_WIDTH - this.player.x + (Math.random() - 0.5) * 180, 140, WORLD.ROOM_WIDTH - 140 - w);
+        const py = clamp(WORLD.ROOM_HEIGHT - this.player.y + (Math.random() - 0.5) * 140, 120, WORLD.ROOM_HEIGHT - 120 - h);
+        if (dist(px + w / 2, py + h / 2, this.player.x, this.player.y) < 130) return;
+        if (!isFloorPointClear(px + w / 2, py + h / 2, this.currentRoom.obstacles, 34, this.currentRoom.doors)) return;
+        this.currentRoom.hazards.push({
+          id: `boss-hz-${this.nextEntityId++}`,
+          kind: isLaser ? 'laser_emitter' : 'spikes',
+          x: px,
+          y: py,
+          w,
+          h,
+          orientation: isLaser ? (vertical ? 'vertical' : 'horizontal') : undefined,
+          phase: 'warning',
+          timer: 0.75,
+          idleDuration: 2.3,
+          warningDuration: 0.85,
+          activeDuration: 1.15,
+          hitEnemyIds: [],
+          playerHitCooldown: 0,
+        });
+        this.particles.ring(bx, by, COLORS.BOSS_ACCENT, 30, 0.4);
       },
     };
 
@@ -186,6 +231,7 @@ export class GameEngine {
       onTogglePause: () => this.togglePause(),
       onSwitchWeapon: (delta) => this.switchWeapon(delta),
       onSelectWeaponSlot: (slot) => this.selectWeaponSlot(slot),
+      onReload: () => this.reloadWeapon(),
       onInteract: () => {
         this.interactionState.interactPressed = true;
       },
@@ -245,6 +291,8 @@ export class GameEngine {
     this.pendingVictoryAfterUpgrade = false;
     this.hitstopTimer = 0;
     this.trauma = 0;
+    this.traumaBiasX = 0;
+    this.traumaBiasY = 0;
     this.endBeatTimer = 0;
     this.pendingEndPhase = null;
     this.bossGhostHp = 0;
@@ -338,9 +386,37 @@ export class GameEngine {
     if (slotIndex !== this.player.activeWeaponIndex) {
       this.player.activeWeaponIndex = slotIndex;
       this.player.fireCooldown = Math.min(this.player.fireCooldown, 0.12);
+      this.player.reloadTimer = 0;
+      this.player.reloadDuration = 0;
+      this.player.activeReloadLocked = false;
+      this.player.chargeTimer = 0;
       this.audio.playWeaponSwitch();
       this.emitHud();
     }
+  }
+
+  public reloadWeapon(): void {
+    if (this.phase !== 'playing') return;
+    const res = triggerPlayerReloadInput(this.player);
+    if (res === 'started') {
+      this.audio.playReloadStart();
+      this.emitHud();
+    } else if (res === 'active_success') {
+      this.audio.playReload(true);
+      this.particles.ring(this.player.x, this.player.y, '#fde047', 20, 0.35);
+      this.combatCtx.spawnFloatingText(this.player.x, this.player.y - 22, '¡RECARGA ACTIVA!', '#fde047', 1.05);
+      this.emitHud();
+    } else if (res === 'active_fail') {
+      this.audio.playReloadJam();
+      this.combatCtx.spawnFloatingText(this.player.x, this.player.y - 22, 'FALLO', '#fb7185', 0.9);
+      this.emitHud();
+    }
+  }
+
+  public toggleDamageNumbers(): void {
+    this.showDamageNumbers = !this.showDamageNumbers;
+    this.combatCtx.showDamageNumbers = this.showDamageNumbers;
+    this.emitHud();
   }
 
   public teleportToRoom(targetKey: string): boolean {
@@ -494,8 +570,12 @@ export class GameEngine {
     }
     if (this.roomTransitionAlpha > 0) this.roomTransitionAlpha = Math.max(0, this.roomTransitionAlpha - dt * 3.2);
     if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - dt * 2.4);
+    const biasDecay = Math.exp(-9 * dt);
+    this.traumaBiasX *= biasDecay;
+    this.traumaBiasY *= biasDecay;
 
     this.particles.update(dt);
+    updateRoomDecals(this.currentRoom.decals, dt);
     updateCombatEffects(this.beams, this.floatingTexts, dt);
 
     if (this.pendingEndPhase !== null) {
@@ -536,6 +616,20 @@ export class GameEngine {
     );
 
     updateRoomInteractions(this.interactionCtx, dt);
+    updateRoomHazards(
+      this.currentRoom,
+      this.player,
+      this.enemies,
+      (amt, sx, sy) => damagePlayer(this.combatCtx, amt, sx, sy),
+      (enemy, amt, sx, sy) => {
+        const dx = enemy.x - sx;
+        const dy = enemy.y - sy;
+        const len = Math.hypot(dx, dy) || 1;
+        damageEnemy(this.combatCtx, enemy, amt, dx / len, dy / len, 110);
+      },
+      this.audio,
+      dt
+    );
     updatePickups(this.interactionCtx, dt);
     this.updateEnemiesStep(dt);
     updateProjectiles(this.combatCtx, dt);
@@ -557,10 +651,15 @@ export class GameEngine {
           : this.bossGhostHp + (boss.hp - this.bossGhostHp) * Math.min(1, dt * 4.5);
     }
 
-    const needsPeriodicHud = this.player.dashCooldown > 0 || this.player.dashTimer > 0 || boss !== null;
+    const needsPeriodicHud =
+      this.player.dashCooldown > 0 ||
+      this.player.dashTimer > 0 ||
+      this.player.reloadTimer > 0 ||
+      boss !== null;
     if (needsPeriodicHud) {
       this.hudEmitAccum += dt;
-      if (this.hudEmitAccum >= 0.08) {
+      const emitInterval = this.player.reloadTimer > 0 ? 0.04 : 0.08;
+      if (this.hudEmitAccum >= emitInterval) {
         this.hudEmitAccum = 0;
         this.emitHud();
       }
@@ -649,6 +748,7 @@ export class GameEngine {
     const shakeMag = this.trauma * this.trauma * 15;
     renderGameFrame(this.ctx, this.input.viewport, {
       room: this.currentRoom,
+      floorSeed: this.floor.seed,
       doorsLocked: this.isDoorsLocked(),
       player: this.player,
       enemies: this.enemies,
@@ -659,8 +759,8 @@ export class GameEngine {
       mouseWorldX: this.input.mouseWorldX,
       mouseWorldY: this.input.mouseWorldY,
       showReticle: this.phase === 'playing',
-      shakeOffsetX: (Math.random() * 2 - 1) * shakeMag,
-      shakeOffsetY: (Math.random() * 2 - 1) * shakeMag,
+      shakeOffsetX: (Math.random() * 2 - 1) * shakeMag + this.traumaBiasX,
+      shakeOffsetY: (Math.random() * 2 - 1) * shakeMag + this.traumaBiasY,
       time: this.elapsedTime,
       roomTransitionAlpha: this.roomTransitionAlpha,
       lowHpPulse: this.player.stats.hp <= 2 ? 0.55 + Math.sin(this.elapsedTime * 7) * 0.45 : 0,
@@ -681,6 +781,7 @@ export class GameEngine {
         upgradeChoices: this.upgradeChoices,
         runStats: this.runStats,
         muted: this.audio.isMuted(),
+        showDamageNumbers: this.showDamageNumbers,
         bannerText: this.bannerText,
         bannerTone: this.bannerTone,
       })

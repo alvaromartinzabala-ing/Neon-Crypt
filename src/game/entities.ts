@@ -13,12 +13,14 @@ import {
   checkDoorTransition,
   clamp,
   dist,
+  findCoverPosition,
   hasLineOfSight,
+  normalizeAngle,
   resolveCircleRect,
   resolveEntitySlidingCollisions,
 } from './physics';
 import { createBasePlayerStats } from './upgrades';
-import { createWeaponInstance } from './weapons';
+import { WEAPON_CATALOG, createWeaponInstance } from './weapons';
 
 export class ParticlePool {
   public readonly items: Particle[];
@@ -166,6 +168,14 @@ export function createPlayer(): PlayerEntity {
     muzzleFlash: 0,
     walkPhase: 0,
     afterimages: [],
+    reloadTimer: 0,
+    reloadDuration: 0,
+    reloadWindowStart: 0.46,
+    reloadWindowEnd: 0.7,
+    activeReloadLocked: false,
+    chargeTimer: 0,
+    chargeDuration: 0.22,
+    smgSpread: 0,
   };
 }
 
@@ -182,6 +192,51 @@ export interface PlayerUpdateCallbacks {
   onDash: () => void;
   onDoorExit: (dir: Direction) => void;
   onFire: () => void;
+  onReloadComplete?: () => void;
+  onReloadStart?: () => void;
+  onRailgunChargeStart?: () => void;
+}
+
+export function startPlayerReload(player: PlayerEntity): boolean {
+  if (player.reloadTimer > 0) return false;
+  const weapon = player.weapons[player.activeWeaponIndex];
+  if (!weapon) return false;
+  if (weapon.magAmmo >= weapon.magSize) return false;
+  if (weapon.ammo !== null && weapon.ammo <= 0) return false;
+
+  const def = WEAPON_CATALOG[weapon.id];
+  player.reloadDuration = def.reloadTime;
+  player.reloadTimer = def.reloadTime;
+  player.reloadWindowStart = 0.46;
+  player.reloadWindowEnd = 0.7;
+  player.activeReloadLocked = false;
+  player.chargeTimer = 0;
+  return true;
+}
+
+export function triggerPlayerReloadInput(
+  player: PlayerEntity
+): 'started' | 'active_success' | 'active_fail' | 'ignored' {
+  if (player.reloadTimer <= 0) {
+    return startPlayerReload(player) ? 'started' : 'ignored';
+  }
+  if (player.activeReloadLocked) return 'ignored';
+
+  const progress = 1 - player.reloadTimer / Math.max(0.01, player.reloadDuration);
+  if (progress >= player.reloadWindowStart && progress <= player.reloadWindowEnd) {
+    const weapon = player.weapons[player.activeWeaponIndex];
+    if (!weapon) return 'ignored';
+    weapon.magAmmo =
+      weapon.ammo === null ? weapon.magSize : Math.min(weapon.magSize, weapon.ammo);
+    weapon.empoweredShots = Math.max(weapon.empoweredShots, 1);
+    player.reloadTimer = 0;
+    player.reloadDuration = 0;
+    return 'active_success';
+  }
+
+  player.activeReloadLocked = true;
+  player.reloadTimer += 0.25;
+  return 'active_fail';
 }
 
 export function updatePlayer(
@@ -200,6 +255,25 @@ export function updatePlayer(
   if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - dt);
   if (player.recoilOffset > 0) player.recoilOffset = Math.max(0, player.recoilOffset - dt * 28);
   if (player.muzzleFlash > 0) player.muzzleFlash = Math.max(0, player.muzzleFlash - dt);
+
+  if (player.reloadTimer > 0) {
+    player.reloadTimer = Math.max(0, player.reloadTimer - dt);
+    if (player.reloadTimer <= 0) {
+      const activeW = player.weapons[player.activeWeaponIndex];
+      if (activeW) {
+        activeW.magAmmo =
+          activeW.ammo === null ? activeW.magSize : Math.min(activeW.magSize, activeW.ammo);
+      }
+      player.reloadDuration = 0;
+      player.activeReloadLocked = false;
+      callbacks.onReloadComplete?.();
+    }
+  }
+
+  const activeWeapon = player.weapons[player.activeWeaponIndex];
+  if (!input.firing || !activeWeapon || activeWeapon.id !== 'plasma_smg') {
+    player.smgSpread = Math.max(0, player.smgSpread - dt * 0.85);
+  }
 
   // Compact active afterimages in-place without allocating a new array
   let writeIdx = 0;
@@ -299,8 +373,25 @@ export function updatePlayer(
     return;
   }
 
-  if (input.firing && player.fireCooldown <= 0 && player.dashTimer <= 0) {
-    callbacks.onFire();
+  if (player.reloadTimer <= 0 && player.dashTimer <= 0) {
+    if (activeWeapon && activeWeapon.id === 'railgun' && activeWeapon.magAmmo > 0) {
+      if (input.firing && player.fireCooldown <= 0) {
+        if (player.chargeTimer <= 0) {
+          callbacks.onRailgunChargeStart?.();
+        }
+        player.chargeTimer += dt;
+        if (player.chargeTimer >= player.chargeDuration) {
+          callbacks.onFire();
+          player.chargeTimer = 0;
+        }
+      } else if (!input.firing) {
+        player.chargeTimer = 0;
+      }
+    } else if (input.firing && player.fireCooldown <= 0) {
+      callbacks.onFire();
+    }
+  } else if (!input.firing) {
+    player.chargeTimer = 0;
   }
 }
 
@@ -325,6 +416,10 @@ export function createEnemy(id: number, kind: EnemyKind, x: number, y: number): 
     aimAngle: 0,
     strafeDir: Math.random() < 0.5 ? -1 : 1,
     strafeTimer: 1.1 + Math.random() * 0.9,
+    aiState: 'advance',
+    coverTimer: 0,
+    stunTimer: 0,
+    shieldArc: kind === 'shieldbearer' ? Math.PI * 0.42 : 0,
     bossPattern: 'spiral',
     bossPatternStep: 0,
     bossSpiralAngle: 0,
@@ -370,6 +465,30 @@ export function createEnemy(id: number, kind: EnemyKind, x: number, y: number): 
       base.attackCooldown = 2.6;
       base.telegraphDuration = 0.45;
       break;
+    case 'shieldbearer':
+      base.radius = 20;
+      base.hp = 78;
+      base.maxHp = 78;
+      base.speed = 112;
+      base.attackCooldown = 1.3;
+      base.telegraphDuration = 0.45;
+      break;
+    case 'predictor':
+      base.radius = 18;
+      base.hp = 56;
+      base.maxHp = 56;
+      base.speed = 126;
+      base.attackCooldown = 1.2;
+      base.telegraphDuration = 0.42;
+      break;
+    case 'hex_caster':
+      base.radius = 22;
+      base.hp = 96;
+      base.maxHp = 96;
+      base.speed = 84;
+      base.attackCooldown = 2.2;
+      base.telegraphDuration = 0.52;
+      break;
     case 'boss':
       base.radius = 44;
       base.hp = 540;
@@ -390,7 +509,35 @@ export interface EnemyUpdateCallbacks {
   onSniperTelegraph: () => void;
   onBossPhaseTwo: () => void;
   onBossChargeImpact: (x: number, y: number) => void;
+  onBossHazardPulse?: (bossX: number, bossY: number) => void;
   particles: ParticlePool;
+}
+
+function getEnemyRange(kind: EnemyKind): { min: number; max: number } {
+  switch (kind) {
+    case 'sniper':
+      return { min: 300, max: 440 };
+    case 'shotgunner':
+      return { min: 165, max: 285 };
+    case 'predictor':
+      return { min: 230, max: 360 };
+    case 'hex_caster':
+      return { min: 210, max: 330 };
+    case 'shieldbearer':
+      return { min: 115, max: 210 };
+    case 'orbiter':
+      return { min: 180, max: 270 };
+    case 'rusher':
+      return { min: 0, max: 120 };
+    case 'boss':
+      return { min: 160, max: 320 };
+  }
+}
+
+function rotateVector(x: number, y: number, angle: number): { x: number; y: number } {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return { x: x * c - y * s, y: x * s + y * c };
 }
 
 export function updateEnemies(
@@ -402,6 +549,11 @@ export function updateEnemies(
 ): void {
   const wt = WORLD.WALL_THICKNESS;
   let activeAttackBudget = 4;
+
+  let activeEnemyCount = 0;
+  for (let k = 0; k < enemies.length; k++) {
+    if (!enemies[k].dying) activeEnemyCount++;
+  }
 
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
@@ -429,16 +581,67 @@ export function updateEnemies(
     e.knockVx *= Math.exp(-9 * dt);
     e.knockVy *= Math.exp(-9 * dt);
 
-    if (e.kind === 'rusher') {
+    if (e.stunTimer > 0) {
+      e.stunTimer = Math.max(0, e.stunTimer - dt);
+      e.vx *= Math.exp(-7 * dt);
+      e.vy *= Math.exp(-7 * dt);
+    } else {
+      const range = getEnemyRange(e.kind);
+      const aimDirX = Math.cos(player.aimAngle);
+      const aimDirY = Math.sin(player.aimAngle);
+      const enemyFromPlayerX = e.x - player.x;
+      const enemyFromPlayerY = e.y - player.y;
+      const aimCross = aimDirX * enemyFromPlayerY - aimDirY * enemyFromPlayerX;
+      const angleFromPlayer = Math.atan2(enemyFromPlayerY, enemyFromPlayerX);
+      const inAimLine =
+        Math.abs(normalizeAngle(angleFromPlayer - player.aimAngle)) < 0.4 &&
+        distanceToPlayer < 620;
+      const dodgeSign = aimCross >= 0 ? 1 : -1;
+      const dodgeX = inAimLine ? -aimDirY * dodgeSign : 0;
+      const dodgeY = inAimLine ? aimDirX * dodgeSign : 0;
+      const flankAngle =
+        activeEnemyCount > 1
+          ? (i % 2 === 0 ? 1 : -1) * (0.22 + (i % 3) * 0.08)
+          : 0;
+
+      let coverPos: { x: number; y: number } | null = null;
+      if (e.kind === 'sniper' || e.kind === 'shotgunner' || e.kind === 'predictor') {
+        if (e.attackCooldown > 0.65 || e.aiState === 'cover') {
+          coverPos = findCoverPosition(e.x, e.y, e.radius, player.x, player.y, obstacles);
+          if (coverPos) {
+            e.aiState = 'cover';
+            e.coverTimer = 0.6;
+          } else {
+            e.coverTimer = Math.max(0, e.coverTimer - dt);
+            if (e.coverTimer <= 0 && e.aiState === 'cover') e.aiState = 'advance';
+          }
+        } else {
+          e.coverTimer = Math.max(0, e.coverTimer - dt);
+        }
+      } else {
+        e.coverTimer = Math.max(0, e.coverTimer - dt);
+      }
+
+      if (e.kind === 'rusher') {
       const targetSpeed = hasLOS ? e.speed * 1.62 : e.speed * 0.95;
       const weaveX = hasLOS ? 0 : -dirToPlayerY * e.strafeDir * 0.65;
       const weaveY = hasLOS ? 0 : dirToPlayerX * e.strafeDir * 0.65;
-      const desiredVx = (dirToPlayerX + weaveX) * targetSpeed;
-      const desiredVy = (dirToPlayerY + weaveY) * targetSpeed;
+      let desiredVx = (dirToPlayerX + weaveX) * targetSpeed;
+      let desiredVy = (dirToPlayerY + weaveY) * targetSpeed;
+      if (inAimLine) {
+        desiredVx += dodgeX * e.speed * 0.95;
+        desiredVy += dodgeY * e.speed * 0.95;
+      }
+      if (activeEnemyCount > 1) {
+        const rotated = rotateVector(desiredVx, desiredVy, flankAngle * 0.55);
+        desiredVx = rotated.x;
+        desiredVy = rotated.y;
+      }
       const accel = hasLOS ? 6.5 : 4.2;
       e.vx += (desiredVx - e.vx) * Math.min(1, accel * dt);
       e.vy += (desiredVy - e.vy) * Math.min(1, accel * dt);
       e.angle = Math.atan2(e.vy, e.vx);
+      e.aiState = 'advance';
 
       if (hasLOS && Math.random() < dt * 10) {
         callbacks.particles.spawn(
@@ -502,15 +705,32 @@ export function updateEnemies(
 
         let desiredVx = 0;
         let desiredVy = 0;
-        if (distanceToPlayer < 250) {
+        if (coverPos) {
+          const cdx = coverPos.x - e.x;
+          const cdy = coverPos.y - e.y;
+          const cl = Math.hypot(cdx, cdy) || 1;
+          desiredVx = (cdx / cl) * e.speed * 1.25;
+          desiredVy = (cdy / cl) * e.speed * 1.25;
+          e.aiState = 'cover';
+        } else if (distanceToPlayer < range.min) {
           desiredVx = -dirToPlayerX * e.speed * 1.15;
           desiredVy = -dirToPlayerY * e.speed * 1.15;
-        } else if (distanceToPlayer > 440 || !hasLOS) {
+          e.aiState = 'retreat';
+        } else if (distanceToPlayer > range.max || !hasLOS) {
           desiredVx = dirToPlayerX * e.speed;
           desiredVy = dirToPlayerY * e.speed;
+          e.aiState = 'advance';
         } else {
           desiredVx = -dirToPlayerY * e.strafeDir * e.speed * 0.7;
           desiredVy = dirToPlayerX * e.strafeDir * e.speed * 0.7;
+          e.aiState = 'strafe';
+        }
+        desiredVx += dodgeX * e.speed * 0.9;
+        desiredVy += dodgeY * e.speed * 0.9;
+        if (activeEnemyCount > 1) {
+          const rotated = rotateVector(desiredVx, desiredVy, flankAngle * 0.45);
+          desiredVx = rotated.x;
+          desiredVy = rotated.y;
         }
         e.vx += (desiredVx - e.vx) * Math.min(1, 5 * dt);
         e.vy += (desiredVy - e.vy) * Math.min(1, 5 * dt);
@@ -531,11 +751,31 @@ export function updateEnemies(
         e.strafeDir *= -1;
       }
 
-      const approachBias = distanceToPlayer > 280 ? 0.65 : distanceToPlayer < 160 ? -0.5 : 0.15;
-      const desiredVx =
-        (dirToPlayerX * approachBias - dirToPlayerY * e.strafeDir * 0.9) * e.speed;
-      const desiredVy =
-        (dirToPlayerY * approachBias + dirToPlayerX * e.strafeDir * 0.9) * e.speed;
+      let desiredVx = 0;
+      let desiredVy = 0;
+      if (coverPos) {
+        const cdx = coverPos.x - e.x;
+        const cdy = coverPos.y - e.y;
+        const cl = Math.hypot(cdx, cdy) || 1;
+        desiredVx = (cdx / cl) * e.speed * 1.2;
+        desiredVy = (cdy / cl) * e.speed * 1.2;
+        e.aiState = 'cover';
+      } else {
+        const approachBias =
+          distanceToPlayer > range.max ? 0.65 : distanceToPlayer < range.min ? -0.5 : 0.15;
+        desiredVx =
+          (dirToPlayerX * approachBias - dirToPlayerY * e.strafeDir * 0.9) * e.speed;
+        desiredVy =
+          (dirToPlayerY * approachBias + dirToPlayerX * e.strafeDir * 0.9) * e.speed;
+        e.aiState = distanceToPlayer < range.min ? 'retreat' : 'strafe';
+      }
+      desiredVx += dodgeX * e.speed * 0.85;
+      desiredVy += dodgeY * e.speed * 0.85;
+      if (activeEnemyCount > 1) {
+        const rotated = rotateVector(desiredVx, desiredVy, flankAngle * 0.45);
+        desiredVx = rotated.x;
+        desiredVy = rotated.y;
+      }
       e.vx += (desiredVx - e.vx) * Math.min(1, 5 * dt);
       e.vy += (desiredVy - e.vy) * Math.min(1, 5 * dt);
       e.angle += dt * 1.8 * e.strafeDir;
@@ -583,12 +823,16 @@ export function updateEnemies(
     } else if (e.kind === 'orbiter') {
       const orbitX = -dirToPlayerY * e.strafeDir;
       const orbitY = dirToPlayerX * e.strafeDir;
-      const radialPull = distanceToPlayer > 220 ? 0.55 : -0.15;
-      const desiredVx = (dirToPlayerX * radialPull + orbitX * 0.75) * e.speed;
-      const desiredVy = (dirToPlayerY * radialPull + orbitY * 0.75) * e.speed;
+      const radialPull =
+        distanceToPlayer > range.max ? 0.55 : distanceToPlayer < range.min ? -0.2 : -0.05;
+      let desiredVx = (dirToPlayerX * radialPull + orbitX * 0.75) * e.speed;
+      let desiredVy = (dirToPlayerY * radialPull + orbitY * 0.75) * e.speed;
+      desiredVx += dodgeX * e.speed * 0.5;
+      desiredVy += dodgeY * e.speed * 0.5;
       e.vx += (desiredVx - e.vx) * Math.min(1, 3.2 * dt);
       e.vy += (desiredVy - e.vy) * Math.min(1, 3.2 * dt);
       e.angle += dt * 0.9;
+      e.aiState = 'strafe';
 
       if (e.telegraphTimer > 0) {
         e.telegraphTimer -= dt;
@@ -625,6 +869,279 @@ export function updateEnemies(
           e.telegraphTimer = e.telegraphDuration;
         }
       }
+    } else if (e.kind === 'shieldbearer') {
+      const turnDelta = normalizeAngle(angleToPlayer - e.aimAngle);
+      const maxTurn = 2.4 * dt;
+      e.aimAngle = normalizeAngle(e.aimAngle + clamp(turnDelta, -maxTurn, maxTurn));
+      e.angle = e.aimAngle;
+
+      let desiredVx = 0;
+      let desiredVy = 0;
+      if (distanceToPlayer > range.max) {
+        desiredVx = dirToPlayerX * e.speed;
+        desiredVy = dirToPlayerY * e.speed;
+        e.aiState = 'advance';
+      } else if (distanceToPlayer < range.min) {
+        desiredVx = -dirToPlayerX * e.speed * 0.9;
+        desiredVy = -dirToPlayerY * e.speed * 0.9;
+        e.aiState = 'retreat';
+      } else {
+        desiredVx = -dirToPlayerY * e.strafeDir * e.speed * 0.35;
+        desiredVy = dirToPlayerX * e.strafeDir * e.speed * 0.35;
+        e.aiState = 'strafe';
+      }
+      if (activeEnemyCount > 1) {
+        const rotated = rotateVector(desiredVx, desiredVy, flankAngle * 0.3);
+        desiredVx = rotated.x;
+        desiredVy = rotated.y;
+      }
+      e.vx += (desiredVx - e.vx) * Math.min(1, 4 * dt);
+      e.vy += (desiredVy - e.vy) * Math.min(1, 4 * dt);
+
+      if (e.telegraphTimer > 0) {
+        e.vx *= Math.exp(-5 * dt);
+        e.vy *= Math.exp(-5 * dt);
+        e.telegraphTimer -= dt;
+        if (e.telegraphTimer <= 0) {
+          const spread = 0.055;
+          const speed = 320;
+          for (let s = -1; s <= 1; s += 2) {
+            const ang = e.aimAngle + s * spread;
+            callbacks.spawnProjectile({
+              fromPlayer: false,
+              x: e.x + Math.cos(ang) * (e.radius + 5),
+              y: e.y + Math.sin(ang) * (e.radius + 5),
+              vx: Math.cos(ang) * speed,
+              vy: Math.sin(ang) * speed,
+              radius: 6,
+              damage: 1,
+              color: COLORS.SHIELDBEARER,
+              bouncesLeft: 0,
+              pierceLeft: 0,
+              homingStrength: 0,
+              life: 3.0,
+              maxLife: 3.0,
+              trailX: e.x,
+              trailY: e.y,
+            });
+          }
+          callbacks.particles.burst(
+            e.x,
+            e.y,
+            COLORS.SHIELDBEARER,
+            8,
+            50,
+            150,
+            2.5,
+            5,
+            0.18,
+            0.34
+          );
+          e.attackCooldown = 1.9 + Math.random() * 0.6;
+        }
+      } else {
+        e.attackCooldown -= dt;
+        if (
+          e.attackCooldown <= 0 &&
+          hasLOS &&
+          distanceToPlayer < 560 &&
+          activeAttackBudget > 0
+        ) {
+          activeAttackBudget--;
+          e.telegraphTimer = e.telegraphDuration;
+        }
+      }
+    } else if (e.kind === 'predictor') {
+      const leadT = clamp(distanceToPlayer / 390, 0.08, 0.72);
+      const leadX = player.x + player.vx * leadT;
+      const leadY = player.y + player.vy * leadT;
+      const leadAngle = Math.atan2(leadY - e.y, leadX - e.x);
+
+      if (e.telegraphTimer > 0) {
+        e.vx *= Math.exp(-8 * dt);
+        e.vy *= Math.exp(-8 * dt);
+        e.telegraphTimer -= dt;
+        if (e.telegraphTimer > 0.16) {
+          e.aimAngle = leadAngle;
+          e.angle = leadAngle;
+        }
+        if (e.telegraphTimer <= 0) {
+          const speed = 390;
+          const perpX = -Math.sin(e.aimAngle);
+          const perpY = Math.cos(e.aimAngle);
+          for (let s = -1; s <= 1; s += 2) {
+            const off = s * 7;
+            callbacks.spawnProjectile({
+              fromPlayer: false,
+              x: e.x + Math.cos(e.aimAngle) * (e.radius + 4) + perpX * off,
+              y: e.y + Math.sin(e.aimAngle) * (e.radius + 4) + perpY * off,
+              vx: Math.cos(e.aimAngle) * speed,
+              vy: Math.sin(e.aimAngle) * speed,
+              radius: 6,
+              damage: 1,
+              color: COLORS.PREDICTOR,
+              bouncesLeft: 0,
+              pierceLeft: 0,
+              homingStrength: 0,
+              life: 3.0,
+              maxLife: 3.0,
+              trailX: e.x,
+              trailY: e.y,
+            });
+          }
+          callbacks.particles.burst(
+            e.x,
+            e.y,
+            COLORS.PREDICTOR,
+            7,
+            60,
+            170,
+            2.5,
+            5,
+            0.18,
+            0.34
+          );
+          e.attackCooldown = 1.7 + Math.random() * 0.6;
+        }
+      } else {
+        e.aimAngle = leadAngle;
+        e.angle = leadAngle;
+
+        let desiredVx = 0;
+        let desiredVy = 0;
+        if (coverPos) {
+          const cdx = coverPos.x - e.x;
+          const cdy = coverPos.y - e.y;
+          const cl = Math.hypot(cdx, cdy) || 1;
+          desiredVx = (cdx / cl) * e.speed * 1.2;
+          desiredVy = (cdy / cl) * e.speed * 1.2;
+          e.aiState = 'cover';
+        } else if (distanceToPlayer < range.min) {
+          desiredVx = -dirToPlayerX * e.speed;
+          desiredVy = -dirToPlayerY * e.speed;
+          e.aiState = 'retreat';
+        } else if (distanceToPlayer > range.max || !hasLOS) {
+          desiredVx = dirToPlayerX * e.speed;
+          desiredVy = dirToPlayerY * e.speed;
+          e.aiState = 'advance';
+        } else {
+          desiredVx = -dirToPlayerY * e.strafeDir * e.speed * 0.8;
+          desiredVy = dirToPlayerX * e.strafeDir * e.speed * 0.8;
+          e.aiState = 'strafe';
+        }
+        desiredVx += dodgeX * e.speed * 0.9;
+        desiredVy += dodgeY * e.speed * 0.9;
+        if (activeEnemyCount > 1) {
+          const rotated = rotateVector(desiredVx, desiredVy, flankAngle * 0.45);
+          desiredVx = rotated.x;
+          desiredVy = rotated.y;
+        }
+        e.vx += (desiredVx - e.vx) * Math.min(1, 5.5 * dt);
+        e.vy += (desiredVy - e.vy) * Math.min(1, 5.5 * dt);
+
+        e.attackCooldown -= dt;
+        if (e.attackCooldown <= 0 && hasLOS && activeAttackBudget > 0) {
+          activeAttackBudget--;
+          e.telegraphTimer = e.telegraphDuration;
+          e.aimAngle = leadAngle;
+          e.angle = leadAngle;
+          callbacks.onSniperTelegraph();
+        }
+      }
+    } else if (e.kind === 'hex_caster') {
+      const orbitX = -dirToPlayerY * e.strafeDir;
+      const orbitY = dirToPlayerX * e.strafeDir;
+      let desiredVx = 0;
+      let desiredVy = 0;
+      if (distanceToPlayer > range.max) {
+        desiredVx = (dirToPlayerX * 0.75 + orbitX * 0.5) * e.speed;
+        desiredVy = (dirToPlayerY * 0.75 + orbitY * 0.5) * e.speed;
+        e.aiState = 'advance';
+      } else if (distanceToPlayer < range.min) {
+        desiredVx = (-dirToPlayerX * 0.75 + orbitX * 0.5) * e.speed;
+        desiredVy = (-dirToPlayerY * 0.75 + orbitY * 0.5) * e.speed;
+        e.aiState = 'retreat';
+      } else {
+        desiredVx = (dirToPlayerX * 0.12 + orbitX) * e.speed;
+        desiredVy = (dirToPlayerY * 0.12 + orbitY) * e.speed;
+        e.aiState = 'strafe';
+      }
+      desiredVx += dodgeX * e.speed * 0.5;
+      desiredVy += dodgeY * e.speed * 0.5;
+      if (activeEnemyCount > 1) {
+        const rotated = rotateVector(desiredVx, desiredVy, flankAngle * 0.5);
+        desiredVx = rotated.x;
+        desiredVy = rotated.y;
+      }
+      e.vx += (desiredVx - e.vx) * Math.min(1, 3.4 * dt);
+      e.vy += (desiredVy - e.vy) * Math.min(1, 3.4 * dt);
+      e.angle += dt * 1.2;
+
+      if (e.telegraphTimer > 0) {
+        e.vx *= Math.exp(-6 * dt);
+        e.vy *= Math.exp(-6 * dt);
+        e.telegraphTimer -= dt;
+        if (e.telegraphTimer <= 0) {
+          const speed = 205;
+          if (e.bossPatternStep % 2 === 0) {
+            const arms = 6;
+            for (let arm = 0; arm < arms; arm++) {
+              const ang = e.bossSpiralAngle + (arm * Math.PI * 2) / arms;
+              callbacks.spawnProjectile({
+                fromPlayer: false,
+                x: e.x + Math.cos(ang) * (e.radius + 4),
+                y: e.y + Math.sin(ang) * (e.radius + 4),
+                vx: Math.cos(ang) * speed,
+                vy: Math.sin(ang) * speed,
+                radius: 6,
+                damage: 1,
+                color: COLORS.HEX_CASTER,
+                bouncesLeft: 0,
+                pierceLeft: 0,
+                homingStrength: 0,
+                life: 3.2,
+                maxLife: 3.2,
+                trailX: e.x,
+                trailY: e.y,
+              });
+            }
+            e.bossSpiralAngle += 0.42;
+          } else {
+            const count = 10;
+            const offset = e.bossSpiralAngle + e.angle * 0.25;
+            for (let b = 0; b < count; b++) {
+              const ang = offset + (b / count) * Math.PI * 2;
+              callbacks.spawnProjectile({
+                fromPlayer: false,
+                x: e.x + Math.cos(ang) * (e.radius + 4),
+                y: e.y + Math.sin(ang) * (e.radius + 4),
+                vx: Math.cos(ang) * speed,
+                vy: Math.sin(ang) * speed,
+                radius: 6,
+                damage: 1,
+                color: COLORS.HEX_CASTER,
+                bouncesLeft: 0,
+                pierceLeft: 0,
+                homingStrength: 0,
+                life: 3.2,
+                maxLife: 3.2,
+                trailX: e.x,
+                trailY: e.y,
+              });
+            }
+            e.bossSpiralAngle += Math.PI / 10;
+          }
+          e.bossPatternStep++;
+          callbacks.particles.ring(e.x, e.y, COLORS.HEX_CASTER, e.radius + 8, 0.34);
+          e.attackCooldown = 1.8 + Math.random() * 0.5;
+        }
+      } else {
+        e.attackCooldown -= dt;
+        if (e.attackCooldown <= 0 && activeAttackBudget > 0) {
+          activeAttackBudget--;
+          e.telegraphTimer = e.telegraphDuration;
+        }
+      }
     } else if (e.kind === 'boss') {
       if (!e.bossEnraged && e.hp <= e.maxHp * 0.5) {
         e.bossEnraged = true;
@@ -633,7 +1150,7 @@ export function updateEnemies(
         callbacks.particles.burst(e.x, e.y, COLORS.BOSS, 28, 120, 340, 4, 8, 0.35, 0.65);
       }
 
-      const speedMult = e.bossEnraged ? 1.38 : 1.0;
+      const speedMult = e.bossEnraged ? 1.4 : 1.0;
       e.angle += dt * (e.bossEnraged ? 2.2 : 1.15);
 
       if (e.bossPattern === 'spiral') {
@@ -673,6 +1190,67 @@ export function updateEnemies(
         }
 
         if (e.bossPatternStep >= (e.bossEnraged ? 20 : 15)) {
+          e.bossPatternStep = 0;
+          if (e.bossEnraged) {
+            e.bossPattern = 'fan_sweep';
+            e.bossSpiralAngle = angleToPlayer;
+            e.attackCooldown = 0.3;
+          } else {
+            e.bossPattern = 'charge';
+            e.telegraphDuration = 0.72;
+            e.telegraphTimer = e.telegraphDuration;
+            e.aimAngle = angleToPlayer;
+            e.bossChargeDirX = dirToPlayerX;
+            e.bossChargeDirY = dirToPlayerY;
+            callbacks.onSniperTelegraph();
+          }
+        }
+      } else if (e.bossPattern === 'fan_sweep') {
+        e.vx += ((WORLD.ROOM_WIDTH / 2 - e.x) * 0.9 - e.vx) * Math.min(1, 2.4 * dt);
+        e.vy += ((WORLD.ROOM_HEIGHT / 2 - e.y) * 0.9 - e.vy) * Math.min(1, 2.4 * dt);
+
+        e.attackCooldown -= dt;
+        if (e.attackCooldown <= 0) {
+          const bulletSpeed = e.bossEnraged ? 300 : 255;
+          const offsets = [-0.45, -0.3, -0.15, 0.15, 0.3, 0.45, 0.6];
+          for (let k = 0; k < offsets.length; k++) {
+            const ang = e.bossSpiralAngle + offsets[k];
+            callbacks.spawnProjectile({
+              fromPlayer: false,
+              x: e.x + Math.cos(ang) * (e.radius + 6),
+              y: e.y + Math.sin(ang) * (e.radius + 6),
+              vx: Math.cos(ang) * bulletSpeed,
+              vy: Math.sin(ang) * bulletSpeed,
+              radius: 6.5,
+              damage: 1,
+              color: COLORS.BOSS_ACCENT,
+              bouncesLeft: 0,
+              pierceLeft: 0,
+              homingStrength: 0,
+              life: 3.4,
+              maxLife: 3.4,
+              trailX: e.x,
+              trailY: e.y,
+            });
+          }
+          e.bossSpiralAngle += 0.22;
+          e.attackCooldown = 0.24;
+          e.bossPatternStep++;
+          callbacks.particles.burst(
+            e.x,
+            e.y,
+            COLORS.BOSS_ACCENT,
+            6,
+            40,
+            110,
+            2.5,
+            4.5,
+            0.15,
+            0.3
+          );
+        }
+
+        if (e.bossPatternStep >= 10) {
           e.bossPattern = 'charge';
           e.bossPatternStep = 0;
           e.telegraphDuration = e.bossEnraged ? 0.52 : 0.72;
@@ -805,12 +1383,14 @@ export function updateEnemies(
                 });
               }
             }
+            callbacks.onBossHazardPulse?.(e.x, e.y);
             e.bossPattern = 'spiral';
             e.bossPatternStep = 0;
             e.attackCooldown = 0.55;
           }
         }
       }
+    }
     }
 
     e.x += (e.vx + e.knockVx) * dt;

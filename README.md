@@ -5,14 +5,14 @@
 **[Jugar en vivo en Vercel →](https://neon-crypt-liard.vercel.app/)**
 
 ---
-
 ## Características
 
-- **Motor Canvas 2D a 60 FPS:** Bucle desacoplado (`requestAnimationFrame` con *delta-time* acotado a `50 ms`), *hitstop*, sacudida de cámara (*screen shake*), guía láser de apuntado, partículas en *ring buffer* sin fugas de memoria y detección continua anti-*tunneling*.
-- **Generación procedural de mazmorras:** Pisos en grilla `7×7` (10 a 12 salas conectadas) con cámaras de combate (pilares, cajas destructibles y barriles explosivos en cadena), salas del tesoro, tienda de Data Shards con *reroll* y cámara del jefe final (**The Warden**).
-- **Arsenal e inventario dual:** Arma base infinita (`Pulse Carbine`) más ranura de arma especial (`Railgun` perforante, `Plasma Launcher` explosivo o `Scatter Blaster`) con cambio rápido y recarga por duplicado.
+- **Motor Canvas 2D a 60 FPS:** Bucle desacoplado (`requestAnimationFrame` con *delta-time* acotado a `50 ms`), *hitstop*, sacudida direccional de cámara (*screen shake*), iluminación aditiva sutil, guía láser de apuntado, partículas en *ring buffer* sin fugas de memoria y detección continua anti-*tunneling*.
+- **Generación procedural y entorno vivo:** Pisos en grilla `7×7` (10 a 12 salas conectadas) con detalle ambiental cacheado por sala (grietas, baldosas rotas, runas, cables), props destructibles (barriles explosivos en cadena con daño en área y marcas de quemadura, urnas, cajas y cobertura baja destructible), trampas cíclicas (pinchos retráctiles y emisores láser), persistencia temporal de casquillos/escombros, salas del tesoro, tienda con *reroll* y munición, y cámara del jefe final (**The Warden**).
+- **IA táctica y arquetipos:** Posicionamiento por rango óptimo, *strafing* fuera de la línea de tiro, búsqueda de cobertura tras pilares durante el enfriamiento y flanqueo coordinado entre *Rusher*, *Sniper*, *Shotgunner*, *Orbiter*, *Shieldbearer* (escudo frontal direccional), *Predictor* (tiro adelantado por velocidad), *Hex-Caster* (espirales/anillos) y **The Warden** multifase (barridos en abanico e invocación en Fase II).
+- **Arsenal de 8 armas y recarga activa:** Arma base infinita (`Pulse Carbine`) más ranura especial (`Scatter Blaster`, `Railgun` con carga previa, `Plasma SMG` con dispersión progresiva, `Plasma Launcher`, `Ricochet Disc` de 3 rebotes, `Arc Cannon` eléctrico encadenado y `Sonic Resonator`), con sistema de cargador y **recarga activa** pulsando `R` dentro de la ventana para recargar al instante y potenciar el primer disparo.
 - **Mejoras pasivas y escudo:** 7 mejoras acumulables (*Disparo Múltiple*, *Balas Rebotantes*, *Munición Perforante*, *Balas Teledirigidas*, *Calibre Pesado*, *Overclock*, *Contenedor Extra*) y escudo de energía recargable.
-- **Audio procedural nativo:** Efectos de sonido sintetizados en tiempo real mediante **Web Audio API**, con desbloqueo seguro tras interacción del usuario y desconexión automática de nodos.
+- **Audio procedural nativo:** Efectos de sonido sintetizados en tiempo real mediante **Web Audio API**, con variación aleatoria de *pitch* (±8 %), sonidos diferenciados de recarga/ruptura/cambio de fase, desbloqueo seguro tras interacción y desconexión automática de nodos.
 - **100 % client-side:** Ejecución íntegra en el navegador sin backend, variables de entorno ni claves de API externas.
 
 ---
@@ -24,6 +24,7 @@
 | **Moverse** | `W` `A` `S` `D` o Flechas de dirección |
 | **Apuntar** | Cursor del mouse |
 | **Disparar** | Clic izquierdo (mantener presionado) |
+| **Recargar / Recarga activa** | `R` (pulsar de nuevo en la ventana dorada para recarga instantánea y disparo potenciado) |
 | **Esquivar / Dash** | `Espacio` o `Shift` (*i-frames* + *buffer* de 120 ms) |
 | **Cambiar arma** | `Q` / `E`, `1` / `2` o Rueda del mouse |
 | **Compra rápida en tienda** | `F` o permanecer sobre el pedestal |
@@ -31,7 +32,6 @@
 | **Pausa / Silenciar** | `P` / `Esc` · `M` |
 
 ---
-
 ## Stack tecnológico
 
 - **Núcleo:** TypeScript estricto, React 19, HTML5 Canvas 2D
@@ -40,7 +40,6 @@
 - **Compilación y pruebas:** Vite + `tsx` (`node:test`)
 
 ---
-
 ## Arquitectura del proyecto
 
 ```text

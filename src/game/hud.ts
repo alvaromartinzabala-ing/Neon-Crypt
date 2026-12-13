@@ -30,6 +30,7 @@ export interface HudBuildInput {
   muted: boolean;
   bannerText: string | null;
   bannerTone: 'info' | 'danger' | 'gold';
+  showDamageNumbers?: boolean;
 }
 
 export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
@@ -91,6 +92,9 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
       shortRole: def.shortRole,
       ammo: w.ammo,
       maxAmmo: w.maxAmmo,
+      magAmmo: w.magAmmo,
+      magSize: w.magSize,
+      empowered: w.empoweredShots > 0,
       accent: def.accent,
       active: idx === input.player.activeWeaponIndex,
     };
@@ -127,6 +131,18 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     upgradeChoices: input.upgradeChoices,
     runStats: { ...input.runStats },
     muted: input.muted,
+    reloadProgress:
+      input.player.reloadTimer > 0
+        ? clamp(
+            1 - input.player.reloadTimer / Math.max(0.01, input.player.reloadDuration),
+            0,
+            1
+          )
+        : null,
+    reloadWindowStart: input.player.reloadWindowStart,
+    reloadWindowEnd: input.player.reloadWindowEnd,
+    activeReloadLocked: input.player.activeReloadLocked,
+    showDamageNumbers: input.showDamageNumbers ?? true,
     bannerText: input.bannerText,
     bannerTone: input.bannerTone,
   };

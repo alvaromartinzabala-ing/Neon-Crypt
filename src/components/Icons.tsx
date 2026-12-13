@@ -1,4 +1,4 @@
-import type { UpgradeId } from '../game/types';
+import type { UpgradeId, WeaponId } from '../game/types';
 
 export function HeartSocketIcon({ state }: { state: 'full' | 'half' | 'empty' }) {
   return (
@@ -238,7 +238,7 @@ export function WeaponIcon({
   color,
   className = 'w-5 h-5',
 }: {
-  id: 'pulse' | 'railgun' | 'plasma_launcher' | 'scatter_blaster';
+  id: WeaponId;
   color: string;
   className?: string;
 }) {
@@ -250,11 +250,26 @@ export function WeaponIcon({
           <path d="M8 14v5M19 11.5h3" stroke={color} strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
+    case 'scatter_blaster':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <rect x="3" y="10" width="11" height="5" rx="1" stroke={color} strokeWidth="2" />
+          <path d="M16 7l5-2M16 12h6M16 17l5 2" stroke={color} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
     case 'railgun':
       return (
         <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
           <path d="M2 10h19M2 14h15M7 14v5" stroke={color} strokeWidth="2" strokeLinecap="round" />
           <path d="M16 7l5 5-5 5" stroke="#e0f2fe" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'plasma_smg':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <rect x="3" y="10" width="12" height="4" rx="1" stroke={color} strokeWidth="2" />
+          <path d="M7 7h3M14 7h3M7 17h3M14 17h3" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M17 12l3 2" stroke={color} strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
     case 'plasma_launcher':
@@ -265,11 +280,30 @@ export function WeaponIcon({
           <path d="M7 16v4" stroke={color} strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
-    case 'scatter_blaster':
+    case 'ricochet_disc':
       return (
         <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-          <rect x="3" y="10" width="11" height="5" rx="1" stroke={color} strokeWidth="2" />
-          <path d="M16 7l5-2M16 12h6M16 17l5 2" stroke={color} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="5" stroke={color} strokeWidth="2" />
+          <circle cx="12" cy="12" r="2" fill={color} />
+          <path d="M3 12h18" stroke="#64748b" strokeWidth="1.4" strokeDasharray="4 4" strokeLinecap="round" />
+          <path d="M21 9l4 4M21 15l4-4" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'arc_cannon':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <rect x="11" y="3" width="2" height="6" fill={color} />
+          <path d="M6 16Q3 10 12 8T18 16" stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" />
+          <path d="M18 8Q21 4 12 6T6 8" stroke={color} strokeWidth="1.4" fill="none" strokeLinecap="round" />
+        </svg>
+      );
+    case 'sonic_wave':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="1.2" fill={color} />
+          <path d="M12 12A9 9 0 0 1 21 12" stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" />
+          <path d="M12 12A6 6 0 0 1 18 12" stroke={color} strokeWidth="1.4" fill="none" strokeLinecap="round" />
+          <path d="M3 12h6M15 12h6" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
   }

@@ -64,6 +64,10 @@ export default function App() {
     engineRef.current?.selectWeaponSlot(slotIndex);
   }, []);
 
+  const handleToggleDamageNumbers = useCallback(() => {
+    engineRef.current?.toggleDamageNumbers();
+  }, []);
+
   const isPlaying = hud?.phase === 'playing';
 
   return (
@@ -88,6 +92,7 @@ export default function App() {
           onTogglePause={handleTogglePause}
           onTeleportRoom={handleTeleportRoom}
           onSelectWeapon={handleSelectWeapon}
+          onToggleDamageNumbers={handleToggleDamageNumbers}
         />
       )}
 

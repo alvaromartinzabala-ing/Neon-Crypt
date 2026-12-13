@@ -6,43 +6,100 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponDefinition> = {
     name: 'Pulse Carbine',
     shortRole: 'Infinita · Cadencia estable',
     maxAmmo: null,
+    magSize: 14,
+    reloadTime: 1.0,
     cooldown: 0.19,
     damage: 16,
     accent: '#38bdf8',
   },
-  railgun: {
-    id: 'railgun',
-    name: 'Railgun',
-    shortRole: 'Láser perforante · 1.1s',
-    maxAmmo: 14,
-    cooldown: 1.1,
-    damage: 58,
-    accent: '#22d3ee',
-  },
-  plasma_launcher: {
-    id: 'plasma_launcher',
-    name: 'Plasma Launcher',
-    shortRole: 'Onda expansiva en área',
-    maxAmmo: 12,
-    cooldown: 0.72,
-    damage: 44,
-    accent: '#e879f9',
-  },
   scatter_blaster: {
     id: 'scatter_blaster',
     name: 'Scatter Blaster',
-    shortRole: '6 perdigones · Alto retroceso',
-    maxAmmo: 18,
+    shortRole: '6 perdigones · Aturde y empuja',
+    maxAmmo: 24,
+    magSize: 6,
+    reloadTime: 1.25,
     cooldown: 0.56,
     damage: 11,
     accent: '#fb923c',
   },
+  railgun: {
+    id: 'railgun',
+    name: 'Railgun',
+    shortRole: 'Carga breve · Láser perforante',
+    maxAmmo: 14,
+    magSize: 4,
+    reloadTime: 1.45,
+    cooldown: 1.1,
+    damage: 62,
+    chargeTime: 0.22,
+    accent: '#22d3ee',
+  },
+  plasma_smg: {
+    id: 'plasma_smg',
+    name: 'Plasma SMG',
+    shortRole: 'Ráfaga rápida · Dispersión progresiva',
+    maxAmmo: 128,
+    magSize: 32,
+    reloadTime: 1.2,
+    cooldown: 0.085,
+    damage: 9,
+    accent: '#34d399',
+  },
+  plasma_launcher: {
+    id: 'plasma_launcher',
+    name: 'Plasma Launcher',
+    shortRole: 'Cohete de impacto · Área',
+    maxAmmo: 12,
+    magSize: 4,
+    reloadTime: 1.5,
+    cooldown: 0.72,
+    damage: 46,
+    accent: '#e879f9',
+  },
+  ricochet_disc: {
+    id: 'ricochet_disc',
+    name: 'Ricochet Disc',
+    shortRole: 'Disco · Hasta 3 rebotes',
+    maxAmmo: 24,
+    magSize: 6,
+    reloadTime: 1.15,
+    cooldown: 0.42,
+    damage: 28,
+    accent: '#2dd4bf',
+  },
+  arc_cannon: {
+    id: 'arc_cannon',
+    name: 'Arc Cannon',
+    shortRole: 'Arco eléctrico encadenado',
+    maxAmmo: 20,
+    magSize: 5,
+    reloadTime: 1.35,
+    cooldown: 0.52,
+    damage: 30,
+    accent: '#facc15',
+  },
+  sonic_wave: {
+    id: 'sonic_wave',
+    name: 'Sonic Resonator',
+    shortRole: 'Onda sónica · Empuje y perforación',
+    maxAmmo: 18,
+    magSize: 6,
+    reloadTime: 1.3,
+    cooldown: 0.48,
+    damage: 24,
+    accent: '#818cf8',
+  },
 };
 
 export const SPECIAL_WEAPON_IDS: WeaponId[] = [
-  'railgun',
-  'plasma_launcher',
   'scatter_blaster',
+  'railgun',
+  'plasma_smg',
+  'plasma_launcher',
+  'ricochet_disc',
+  'arc_cannon',
+  'sonic_wave',
 ];
 
 export function createWeaponInstance(id: WeaponId): WeaponInstance {
@@ -51,6 +108,9 @@ export function createWeaponInstance(id: WeaponId): WeaponInstance {
     id,
     ammo: def.maxAmmo,
     maxAmmo: def.maxAmmo,
+    magAmmo: def.magSize,
+    magSize: def.magSize,
+    empoweredShots: 0,
   };
 }
 
@@ -69,8 +129,9 @@ export function equipOrReplaceSpecialWeapon(
   const next = weapons.map((w) => ({ ...w }));
   const existingIdx = next.findIndex((w) => w.id === newId);
   if (existingIdx !== -1) {
-    // Already carried -> refill ammo completely & equip it
-    next[existingIdx].ammo = WEAPON_CATALOG[newId].maxAmmo;
+    const def = WEAPON_CATALOG[newId];
+    next[existingIdx].ammo = def.maxAmmo;
+    next[existingIdx].magAmmo = def.magSize;
     return { weapons: next, activeIndex: existingIdx };
   }
 
@@ -80,9 +141,25 @@ export function equipOrReplaceSpecialWeapon(
     return { weapons: next, activeIndex: 1 };
   }
 
-  // Replace slot 2 (index 1) while preserving starter weapon in slot 1
   next[1] = fresh;
   return { weapons: next, activeIndex: 1 };
+}
+
+export function refillSpecialWeaponsAmmo(weapons: WeaponInstance[], ratio = 0.4): boolean {
+  let refilled = false;
+  for (let i = 0; i < weapons.length; i++) {
+    const w = weapons[i];
+    if (w.maxAmmo === null || w.ammo === null) continue;
+    if (w.ammo < w.maxAmmo) {
+      const gain = Math.max(4, Math.ceil(w.maxAmmo * ratio));
+      w.ammo = Math.min(w.maxAmmo, w.ammo + gain);
+      if (w.magAmmo === 0) {
+        w.magAmmo = Math.min(w.magSize, w.ammo);
+      }
+      refilled = true;
+    }
+  }
+  return refilled;
 }
 
 export function cycleWeaponIndex(

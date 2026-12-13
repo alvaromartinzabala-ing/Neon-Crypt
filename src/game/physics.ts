@@ -113,6 +113,28 @@ export function resolveCircleRect(
   return { collided: true, pushX: 0, pushY: bottomPen + radius, normalX: 0, normalY: 1 };
 }
 
+export function circleIntersectsRect(
+  cx: number,
+  cy: number,
+  r: number,
+  rect: Rect
+): boolean {
+  const closestX = clamp(cx, rect.x, rect.x + rect.w);
+  const closestY = clamp(cy, rect.y, rect.y + rect.h);
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy <= r * r;
+}
+
+export function rectIntersectsRect(a: Rect, b: Rect): boolean {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
 export interface SweepCircleRectHit {
   collided: boolean;
   t: number;
@@ -499,6 +521,74 @@ export function hasLineOfSight(
     }
   }
   return true;
+}
+
+export function findCoverPosition(
+  enemyX: number,
+  enemyY: number,
+  enemyRadius: number,
+  playerX: number,
+  playerY: number,
+  obstacles: Obstacle[],
+  maxSearchDist = 260
+): Vec2 | null {
+  const margin = WORLD.WALL_THICKNESS + enemyRadius + 8;
+  const minX = margin;
+  const maxX = WORLD.ROOM_WIDTH - margin;
+  const minY = margin;
+  const maxY = WORLD.ROOM_HEIGHT - margin;
+
+  let best: Vec2 | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < obstacles.length; i++) {
+    const obstacle = obstacles[i];
+    if (
+      obstacle.kind !== 'pillar' &&
+      obstacle.kind !== 'crate' &&
+      obstacle.kind !== 'low_cover'
+    ) {
+      continue;
+    }
+
+    const ox = obstacle.x + obstacle.w / 2;
+    const oy = obstacle.y + obstacle.h / 2;
+    let dirX = ox - playerX;
+    let dirY = oy - playerY;
+    const len = Math.hypot(dirX, dirY);
+    if (len < 0.0001) continue;
+    dirX /= len;
+    dirY /= len;
+
+    // Project the cover obstacle's extent along the player -> obstacle axis
+    const extent = (Math.abs(dirX) * obstacle.w + Math.abs(dirY) * obstacle.h) / 2;
+    const rawX = ox + dirX * (extent + enemyRadius + 6);
+    const rawY = oy + dirY * (extent + enemyRadius + 6);
+
+    const x = clamp(rawX, minX, maxX);
+    const y = clamp(rawY, minY, maxY);
+
+    const enemyDist = Math.hypot(x - enemyX, y - enemyY);
+    if (enemyDist > maxSearchDist) continue;
+    if (enemyDist >= bestDist) continue;
+
+    let clear = true;
+    for (let j = 0; j < obstacles.length; j++) {
+      if (circleIntersectsRect(x, y, enemyRadius + 2, obstacles[j])) {
+        clear = false;
+        break;
+      }
+    }
+    if (!clear) continue;
+
+    // The point must actually be shielded from the player by some obstacle.
+    if (hasLineOfSight(playerX, playerY, x, y, obstacles)) continue;
+
+    bestDist = enemyDist;
+    best = { x, y };
+  }
+
+  return best;
 }
 
 const DOOR_RECTS: Record<Direction, Rect> = {

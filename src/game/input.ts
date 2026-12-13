@@ -11,6 +11,7 @@ export interface InputCallbacks {
   onTogglePause: () => void;
   onSwitchWeapon: (delta: number) => void;
   onSelectWeaponSlot: (slotIndex: number) => void;
+  onReload: () => void;
   onInteract: () => void;
   onDashBuffer: () => void;
   onResumeFocus: () => void;
@@ -171,6 +172,10 @@ export class InputController {
     }
     if (code === 'Digit2' && !e.repeat) {
       this.cb.onSelectWeaponSlot(1);
+      return;
+    }
+    if (code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+      this.cb.onReload();
       return;
     }
     if (code === 'KeyF' && !e.repeat) {

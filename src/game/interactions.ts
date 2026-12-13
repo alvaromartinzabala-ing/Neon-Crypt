@@ -1,18 +1,31 @@
 import { ProceduralAudio } from './audio';
 import { createSeededRng, createShopPedestals, findClearFloorPoint } from './dungeon';
 import { ParticlePool } from './entities';
-import { clamp, dist, swapRemove } from './physics';
+import { circleIntersectsRect, clamp, dist, swapRemove } from './physics';
+import { refillSpecialWeaponsAmmo } from './weapons';
 import {
   COLORS,
   EnemyEntity,
+  FloorHazard,
   Pedestal,
   PlayerEntity,
   RoomData,
+  RoomDecal,
   RunStats,
   UpgradeId,
   WeaponId,
   WORLD,
 } from './types';
+
+function needsAmmoRefill(weapons: PlayerEntity['weapons']): boolean {
+  for (let i = 0; i < weapons.length; i++) {
+    const w = weapons[i];
+    if (w.maxAmmo !== null && w.ammo !== null && w.ammo < w.maxAmmo) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface InteractionMutableState {
   floorSeed: number;
@@ -84,6 +97,39 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
   if (ped.kind === 'weapon_free' && ped.weaponId) {
     ped.collected = true;
     ctx.equipSpecialWeapon(ped.weaponId);
+    return true;
+  }
+
+  if (ped.kind === 'shop_ammo') {
+    if (!needsAmmoRefill(ctx.player.weapons)) {
+      if (ctx.state.shopFeedbackCooldown <= 0) {
+        ctx.state.shopFeedbackCooldown = 0.85;
+        ctx.spawnFloatingText(ped.x, ped.y - 26, 'MUNICIÓN LLENA', '#94a3b8', 0.9);
+      }
+      return false;
+    }
+
+    if (ctx.player.shards < ped.cost) {
+      if (ctx.state.shopFeedbackCooldown <= 0) {
+        ctx.state.shopFeedbackCooldown = 0.85;
+        ctx.spawnFloatingText(
+          ped.x,
+          ped.y - 26,
+          `FALTAN ${ped.cost - ctx.player.shards} ◆`,
+          '#fb7185',
+          0.9
+        );
+      }
+      return false;
+    }
+
+    ctx.player.shards -= ped.cost;
+    refillSpecialWeaponsAmmo(ctx.player.weapons, 0.55);
+    ped.collected = true;
+    ctx.audio.playShopBuy();
+    ctx.particles.burst(ped.x, ped.y, COLORS.AMMO, 14, 55, 175, 2.5, 5, 0.18, 0.42, 'square');
+    ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, '+MUNICIÓN', COLORS.AMMO, 1.05);
+    ctx.emitHud();
     return true;
   }
 
@@ -214,6 +260,21 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         item.vx *= damp;
         item.vy *= damp;
       }
+    } else if (item.kind === 'ammo') {
+      const wantsAmmo = needsAmmoRefill(ctx.player.weapons);
+      if (wantsAmmo && (d < 85 || ctx.room.cleared)) {
+        item.magnetized = true;
+      }
+      if (item.magnetized && wantsAmmo) {
+        const ang = Math.atan2(ctx.player.y - item.y, ctx.player.x - item.x);
+        const pullSpeed = 500;
+        item.vx += (Math.cos(ang) * pullSpeed - item.vx) * Math.min(1, 10 * dt);
+        item.vy += (Math.sin(ang) * pullSpeed - item.vy) * Math.min(1, 10 * dt);
+      } else {
+        const damp = Math.exp(-6 * dt);
+        item.vx *= damp;
+        item.vy *= damp;
+      }
     } else {
       if (ctx.player.stats.hp < ctx.player.stats.maxHp && d < 64) {
         const ang = Math.atan2(ctx.player.y - item.y, ctx.player.x - item.x);
@@ -251,6 +312,14 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, '+½♥', '#ff2a5f', 1.0);
         swapRemove(pickups, i);
         hudDirty = true;
+      } else if (item.kind === 'ammo') {
+        if (refillSpecialWeaponsAmmo(ctx.player.weapons, 0.38)) {
+          ctx.audio.playReload(false);
+          ctx.particles.burst(item.x, item.y, COLORS.AMMO, 8, 40, 145, 2, 4, 0.15, 0.32, 'square');
+          ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, '+MUNICIÓN', COLORS.AMMO, 1.0);
+          swapRemove(pickups, i);
+          hudDirty = true;
+        }
       }
     }
   }
@@ -307,4 +376,120 @@ export function checkRoomCleared(ctx: InteractionContext): void {
   }
 
   ctx.emitHud();
+}
+
+export function spawnRoomDecal(room: RoomData, decal: RoomDecal, maxDecals = 96): void {
+  room.decals.push(decal);
+  if (room.decals.length > maxDecals) {
+    room.decals.splice(0, room.decals.length - maxDecals);
+  }
+}
+
+export function updateRoomDecals(decals: RoomDecal[], dt: number): void {
+  const wt = WORLD.WALL_THICKNESS;
+
+  for (let i = decals.length - 1; i >= 0; i--) {
+    const decal = decals[i];
+    decal.life -= dt;
+    if (decal.life <= 0) {
+      swapRemove(decals, i);
+      continue;
+    }
+
+    const friction = decal.kind === 'casing' ? 4.5 : decal.kind === 'debris' ? 8 : 12;
+    const damp = Math.exp(-friction * dt);
+    decal.vx *= damp;
+    decal.vy *= damp;
+    decal.vAngle *= damp;
+
+    decal.x += decal.vx * dt;
+    decal.y += decal.vy * dt;
+    decal.angle += decal.vAngle * dt;
+
+    const margin = wt + Math.max(2, decal.size * 0.5);
+    const minX = margin;
+    const maxX = WORLD.ROOM_WIDTH - margin;
+    const minY = margin;
+    const maxY = WORLD.ROOM_HEIGHT - margin;
+
+    if (decal.x < minX) {
+      decal.x = minX;
+      decal.vx = 0;
+    } else if (decal.x > maxX) {
+      decal.x = maxX;
+      decal.vx = 0;
+    }
+    if (decal.y < minY) {
+      decal.y = minY;
+      decal.vy = 0;
+    } else if (decal.y > maxY) {
+      decal.y = maxY;
+      decal.vy = 0;
+    }
+  }
+}
+
+export function updateRoomHazards(
+  room: RoomData,
+  player: PlayerEntity,
+  enemies: EnemyEntity[],
+  onDamagePlayer: (amount: number, sx: number, sy: number) => void,
+  onDamageEnemy: (enemy: EnemyEntity, amount: number, sx: number, sy: number) => void,
+  audio: ProceduralAudio,
+  dt: number
+): void {
+  for (let i = 0; i < room.hazards.length; i++) {
+    const hazard: FloorHazard = room.hazards[i];
+
+    if (hazard.playerHitCooldown > 0) {
+      hazard.playerHitCooldown = Math.max(0, hazard.playerHitCooldown - dt);
+    }
+
+    hazard.timer -= dt;
+    let transitions = 0;
+    while (hazard.timer <= 0 && transitions < 8) {
+      transitions++;
+      if (hazard.phase === 'idle') {
+        hazard.phase = 'warning';
+        hazard.timer += hazard.warningDuration;
+      } else if (hazard.phase === 'warning') {
+        hazard.phase = 'active';
+        hazard.timer += hazard.activeDuration;
+        hazard.hitEnemyIds.length = 0;
+        hazard.playerHitCooldown = 0;
+        audio.playTrapActivate(hazard.kind);
+      } else {
+        hazard.phase = 'idle';
+        hazard.timer += hazard.idleDuration;
+        hazard.hitEnemyIds.length = 0;
+        hazard.playerHitCooldown = 0;
+      }
+    }
+
+    if (hazard.phase !== 'active') continue;
+
+    const sx = hazard.x + hazard.w / 2;
+    const sy = hazard.y + hazard.h / 2;
+
+    if (
+      player.dashTimer <= 0 &&
+      hazard.playerHitCooldown <= 0 &&
+      circleIntersectsRect(player.x, player.y, player.radius, hazard)
+    ) {
+      const amount = hazard.kind === 'spikes' ? 1 : 2;
+      onDamagePlayer(amount, sx, sy);
+      hazard.playerHitCooldown = 1.0;
+    }
+
+    const enemyAmount = hazard.kind === 'spikes' ? 2 : 3;
+    for (let e = 0; e < enemies.length; e++) {
+      const enemy = enemies[e];
+      if (enemy.dying) continue;
+      if (hazard.hitEnemyIds.indexOf(enemy.id) !== -1) continue;
+      if (circleIntersectsRect(enemy.x, enemy.y, enemy.radius, hazard)) {
+        hazard.hitEnemyIds.push(enemy.id);
+        onDamageEnemy(enemy, enemyAmount, sx, sy);
+      }
+    }
+  }
 }
