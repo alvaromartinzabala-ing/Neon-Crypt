@@ -1,0 +1,21 @@
+appId: io.github.alvaromartinzabala.neoncrypt
+productName: Neon Crypt
+directories:
+  output: release
+files:
+  - dist/**
+  - electron/**
+  - assets/icon.png
+  - package.json
+icon: assets/icon.png
+# No spaces in file names: the updater downloads them by the name listed in latest*.yml
+artifactName: Neon-Crypt-${version}-${arch}.${ext}
+win:
+  target: nsis
+linux:
+  target: AppImage
+  category: Game
+publish:
+  provider: github
+  owner: alvaromartinzabala-ing
+  repo: Neon-Crypt

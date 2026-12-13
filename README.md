@@ -9,6 +9,18 @@
 **[Play it live on Vercel →](https://neon-crypt-liard.vercel.app/)**
 
 ---
+## Desktop app (Windows and Linux)
+
+Download it from the [latest release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest) (available from v1.1.0):
+
+- **Windows:** run `Neon-Crypt-<version>-x64.exe`. The installer is not code-signed, so SmartScreen warns about an unknown publisher: *More info* → *Run anyway*.
+- **Linux:** `chmod +x Neon-Crypt-*.AppImage` and run it. If it does not start, install FUSE 2 (`sudo pacman -S fuse2` on Arch). Keep it in a folder you can write to, so it can update itself.
+
+The app checks for new releases on start and every hour, downloads them in the background and installs them on restart. `F11` toggles full screen.
+
+To build it yourself: `npm run desktop` (run) or `npm run dist` (installer in `release/`). To publish a version, update `version` in `package.json` and `CHANGELOG.md`, merge, then push the matching tag (`git tag v1.2.0 && git push origin v1.2.0`).
+
+---
 ## Features
 
 - **60 FPS Canvas 2D engine:** `requestAnimationFrame` loop with *delta-time* capped at `50 ms`, hitstop, directional screen shake, subtle additive lighting, laser aim guide, ring-buffer particles and continuous anti-tunneling collision.
