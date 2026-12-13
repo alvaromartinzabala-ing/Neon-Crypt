@@ -9,6 +9,18 @@
 **[Jugar en vivo en Vercel →](https://neon-crypt-liard.vercel.app/)**
 
 ---
+## Aplicación de escritorio (Windows y Linux)
+
+Se descarga desde el [último release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest) (disponible desde v1.1.0):
+
+- **Windows:** ejecuta `Neon-Crypt-<versión>-x64.exe`. El instalador no está firmado, así que SmartScreen avisa de un editor desconocido: *Más información* → *Ejecutar de todas formas*.
+- **Linux:** `chmod +x Neon-Crypt-*.AppImage` y ejecútalo. Si no abre, instala FUSE 2 (`sudo pacman -S fuse2` en Arch). Guárdalo en una carpeta con permiso de escritura para que pueda actualizarse.
+
+La app busca releases nuevos al abrirse y cada hora, los descarga en segundo plano y los instala al reiniciar. `F11` alterna la pantalla completa.
+
+Para compilarla: `npm run desktop` (ejecutar) o `npm run dist` (instalador en `release/`). Para publicar una versión, actualiza `version` en `package.json` y `CHANGELOG.md`, fusiona y sube la etiqueta correspondiente (`git tag v1.2.0 && git push origin v1.2.0`).
+
+---
 ## Características
 
 - **Motor Canvas 2D a 60 FPS:** Bucle desacoplado (`requestAnimationFrame` con *delta-time* acotado a `50 ms`), *hitstop*, sacudida direccional de cámara (*screen shake*), iluminación aditiva sutil, guía láser de apuntado, partículas en *ring buffer* sin fugas de memoria y detección continua anti-*tunneling*.

@@ -1,7 +1,7 @@
 {
   "name": "neon-crypt",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -9,9 +9,12 @@
     "preview": "vite preview",
     "test": "tsx --test src/game/game.test.ts",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "desktop": "vite build --base=./ && electron .",
+    "dist": "vite build --base=./ && electron-builder --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "react": "^19.0.1",
     "react-dom": "^19.0.1"
   },
@@ -21,9 +24,14 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.0"
-  }
+  },
+  "description": "2D twin-stick arcade roguelike",
+  "author": "Alvaro Martin Zabala",
+  "main": "electron/main.cjs"
 }
