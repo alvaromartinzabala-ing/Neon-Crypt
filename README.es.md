@@ -1,3 +1,5 @@
+![Neon Crypt](docs/banner.png)
+
 # NEON CRYPT
 
 [English](README.md) · **Español**
