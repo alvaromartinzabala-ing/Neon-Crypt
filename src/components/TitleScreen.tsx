@@ -72,7 +72,7 @@ export function TitleScreen({
   const totalRuns = records.bestRoomsCleared > 0 || records.victories > 0 || records.bestEnemiesDefeated > 0;
 
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center relative select-none bg-slate-950 text-slate-100 overflow-hidden px-4">
+    <div className="min-h-screen w-full flex flex-col items-center justify-center absolute inset-0 z-20 select-none text-slate-100 overflow-hidden px-4">
       {/* Background ambient glow effects */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
         <div className="w-[500px] h-[500px] bg-cyan-500/10 rounded-full blur-[120px]" />

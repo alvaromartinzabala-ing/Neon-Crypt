@@ -1,78 +1,101 @@
 # NEON CRYPT
 
-**Neon Crypt** es un roguelike arcade twin-stick 2D de ritmo rápido desarrollado sobre HTML5 Canvas 2D puro, React 19 y TypeScript estricto, sin motores externos ni dependencias de APIs en tiempo de ejecución.
+**English** · [Español](README.es.md)
 
-**[Jugar en vivo en Vercel →](https://neon-crypt-liard.vercel.app/)**
+**Neon Crypt** is a fast-paced 2D twin-stick arcade roguelike built on plain HTML5 Canvas 2D, React 19 and strict TypeScript, with no game engine and no runtime API dependencies.
 
----
-## Características
-
-- **Motor Canvas 2D a 60 FPS:** Bucle desacoplado (`requestAnimationFrame` con *delta-time* acotado a `50 ms`), *hitstop*, sacudida direccional de cámara (*screen shake*), iluminación aditiva sutil, guía láser de apuntado, partículas en *ring buffer* sin fugas de memoria y detección continua anti-*tunneling*.
-- **Pantalla de inicio y menús avanzados:** Pantalla de inicio centrada y rediseñada con fondo de cripta animado a 60 FPS en Canvas, navegación completa por teclado (Flechas/WASD + Enter/Espacio + Esc), tarjeta de récords locales discreta y modal completo de Armeria/Bestiario y Controles.
-- **Sistema de configuración persistente:** Sistema de ajustes completo accesible desde el título o pausa (ESC), persistido en `localStorage`: controles de volumen Maestro/SFX reales y silencio, telemetría FPS superior izquierda (conmutable en Ajustes o con F3), intensidad de sacudida de pantalla (100%/50%/0%), alternador de números de daño flotantes, modo de recarga automática vs manual (`R`), retícula personalizada de Canvas (Cruz, Anillo de dispersión dinámico, Punto de neón en Cian/Verde/Ámbar/Blanco) y restauración de valores por defecto.
-- **Bilingüismo instantáneo ES/EN:** Traducción completa en tiempo real ES/EN (conmutador superior derecho y selector en Ajustes).
-- **Generación procedural y entorno vivo:** Pisos en grilla `7×7` (10 a 12 salas conectadas) con detalle ambiental cacheado por sala (grietas, baldosas rotas, runas, cables), props destructibles (barriles explosivos en cadena con daño en área y marcas de quemadura, urnas, cajas y cobertura baja destructible), trampas cíclicas (pinchos retráctiles y emisores láser), persistencia temporal de casquillos/escombros, salas del tesoro, tienda con *reroll* y munición, y cámara del jefe final (**The Warden**).
-- **IA táctica y arquetipos:** Posicionamiento por rango óptimo, *strafing* fuera de la línea de tiro, búsqueda de cobertura tras pilares durante el enfriamiento y flanqueo coordinado entre *Rusher*, *Sniper*, *Shotgunner*, *Orbiter*, *Shieldbearer* (escudo frontal direccional), *Predictor* (tiro adelantado por velocidad), *Hex-Caster* (espirales/anillos) y **The Warden** multifase (barridos en abanico e invocación en Fase II).
-- **Arsenal de 8 armas y recarga activa:** Arma base infinita (`Pulse Carbine`) más ranura especial (`Scatter Blaster`, `Railgun` con carga previa, `Plasma SMG` con dispersión progresiva, `Plasma Launcher`, `Ricochet Disc` de 3 rebotes, `Arc Cannon` eléctrico encadenado y `Sonic Resonator`), con sistema de cargador y **recarga activa** pulsando `R` dentro de la ventana para recargar al instante y potenciar el primer disparo.
-- **Mejoras pasivas y escudo:** 7 mejoras acumulables (*Disparo Múltiple*, *Balas Rebotantes*, *Munición Perforante*, *Balas Teledirigidas*, *Calibre Pesado*, *Overclock*, *Contenedor Extra*) y escudo de energía recargable.
-- **Audio procedural nativo:** Efectos de sonido sintetizados en tiempo real mediante **Web Audio API**, con variación aleatoria de *pitch* (±8 %), sonidos diferenciados de recarga/ruptura/cambio de fase, desbloqueo seguro tras interacción y desconexión automática de nodos.
-- **100 % client-side:** Ejecución íntegra en el navegador sin backend, variables de entorno ni claves de API externas.
+**[Play it live on Vercel →](https://neon-crypt-liard.vercel.app/)**
 
 ---
+## Features
 
-## Controles
+- **60 FPS Canvas 2D engine:** `requestAnimationFrame` loop with *delta-time* capped at `50 ms`, hitstop, directional screen shake, subtle additive lighting, laser aim guide, ring-buffer particles and continuous anti-tunneling collision.
+- **Title screen and menus:** animated crypt backdrop, full keyboard navigation (arrows/WASD + Enter/Space + Esc), local records card, and an Armory with bestiary and controls.
+- **Persistent settings:** master and SFX volume, mute, FPS overlay (F3), screen shake (100% / 50% / 0%), floating damage numbers, automatic or manual reload, reticle shape and color, and reset to defaults. Saved in `localStorage`.
+- **Instant ES/EN switching:** from the title screen or the settings menu.
+- **Procedural generation and living rooms:** `7×7` grid floors with 10 to 12 connected rooms, destructible props (chain-exploding barrels, urns, crates, low cover), cycling traps (spikes and lasers), treasure rooms, a shop with reroll and ammo, and the final boss chamber (**The Warden**).
+- **Tactical AI:** range positioning, strafing, cover seeking and flanking across *Rusher*, *Sniper*, *Shotgunner*, *Orbiter*, *Shieldbearer*, *Predictor*, *Hex-Caster* and the multi-phase **Warden**.
+- **8 weapons with active reload:** the infinite `Pulse Carbine` plus a special slot (`Scatter Blaster`, `Railgun`, `Plasma SMG`, `Plasma Launcher`, `Ricochet Disc`, `Arc Cannon`, `Sonic Resonator`). Press `R` inside the window to reload instantly and empower the first shot.
+- **Passive upgrades and shield:** 7 stackable upgrades and a rechargeable energy shield.
+- **Procedural audio:** all sound effects are synthesized in real time with the **Web Audio API**.
+- **100% client-side:** no backend, environment variables or external API keys.
 
-| Acción | Entrada |
+---
+## Controls
+
+| Action | Input |
 | :--- | :--- |
-| **Moverse** | `W` `A` `S` `D` o Flechas de dirección |
-| **Apuntar** | Cursor del mouse |
-| **Disparar** | Clic izquierdo (mantener presionado) |
-| **Recargar / Recarga activa** | `R` (pulsar de nuevo en la ventana dorada para recarga instantánea y disparo potenciado) |
-| **Esquivar / Dash** | `Espacio` o `Shift` (*i-frames* + *buffer* de 120 ms) |
-| **Cambiar arma** | `Q` / `E`, `1` / `2` o Rueda del mouse |
-| **Compra rápida en tienda** | `F` o permanecer sobre el pedestal |
-| **Viaje rápido** | Clic en una sala ya despejada del minimapa |
-| **Pausa / Silenciar / Ajustes** | `P` / `Esc` · `M` |
-| **Telemetría FPS (Overlay)** | `F3` (conmutable en Ajustes) |
+| **Move** | `W` `A` `S` `D` or arrow keys |
+| **Aim** | Mouse cursor |
+| **Shoot** | Hold left click |
+| **Reload / Active reload** | `R` (press again inside the golden window) |
+| **Dash** | `Space` or `Shift` (i-frames + 120 ms buffer) |
+| **Switch weapon** | `Q` / `E`, `1` / `2` or mouse wheel |
+| **Quick buy in shop** | `F` or stand on the pedestal |
+| **Fast travel** | Click a cleared room on the minimap |
+| **Pause / Mute** | `P` / `Esc` · `M` |
+| **FPS overlay** | `F3` |
 
 ---
-## Stack tecnológico
+## Getting started
 
-- **Núcleo:** TypeScript estricto, React 19, HTML5 Canvas 2D
-- **Estilos e interfaz (HUD):** Tailwind CSS v4
-- **Audio:** Web Audio API (síntesis procedural)
-- **Compilación y pruebas:** Vite + `tsx` (`node:test`)
+Requires Node.js 20.19+ or 22.12+.
+
+```bash
+npm ci
+npm run dev      # http://localhost:3000
+npm run lint     # tsc --noEmit
+npm test
+npm run build
+```
 
 ---
-## Arquitectura del proyecto
+## Tech stack
+
+- **Core:** strict TypeScript, React 19, HTML5 Canvas 2D
+- **Styles and HUD:** Tailwind CSS v4
+- **Audio:** Web Audio API
+- **Build and tests:** Vite + `tsx` (`node:test`)
+
+---
+## Project layout
 
 ```text
 public/
-└── favicon.svg               # Emblema hexagonal vectorial de Neon Crypt
+└── favicon.svg               # Hexagonal vector emblem
 src/
 ├── components/
-│   ├── EndModal.tsx          # Pantalla de victoria / derrota y métricas de run
-│   ├── GameHud.tsx           # Vida, escudo, Data Shards, armas y minimapa interactivo
-│   ├── Icons.tsx             # Iconografía vectorial SVG (corazones, armas, mejoras)
-│   ├── PauseModal.tsx        # Menú de pausa
-│   ├── TitleScreen.tsx       # Pantalla de inicio y resumen de controles
-│   └── UpgradeModal.tsx      # Selección de mejoras pasivas
+│   ├── ArmoryModal.tsx       # Armory, bestiary and controls
+│   ├── EndModal.tsx          # Victory / defeat screen and run stats
+│   ├── GameHud.tsx           # Health, shield, Data Shards, weapons and minimap
+│   ├── Icons.tsx             # SVG icons (hearts, weapons, upgrades)
+│   ├── PauseModal.tsx        # Pause menu
+│   ├── SettingsModal.tsx     # Persistent settings
+│   ├── TitleScreen.tsx       # Title screen and main menu
+│   └── UpgradeModal.tsx      # Passive upgrade picker
 ├── game/
-│   ├── audio.ts              # Sintetizador procedural Web Audio API con limpieza de nodos
-│   ├── combat.ts             # Armas, proyectiles anti-tunneling, explosiones y daño
-│   ├── dungeon.ts            # Generador procedural de pisos, tienda y salas
-│   ├── engine.ts             # Orquestador del bucle RAF, fases y ciclo de vida
-│   ├── entities.ts           # Jugador, arquetipos de enemigos, jefe y pool de partículas
-│   ├── game.test.ts          # Pruebas unitarias de mazmorras, físicas, economía y combate
-│   ├── hud.ts                # Construcción pura del snapshot del HUD y minimapa
-│   ├── input.ts              # Captura de teclado/mouse/resize y limpieza en blur
-│   ├── interactions.ts       # Pedestales, tienda, pickups y desbloqueo de recompensas
-│   ├── physics.ts            # Colisiones círculo-rectángulo, barrido continuo y raycasts
-│   ├── renderer.ts           # Renderizado Canvas 2D optimizado a 60 FPS
-│   ├── types.ts              # Contratos de estado, entidades y constantes del mundo
-│   ├── upgrades.ts           # Catálogo y escalado acumulativo de mejoras pasivas
-│   └── weapons.ts            # Catálogo de armas y gestión de inventario dual
-├── App.tsx                   # Montaje del canvas y sincronización con React
-├── index.css                 # Tokens tipográficos y estilos base
-└── main.tsx                  # Punto de entrada de la aplicación
+│   ├── audio.ts              # Procedural Web Audio synth with node cleanup
+│   ├── combat.ts             # Weapons, anti-tunneling projectiles, explosions, damage
+│   ├── dungeon.ts            # Procedural floors, shop and rooms
+│   ├── engine.ts             # RAF loop, phases and lifecycle
+│   ├── entities.ts           # Player, enemy archetypes, boss, particle pool
+│   ├── game.test.ts          # Unit tests
+│   ├── hud.ts                # Pure HUD and minimap snapshot
+│   ├── i18n.ts               # Spanish and English strings
+│   ├── input.ts              # Keyboard, mouse and resize handling
+│   ├── interactions.ts       # Pedestals, shop, pickups and rewards
+│   ├── physics.ts            # Collisions, continuous sweeps and raycasts
+│   ├── renderer.ts           # Canvas 2D rendering
+│   ├── settings.ts           # Settings and records in localStorage
+│   ├── types.ts              # State, entity and world types
+│   ├── upgrades.ts           # Upgrade catalog and stacking
+│   └── weapons.ts            # Weapon catalog and dual inventory
+├── App.tsx                   # Canvas mount and React sync
+├── index.css                 # Font tokens and base styles
+└── main.tsx                  # Entry point
 ```
+
+---
+## Contributing, security and license
+
+[Contributing guide](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
