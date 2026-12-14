@@ -1,5 +1,5 @@
 import { Language } from './settings';
-import { FloorNumber, RoomType, UpgradeId, WeaponId, EnemyKind } from './types';
+import { BossId, EliteModifier, EnemyKind, FloorNumber, RoomType, UpgradeId, WeaponId } from './types';
 
 export interface I18nStrings {
   title: {
@@ -7,10 +7,13 @@ export interface I18nStrings {
     settings: string;
     armory: string;
     bestFloor: string;
+    bestRoomsCleared: string;
+    completed: string;
     enemiesDefeated: string;
     victories: string;
     noRecord: string;
     langToggle: string;
+    devStartFloor: string;
   };
   floors: Record<FloorNumber, { name: string; banner: string; subtitle: string }>;
   armory: {
@@ -25,6 +28,7 @@ export interface I18nStrings {
     dmg: string;
     controls: Array<{ action: string; keys: string }>;
     enemies: Record<EnemyKind, { name: string; role: string }>;
+    bosses: Record<BossId, { name: string; subtitle: string; role: string }>;
   };
   settings: {
     title: string;
@@ -117,6 +121,9 @@ export interface I18nStrings {
     fastTravelHint: string;
     bossName: string;
     bossPhase2: string;
+    bossPhaseFmt: string;
+    bossInvulnerable: string;
+    floorPortalPrompt: string;
     fpsLabel: string;
     weaponInventoryLabel: string;
     empoweredShotsTitle: string;
@@ -128,6 +135,8 @@ export interface I18nStrings {
     minimapExpanded: string;
     minimapToggleHint: string;
   };
+  bosses: Record<BossId, { name: string; subtitle: string }>;
+  elites: Record<EliteModifier, string>;
   rooms: Record<RoomType, string>;
   weapons: Record<WeaponId, { name: string; shortRole: string }>;
   upgrades: Record<UpgradeId, { name: string; shortLabel: string; description: string; effectText: string }>;
@@ -178,6 +187,10 @@ export interface I18nStrings {
     pedestalUpgradeSub: string;
     descent: string;
     portalUsed: string;
+    floorPortalReady: string;
+    floorPortalPrompt: string;
+    bossPhaseFmt: string;
+    invulnerable: string;
   };
 }
 
@@ -187,11 +200,14 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       play: 'INICIAR PARTIDA',
       settings: 'CONFIGURACIÓN',
       armory: 'ARMERÍA Y BESTIARIO',
-      bestFloor: 'Mejor Piso',
-      enemiesDefeated: 'Enemigos Derrotados',
+      bestFloor: 'Mejor piso',
+      bestRoomsCleared: 'Salas completadas (récord)',
+      completed: 'Completado',
+      enemiesDefeated: 'Bajas (récord)',
       victories: 'Victorias',
       noRecord: 'Sin registros',
       langToggle: 'ES / EN',
+      devStartFloor: 'DEV · Piso',
     },
     floors: {
       1: { name: 'Cripta', banner: 'PISO 1 · CRIPTA', subtitle: 'Cajas y barriles explosivos' },
@@ -228,7 +244,18 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         shieldbearer: { name: 'Shieldbearer', role: 'Escudo frontal indestructible' },
         predictor: { name: 'Predictor', role: 'Dispara proyectiles predictivos' },
         hex_caster: { name: 'Hex Caster', role: 'Lanza proyectiles en patrón hexagonal' },
+        chispa: { name: 'Chispa', role: 'Veloz; deja un rastro eléctrico breve al embestir' },
+        artillero: { name: 'Artillero', role: 'Dispara en arco marcando la zona de impacto' },
+        blindado: { name: 'Blindado', role: 'Escudo frontal reforzado; flanquea su núcleo' },
+        sombra: { name: 'Sombra', role: 'Se teletransporta detrás tras un aviso visible' },
+        devorador: { name: 'Devorador', role: 'Atrae al jugador con un vórtice de vacío' },
+        eco: { name: 'Eco', role: 'Al morir se divide en dos ecos menores' },
         boss: { name: 'Warden Core', role: 'Guardián supremo de la cripta' },
+      },
+      bosses: {
+        warden: { name: 'Warden Core', subtitle: 'Guardián de la Cripta', role: 'Espiral, barrido, embestida y súbditos' },
+        ibera_lord: { name: 'Ibera Lord', subtitle: 'Soberano del Reactor Sumergido', role: '3 fases · Oleadas eléctricas, embestidas y Chispas' },
+        nameless: { name: 'Nameless', subtitle: 'Arquitecto del Vacío', role: '4 fases · Copias falsas, arena menguante, espirales y portales' },
       },
     },
     settings: {
@@ -290,7 +317,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: '¡SECTOR PURIFICADO!',
       defeatTitle: 'NÚCLEO DESTRUIDO',
-      victoryDesc: 'Has derrotado al Guardián y purificado la cripta cuántica.',
+      victoryDesc: 'Has conquistado los 3 pisos, derrotado a Nameless y purificado la cripta cuántica.',
       defeatDesc: 'Tus sistemas colapsaron. El sector permanece oscuro.',
       enemies: 'Enemigos derribados',
       rooms: 'Salas completadas',
@@ -322,6 +349,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       fastTravelHint: 'Clic para Viaje Rápido',
       bossName: 'WARDEN CORE',
       bossPhase2: '¡FASE 2 - SOBRECARGA CRÍTICA!',
+      bossPhaseFmt: 'FASE {phase}/{max}',
+      bossInvulnerable: 'BARRERA',
+      floorPortalPrompt: '[F] DESCENDER AL PISO {floor}',
       fpsLabel: 'FPS',
       weaponInventoryLabel: 'Inventario de armas',
       empoweredShotsTitle: 'Disparos potenciados',
@@ -332,6 +362,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       minimapSimple: 'Simple',
       minimapExpanded: 'Ampliado',
       minimapToggleHint: 'Alternar minimapa [Tab]',
+    },
+    bosses: {
+      warden: { name: 'WARDEN CORE', subtitle: 'Guardián de la Cripta' },
+      ibera_lord: { name: 'IBERA LORD', subtitle: 'Soberano del Reactor Sumergido' },
+      nameless: { name: 'NAMELESS', subtitle: 'Arquitecto del Vacío' },
+    },
+    elites: {
+      swift: 'VELOZ',
+      armored: 'BLINDADO',
+      explosive: 'EXPLOSIVO',
     },
     rooms: {
       start: 'Inicio',
@@ -441,6 +481,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       pedestalUpgradeSub: 'Elige 1 de 3',
       descent: 'DESCENDIENDO AL SIGUIENTE PISO...',
       portalUsed: 'TELETRANSPORTE',
+      floorPortalReady: 'PORTAL AL PISO {floor} ACTIVO',
+      floorPortalPrompt: '[F] DESCENDER AL PISO {floor}',
+      bossPhaseFmt: '¡FASE {phase} ACTIVADA!',
+      invulnerable: 'INVULNERABLE',
     },
   },
   en: {
@@ -449,10 +493,13 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       settings: 'SETTINGS',
       armory: 'ARMORY & BESTIARY',
       bestFloor: 'Best Floor',
-      enemiesDefeated: 'Enemies Defeated',
+      bestRoomsCleared: 'Rooms Cleared (Best)',
+      completed: 'Completed',
+      enemiesDefeated: 'Kills (Best)',
       victories: 'Victories',
       noRecord: 'No records yet',
       langToggle: 'ES / EN',
+      devStartFloor: 'DEV · Floor',
     },
     floors: {
       1: { name: 'Crypt', banner: 'FLOOR 1 · CRYPT', subtitle: 'Crates and chain-exploding barrels' },
@@ -489,7 +536,18 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         shieldbearer: { name: 'Shieldbearer', role: 'Indestructible frontal shield' },
         predictor: { name: 'Predictor', role: 'Fires predictive projectiles' },
         hex_caster: { name: 'Hex Caster', role: 'Launches projectiles in hexagonal pattern' },
+        chispa: { name: 'Spark', role: 'Fast skirmisher leaving a brief electric trail' },
+        artillero: { name: 'Artillery', role: 'Lobs arc shells marking the impact zone' },
+        blindado: { name: 'Armored', role: 'Heavy frontal shield; flank its rear core' },
+        sombra: { name: 'Shadow', role: 'Teleports behind you after a clear telegraph' },
+        devorador: { name: 'Devourer', role: 'Pulls the player inward with a void vortex' },
+        eco: { name: 'Echo', role: 'Splits into two smaller echoes on death' },
         boss: { name: 'Warden Core', role: 'Supreme guardian of the crypt' },
+      },
+      bosses: {
+        warden: { name: 'Warden Core', subtitle: 'Guardian of the Crypt', role: 'Spiral, fan sweep, charge, and minions' },
+        ibera_lord: { name: 'Ibera Lord', subtitle: 'Sovereign of the Flooded Reactor', role: '3 phases · Electric water waves, charges, and Sparks' },
+        nameless: { name: 'Nameless', subtitle: 'Architect of the Void', role: '4 phases · False clones, shrinking arena, spirals, and portals' },
       },
     },
     settings: {
@@ -551,7 +609,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: 'SECTOR PURIFIED!',
       defeatTitle: 'CORE DESTROYED',
-      victoryDesc: 'You defeated the Warden and purified the quantum crypt.',
+      victoryDesc: 'You conquered all 3 floors, defeated Nameless, and purified the quantum crypt.',
       defeatDesc: 'Your systems collapsed. The sector remains in darkness.',
       enemies: 'Enemies defeated',
       rooms: 'Rooms cleared',
@@ -583,6 +641,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       fastTravelHint: 'Click to Fast Travel',
       bossName: 'WARDEN CORE',
       bossPhase2: 'PHASE 2 - CRITICAL OVERLOAD!',
+      bossPhaseFmt: 'PHASE {phase}/{max}',
+      bossInvulnerable: 'SHIELDED',
+      floorPortalPrompt: '[F] DESCEND TO FLOOR {floor}',
       fpsLabel: 'FPS',
       weaponInventoryLabel: 'Weapon inventory',
       empoweredShotsTitle: 'Empowered shots',
@@ -593,6 +654,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       minimapSimple: 'Simple',
       minimapExpanded: 'Expanded',
       minimapToggleHint: 'Toggle minimap [Tab]',
+    },
+    bosses: {
+      warden: { name: 'WARDEN CORE', subtitle: 'Guardian of the Crypt' },
+      ibera_lord: { name: 'IBERA LORD', subtitle: 'Sovereign of the Flooded Reactor' },
+      nameless: { name: 'NAMELESS', subtitle: 'Architect of the Void' },
+    },
+    elites: {
+      swift: 'SWIFT',
+      armored: 'ARMORED',
+      explosive: 'EXPLOSIVE',
     },
     rooms: {
       start: 'Start',
@@ -702,6 +773,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       pedestalUpgradeSub: 'Choose 1 of 3',
       descent: 'DESCENDING TO NEXT FLOOR...',
       portalUsed: 'WARPED',
+      floorPortalReady: 'PORTAL TO FLOOR {floor} OPENED',
+      floorPortalPrompt: '[F] DESCEND TO FLOOR {floor}',
+      bossPhaseFmt: 'PHASE {phase} ACTIVATED!',
+      invulnerable: 'INVULNERABLE',
     },
   },
 };

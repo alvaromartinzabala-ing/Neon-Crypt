@@ -5,6 +5,37 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `ROADMAP.md` now includes **Phase 2.5: Progression & Bosses** ahead of Phases 3 & 4.
+- Diminishing returns (50% per repeated stack) for duplicate upgrades collected from Floor 2 onward while preserving all Floor 1 stats and existing upgrades.
+- Enemy HP scaling tuned to `×1.8` on Floor 2 (`Reactor`) and `×2.8` on Floor 3 (`Void`) to meet balanced Floor 2 (`1.5×–2.0×`) and Floor 3 (`2.0×–2.5×`) TTK pacing targets.
+- Six distinct Floor 2/3 enemies with telegraphed mechanics and bespoke silhouettes:
+  - **Chispa** (`chispa`): high-speed flanker leaving timed `electric_trail` puddles.
+  - **Artillero** (`artillero`): siege artillery launching arcing `mortar_strike` shells onto telegraphed impact rings.
+  - **Blindado** (`blindado`): slow-turning frontal shield (`shieldArc`) juggernaut taking `1.25×` rear flanking damage.
+  - **Sombra** (`sombra`): marks a destination behind the player (`0.65 s` tether preview) before blinking and firing void daggers.
+  - **Devorador** (`devorador`): channels a telegraphed gravitational `vortex_pull` hazard followed by a dodgeable void ring.
+  - **Eco** (`eco`): crystalline prism splitting into two non-splitting mini-echoes on death.
+- Occasional Floor 2/3 Elites with visible overhead modifier badges and rings (`swift` / Veloz, `armored` / Blindado, `explosive` / Explosivo).
+- Two unique multi-phase bosses with presentation cards, phase badges, barrier invulnerability gates, and dodgeable mechanics:
+  - Floor 2 **Ibera Lord** (3 phases, minimum `>= 45 s`): sweeping electrified `water_wave` barriers with wide safe gaps, telegraphed charges, and capped `chispa` summons.
+  - Floor 3 **Nameless** (4 phases, minimum `>= 75 s`): false targetable clones (`bossClones`), arena-shrinking `void_shrink` borders, dimensional `boss_portal_rift` warps, and spiral bursts.
+- Manual between-floor portal progression (`FloorExitPortal`): defeating a floor boss spawns its reward pedestal first, then activates a central portal entered via `[F]` with a smooth fade-out -> floor title -> fade-in transition where no enemies attack.
+- Dev-only Floor 2 & Floor 3 quick-launch buttons and `?floor=2|3` parameter (`import.meta.env.DEV`), tree-shaken out of production and desktop builds.
+- Regression tests protecting Floor 1 enemies, Warden, rooms, shop prices, drops, and upgrade feel against `main`, alongside Phase 2.5 scaling/TTK, enemy/boss, portal, and records tests.
+
+### Changed
+- Higher shop prices and reduced free half-heart drops from urns and crates on Floors 2 and 3.
+- Updated `ArmoryModal` Bestiary (ES/EN) to document all six new enemies and all three bosses.
+- `recordRunResult` now requires reaching and completing Floor 3 (`Nameless`) to award a victory and mark `completed: true`, preserving pre-existing saved records.
+
+### Fixed
+- Resolved Phase 2.5 boss, combat, portal, and UI edge cases:
+  - Re-read `Nameless` phase immediately on phase gate transition so arena-shrinking `void_shrink` zones trigger cleanly without stacking prior strips.
+  - Cleared `boss-hz-*` hazards on boss defeat and guarded simultaneous player/boss end-phase races (`isEndPending`).
+  - Shared `bossClones` and `Blindado` directional shield handling across projectiles, `railgun`, and `arc_cannon` (including `hasLineOfSight` initial target validation).
+  - Placed `Eco` splits and `Nameless` portal rifts with obstacle-clear fallbacks (`findClearMinionSpot`), cleared enemy telegraphs/`vortex_pull` on stun, protected invulnerable bosses from stun while ticking aux timers, and routed `vortex_pull` displacement through sliding collisions.
+  - Added distinct telegraph visuals for `Ibera Lord` and `Nameless`, updated `end.victoryDesc` for all 3 floors, blocked `teleportToRoom` and pointer clicks during floor transitions, and isolated `startDevFloorRun` from writing persistent records.
+- `TitleScreen` records card now separates **Best Floor** (`1`, `2`, `3`, or `Completed` / `Completado`) from **Rooms Cleared (Best)**, **Kills (Best)**, and **Victories** instead of displaying `bestRoomsCleared` under the Best Floor label.
 - `ROADMAP.md` documenting Phases 1–4 of the project plan.
 - Obstacle-avoidance steering for enemies and unit/integration tests covering cover cooldowns, pressure/flanking AI, collision edge cases, viewport transforms, projectile loop safety, and localization keys.
 - Three-floor run structure: Floor 1 (Crypt — crates & chain-exploding barrels), Floor 2 (Reactor — electrified floors & cycling lasers), Floor 3 (Void — dark zones & teleport portals). Defeating the Floor 3 boss wins the run; weapons, upgrades, and Data Shards persist across floors.

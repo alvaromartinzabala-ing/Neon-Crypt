@@ -3,8 +3,11 @@ import { getLocalizedWeapon, getLocalizedUpgrade, getStrings } from './i18n';
 import { clamp } from './physics';
 import {
   ActiveUpgradeEntry,
+  BossId,
+  COLORS,
   DungeonFloor,
   EnemyEntity,
+  FloorNumber,
   GamePhase,
   HudSnapshot,
   MinimapRoomCell,
@@ -38,6 +41,12 @@ export interface HudBuildInput {
   fps?: number;
   records?: PlayerRecords;
   minimapExpanded?: boolean;
+  bossIntro?: { bossId: BossId; timer: number; duration: number } | null;
+  floorTransition?: {
+    stage: 'fade_out' | 'title_hold' | 'fade_in';
+    floorNumber: FloorNumber;
+    alpha: number;
+  } | null;
 }
 
 export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
@@ -125,6 +134,31 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     };
   });
 
+  const strings = getStrings(lang);
+  const bossId: BossId = bossEntity?.bossId ?? 'warden';
+  const resolvedBossName =
+    bossId === 'warden' ? strings.hud.bossName : strings.bosses[bossId].name;
+
+  let bossIntro: HudSnapshot['bossIntro'] = null;
+  if (input.bossIntro && input.bossIntro.timer > 0) {
+    const info = strings.bosses[input.bossIntro.bossId];
+    const elapsed = input.bossIntro.duration - input.bossIntro.timer;
+    const fadeIn = clamp(elapsed / 0.28, 0, 1);
+    const fadeOut = clamp(input.bossIntro.timer / 0.42, 0, 1);
+    const accent =
+      input.bossIntro.bossId === 'ibera_lord'
+        ? COLORS.IBERA_LORD
+        : input.bossIntro.bossId === 'nameless'
+          ? COLORS.NAMELESS
+          : COLORS.BOSS;
+    bossIntro = {
+      name: info.name,
+      subtitle: info.subtitle,
+      accent,
+      alpha: Math.min(fadeIn, fadeOut),
+    };
+  }
+
   return {
     phase: input.phase,
     hp: input.player.stats.hp,
@@ -146,11 +180,15 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     gridSize: input.floor.gridSize,
     boss: bossEntity
       ? {
-          name: getStrings(lang).hud.bossName,
+          name: resolvedBossName,
           hp: Math.max(0, Math.ceil(bossEntity.hp)),
           maxHp: bossEntity.maxHp,
           ghostHp: Math.max(bossEntity.hp, input.bossGhostHp),
           enraged: bossEntity.bossEnraged,
+          bossId,
+          phase: bossEntity.bossPhase ?? 1,
+          maxPhases: bossEntity.bossMaxPhases ?? 2,
+          invulnerable: (bossEntity.bossInvulnTimer ?? 0) > 0,
         }
       : null,
     upgradeChoices,
@@ -177,5 +215,8 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     totalFloors: WORLD.TOTAL_FLOORS,
     floorTheme: input.floor.theme ?? 'crypt',
     minimapExpanded: input.minimapExpanded ?? false,
+    bossIntro,
+    floorTransition: input.floorTransition ?? null,
+    floorPortalReady: Boolean(input.currentRoom.floorExitPortal?.active),
   };
 }

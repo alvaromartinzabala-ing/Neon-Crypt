@@ -2,13 +2,14 @@ import { ProceduralAudio } from './audio';
 import { createSeededRng, createShopPedestals, findClearFloorPoint } from './dungeon';
 import { ParticlePool } from './entities';
 import { getLocalizedUpgrade, getLocalizedWeapon, getStrings, I18nStrings } from './i18n';
-import { circleIntersectsRect, clamp, dist, swapRemove } from './physics';
+import { circleIntersectsRect, clamp, dist, resolveEntitySlidingCollisions, swapRemove } from './physics';
 import { Language } from './settings';
 import { refillSpecialWeaponsAmmo } from './weapons';
 import {
   COLORS,
   EnemyEntity,
   FloorHazard,
+  FloorNumber,
   Pedestal,
   PlayerEntity,
   RoomData,
@@ -29,8 +30,184 @@ function needsAmmoRefill(weapons: PlayerEntity['weapons']): boolean {
   return false;
 }
 
+export function updateCombatZones(
+  ctx: InteractionContext,
+  onDamagePlayer: (amount: number, sx: number, sy: number) => void,
+  onDamageEnemy: (enemy: EnemyEntity, amount: number, sx: number, sy: number) => void,
+  dt: number
+): void {
+  const zones = ctx.room.combatZones;
+  if (!zones || zones.length === 0) return;
+  const player = ctx.player;
+  const wt = WORLD.WALL_THICKNESS;
+
+  for (let i = zones.length - 1; i >= 0; i--) {
+    const z = zones[i];
+    z.timer -= dt;
+    if (z.hitPlayerCooldown > 0) {
+      z.hitPlayerCooldown = Math.max(0, z.hitPlayerCooldown - dt);
+    }
+
+    if (z.armDelay > 0) {
+      z.armDelay -= dt;
+      if (z.armDelay <= 0 && !z.triggered) {
+        if (z.kind === 'mortar_strike' || z.kind === 'explosive_elite') {
+          z.triggered = true;
+          ctx.audio.playExplosion();
+          ctx.particles.ring(z.x, z.y, z.color, z.radius * 0.75, 0.34);
+          ctx.particles.burst(z.x, z.y, z.color, 18, 60, 240, 3, 6.5, 0.2, 0.45, 'diamond');
+          if (
+            player.dashTimer <= 0 &&
+            dist(player.x, player.y, z.x, z.y) <= z.radius + player.radius * 0.65
+          ) {
+            onDamagePlayer(z.damage, z.x, z.y);
+          }
+          if (z.kind === 'explosive_elite') {
+            for (let eIdx = 0; eIdx < ctx.enemies.length; eIdx++) {
+              const en = ctx.enemies[eIdx];
+              if (!en.dying && dist(en.x, en.y, z.x, z.y) <= z.radius + en.radius) {
+                onDamageEnemy(en, 24, z.x, z.y);
+              }
+            }
+          }
+        } else if (z.kind === 'water_wave') {
+          z.triggered = true;
+          ctx.audio.playTrapActivate('electric_floor');
+        }
+      }
+      if (z.timer <= 0) {
+        swapRemove(zones, i);
+      }
+      continue;
+    }
+
+    if (z.kind === 'water_wave') {
+      z.x += (z.vx ?? 0) * dt;
+      z.y += (z.vy ?? 0) * dt;
+      const w = z.w ?? 34;
+      const h = z.h ?? 34;
+      if (
+        z.x + w < wt - 20 ||
+        z.x > WORLD.ROOM_WIDTH - wt + 20 ||
+        z.y + h < wt - 20 ||
+        z.y > WORLD.ROOM_HEIGHT - wt + 20
+      ) {
+        swapRemove(zones, i);
+        continue;
+      }
+
+      if (
+        player.dashTimer <= 0 &&
+        z.hitPlayerCooldown <= 0 &&
+        circleIntersectsRect(player.x, player.y, player.radius - 2, { x: z.x, y: z.y, w, h })
+      ) {
+        const gaps = z.gapCenters ?? [];
+        const halfGap = (z.gapWidth ?? 108) * 0.5 - player.radius * 0.25;
+        const axisPos = z.orientation === 'vertical' ? player.y : player.x;
+        let inSafeGap = false;
+        for (let g = 0; g < gaps.length; g++) {
+          if (Math.abs(axisPos - gaps[g]) <= halfGap) {
+            inSafeGap = true;
+            break;
+          }
+        }
+        if (!inSafeGap) {
+          onDamagePlayer(z.damage, z.x + w / 2, z.y + h / 2);
+          z.hitPlayerCooldown = 0.85;
+        }
+      }
+    } else if (z.kind === 'electric_trail') {
+      if (
+        player.dashTimer <= 0 &&
+        z.hitPlayerCooldown <= 0 &&
+        dist(player.x, player.y, z.x, z.y) <= z.radius + player.radius * 0.55
+      ) {
+        onDamagePlayer(z.damage, z.x, z.y);
+        z.hitPlayerCooldown = 0.75;
+      }
+    } else if (z.kind === 'void_shrink') {
+      const rect = { x: z.x, y: z.y, w: z.w ?? 0, h: z.h ?? 0 };
+      if (
+        player.dashTimer <= 0 &&
+        z.hitPlayerCooldown <= 0 &&
+        circleIntersectsRect(player.x, player.y, player.radius - 3, rect)
+      ) {
+        onDamagePlayer(z.damage, z.x + rect.w / 2, z.y + rect.h / 2);
+        z.hitPlayerCooldown = 0.9;
+      }
+    } else if (z.kind === 'vortex_pull') {
+      const d = dist(player.x, player.y, z.x, z.y);
+      if (player.dashTimer <= 0 && d > 46 && d <= z.radius) {
+        const pull = 122 * (1 - d / (z.radius * 1.45));
+        const nx = (z.x - player.x) / d;
+        const ny = (z.y - player.y) / d;
+        const pullVx = nx * pull;
+        const pullVy = ny * pull;
+        const doorsLocked = !ctx.room.cleared && ctx.enemies.some((en) => !en.dying);
+        const resolved = resolveEntitySlidingCollisions(
+          player.x + pullVx * dt,
+          player.y + pullVy * dt,
+          pullVx,
+          pullVy,
+          player.radius,
+          ctx.room.obstacles,
+          ctx.room.doors,
+          doorsLocked
+        );
+        player.x = resolved.x;
+        player.y = resolved.y;
+      }
+    }
+
+    if (z.timer <= 0) {
+      swapRemove(zones, i);
+    }
+  }
+}
+
+export function updateFloorExitPortal(
+  ctx: InteractionContext,
+  dt: number,
+  onEnterFloorPortal: (targetFloor: FloorNumber) => void
+): boolean {
+  if (ctx.isEndPending?.()) return false;
+  const portal = ctx.room.floorExitPortal;
+  if (!portal) return false;
+  portal.pulse += dt;
+
+  if (!portal.active) {
+    portal.spawnDelay -= dt;
+    if (portal.spawnDelay <= 0) {
+      portal.active = true;
+      const strings = getStrings(ctx.language ?? 'es');
+      ctx.audio.playDoorOpen();
+      ctx.particles.ring(portal.x, portal.y, '#38bdf8', 32, 0.55);
+      ctx.particles.burst(portal.x, portal.y, '#2dd4bf', 18, 60, 210, 3, 6, 0.22, 0.48, 'diamond');
+      ctx.showBanner(
+        strings.feedback.floorPortalReady.replace('{floor}', String(portal.targetFloor)),
+        'gold',
+        2.2
+      );
+      ctx.emitHud();
+    }
+    return false;
+  }
+
+  const near =
+    dist(ctx.player.x, ctx.player.y, portal.x, portal.y) <=
+    portal.radius + ctx.player.radius + 16;
+  if (near && ctx.state.interactPressed) {
+    ctx.state.interactPressed = false;
+    onEnterFloorPortal(portal.targetFloor);
+    return true;
+  }
+
+  return false;
+}
+
 export interface InteractionMutableState {
   floorSeed: number;
+  floorNumber?: FloorNumber;
   combatRoomsClearedCount: number;
   shopFeedbackCooldown: number;
   interactPressed: boolean;
@@ -50,6 +227,7 @@ export interface InteractionContext {
   spawnFloatingText: (x: number, y: number, text: string, color: string, scale?: number) => void;
   showBanner: (text: string, tone: 'info' | 'danger' | 'gold', duration?: number) => void;
   emitHud: () => void;
+  isEndPending?: () => boolean;
   language?: Language;
 }
 
@@ -264,7 +442,8 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
       ctx.room.rerollCount,
       rng,
       prevUpgrade,
-      prevWeapon
+      prevWeapon,
+      ctx.state.floorNumber ?? 1
     );
     ctx.audio.playShopBuy();
     ctx.particles.ring(ped.x, ped.y, COLORS.SHOP, 22, 0.45);

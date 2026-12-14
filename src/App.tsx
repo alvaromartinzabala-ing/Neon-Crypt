@@ -8,7 +8,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
 import { DEFAULT_RECORDS, DEFAULT_SETTINGS, GameSettings } from './game/settings';
-import type { HudSnapshot, UpgradeId } from './game/types';
+import type { FloorNumber, HudSnapshot, UpgradeId } from './game/types';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -32,7 +32,17 @@ export default function App() {
     if (params.get('autostart') === '1') {
       const seedParam = params.get('seed');
       const parsedSeed = seedParam ? Number(seedParam) : undefined;
-      engine.startNewRun(Number.isFinite(parsedSeed) ? parsedSeed : undefined);
+      const validSeed = Number.isFinite(parsedSeed) ? parsedSeed : undefined;
+      if (import.meta.env.DEV) {
+        const floorParam = Number(params.get('floor'));
+        if (floorParam === 2 || floorParam === 3) {
+          engine.startDevFloorRun(floorParam as FloorNumber, validSeed);
+        } else {
+          engine.startNewRun(validSeed);
+        }
+      } else {
+        engine.startNewRun(validSeed);
+      }
     }
 
     return () => {
@@ -49,6 +59,13 @@ export default function App() {
     setSettingsOpen(false);
     setArmoryOpen(false);
     engineRef.current?.startNewRun();
+  }, []);
+
+  const handleStartDevFloor = useCallback((floor: FloorNumber) => {
+    if (!import.meta.env.DEV) return;
+    setSettingsOpen(false);
+    setArmoryOpen(false);
+    engineRef.current?.startDevFloorRun(floor);
   }, []);
 
   const handleTogglePause = useCallback(() => {
@@ -147,6 +164,7 @@ export default function App() {
       {hud?.phase === 'title' && (
         <TitleScreen
           onStartRun={handleStartNewRun}
+          onStartDevFloor={import.meta.env.DEV ? handleStartDevFloor : undefined}
           onOpenSettings={handleOpenSettings}
           onOpenArmory={handleOpenArmory}
           settings={settings}

@@ -22,7 +22,71 @@ export type EnemyKind =
   | 'shieldbearer'
   | 'predictor'
   | 'hex_caster'
+  | 'chispa'
+  | 'artillero'
+  | 'blindado'
+  | 'sombra'
+  | 'devorador'
+  | 'eco'
   | 'boss';
+
+export type BossId = 'warden' | 'ibera_lord' | 'nameless';
+
+export type EliteModifier = 'swift' | 'armored' | 'explosive';
+
+export interface FloorExitPortal {
+  x: number;
+  y: number;
+  radius: number;
+  targetFloor: FloorNumber;
+  active: boolean;
+  spawnDelay: number;
+  pulse: number;
+}
+
+export type CombatZoneKind =
+  | 'electric_trail'
+  | 'mortar_strike'
+  | 'water_wave'
+  | 'void_shrink'
+  | 'explosive_elite'
+  | 'boss_portal_rift'
+  | 'vortex_pull';
+
+export interface CombatZoneEffect {
+  id: string;
+  kind: CombatZoneKind;
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  radius: number;
+  vx?: number;
+  vy?: number;
+  gapCenters?: number[];
+  gapWidth?: number;
+  orientation?: 'horizontal' | 'vertical';
+  timer: number;
+  maxTimer: number;
+  armDelay: number;
+  damage: number;
+  color: string;
+  hitPlayerCooldown: number;
+  triggered?: boolean;
+}
+
+export interface BossClone {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  angle: number;
+  attackCooldown: number;
+  life: number;
+  hitFlash: number;
+}
 
 export type UpgradeId =
   | 'multishot'
@@ -204,6 +268,7 @@ export interface EnemySpawnSpec {
   kind: EnemyKind;
   x: number;
   y: number;
+  eliteModifier?: EliteModifier;
 }
 
 export interface RoomData {
@@ -227,6 +292,8 @@ export interface RoomData {
   layoutId: string;
   portals: RoomPortal[];
   darkZones: DarkZone[];
+  floorExitPortal?: FloorExitPortal | null;
+  combatZones?: CombatZoneEffect[];
 }
 
 export interface DungeonFloor {
@@ -254,6 +321,9 @@ export interface PlayerStats {
   ricochetBounces: number;
   pierceCount: number;
   homingStrength: number; // radians per second
+  extraProjectileChance?: number;
+  extraPierceChance?: number;
+  extraRicochetChance?: number;
 }
 
 export interface Afterimage {
@@ -298,6 +368,9 @@ export interface PlayerEntity {
   chargeTimer: number;
   chargeDuration: number;
   smgSpread: number;
+  fractionalProjectileCarry?: number;
+  fractionalPierceCarry?: number;
+  fractionalRicochetCarry?: number;
 }
 
 export type EnemyAIState = 'advance' | 'strafe' | 'retreat' | 'cover' | 'flank' | 'telegraph';
@@ -338,6 +411,20 @@ export interface EnemyEntity {
   bossChargeDirX: number;
   bossChargeDirY: number;
   bossEnraged: boolean;
+  bossId?: BossId;
+  bossPhase?: number;
+  bossMaxPhases?: number;
+  bossInvulnTimer?: number;
+  bossGateIndex?: number;
+  bossGateHpFloor?: number;
+  bossClones?: BossClone[];
+  eliteModifier?: EliteModifier;
+  splitRemaining?: number;
+  isEchoSplit?: boolean;
+  telegraphTargetX?: number;
+  telegraphTargetY?: number;
+  vortexTimer?: number;
+  floorNumber?: FloorNumber;
   // KO dissolve animation
   dying: boolean;
   deathTimer: number;
@@ -436,6 +523,10 @@ export interface BossHudInfo {
   maxHp: number;
   ghostHp: number;
   enraged: boolean;
+  bossId?: BossId;
+  phase?: number;
+  maxPhases?: number;
+  invulnerable?: boolean;
 }
 
 export interface WeaponHudSlot {
@@ -499,6 +590,9 @@ export interface HudSnapshot {
   totalFloors: number;
   floorTheme: FloorTheme;
   minimapExpanded: boolean;
+  bossIntro?: { name: string; subtitle: string; accent: string; alpha: number } | null;
+  floorTransition?: { stage: 'fade_out' | 'title_hold' | 'fade_in'; floorNumber: FloorNumber; alpha: number } | null;
+  floorPortalReady?: boolean;
 }
 
 export const WORLD = {
@@ -595,4 +689,12 @@ export const COLORS = {
   AMMO: '#facc15',
   PILLAR: '#182235',
   PILLAR_EDGE: '#38bdf8',
+  CHISPA: '#22d3ee',
+  ARTILLERO: '#fb923c',
+  BLINDADO: '#94a3b8',
+  SOMBRA: '#a855f7',
+  DEVORADOR: '#ec4899',
+  ECO: '#2dd4bf',
+  IBERA_LORD: '#06b6d4',
+  NAMELESS: '#e879f9',
 } as const;

@@ -531,16 +531,36 @@ export function GameHud({
           {hud.boss && (
             <div className="w-full cyber-hud-cluster rounded-md px-4 py-2 border-rose-500/50">
               <div className="flex items-baseline justify-between gap-3 mb-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span
-                    className="text-lg font-extrabold tracking-wider text-rose-400"
+                    className={`text-lg font-extrabold tracking-wider ${
+                      hud.boss.bossId === 'ibera_lord'
+                        ? 'text-cyan-300'
+                        : hud.boss.bossId === 'nameless'
+                          ? 'text-fuchsia-300'
+                          : 'text-rose-400'
+                    }`}
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
                     {hud.boss.name || strings.bossName}
                   </span>
-                  {hud.boss.enraged && (
+                  {(hud.boss.maxPhases ?? 2) > 2 ? (
                     <span className="text-[11px] font-mono text-amber-300 font-semibold">
-                      · {strings.bossPhase2}
+                      ·{' '}
+                      {strings.bossPhaseFmt
+                        .replace('{phase}', String(hud.boss.phase ?? 1))
+                        .replace('{max}', String(hud.boss.maxPhases ?? 3))}
+                    </span>
+                  ) : (
+                    hud.boss.enraged && (
+                      <span className="text-[11px] font-mono text-amber-300 font-semibold">
+                        · {strings.bossPhase2}
+                      </span>
+                    )
+                  )}
+                  {hud.boss.invulnerable && (
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-300/60 text-[10px] font-mono text-cyan-200 font-bold tracking-wider">
+                      {strings.bossInvulnerable}
                     </span>
                   )}
                 </div>
@@ -557,7 +577,15 @@ export function GameHud({
                 />
                 <div
                   className={`absolute inset-y-0 left-0 origin-left ${
-                    hud.boss.enraged ? 'bg-amber-400' : 'bg-rose-500'
+                    hud.boss.invulnerable
+                      ? 'bg-cyan-400'
+                      : hud.boss.enraged
+                        ? 'bg-amber-400'
+                        : hud.boss.bossId === 'ibera_lord'
+                          ? 'bg-cyan-500'
+                          : hud.boss.bossId === 'nameless'
+                            ? 'bg-fuchsia-500'
+                            : 'bg-rose-500'
                   }`}
                   style={{
                     width: `${Math.max(0, (hud.boss.hp / hud.boss.maxHp) * 100)}%`,
@@ -703,6 +731,51 @@ export function GameHud({
         )}
         <div />
       </div>
+
+      {hud.bossIntro && hud.phase === 'playing' && (
+        <div
+          className="fixed inset-x-0 bottom-24 z-20 flex justify-center pointer-events-none px-4"
+          style={{ opacity: hud.bossIntro.alpha }}
+        >
+          <div
+            className="px-7 py-3 rounded-lg bg-slate-950/90 backdrop-blur-md border-2 text-center shadow-2xl"
+            style={{ borderColor: hud.bossIntro.accent }}
+          >
+            <div
+              className="text-2xl sm:text-3xl font-black tracking-[0.22em] uppercase"
+              style={{ color: hud.bossIntro.accent, fontFamily: 'var(--font-display)' }}
+            >
+              {hud.bossIntro.name}
+            </div>
+            <div className="mt-1 text-xs font-mono tracking-widest text-slate-300 uppercase">
+              {hud.bossIntro.subtitle}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {hud.floorTransition && (
+        <div
+          className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-auto px-4"
+          style={{
+            backgroundColor: `rgba(9, 11, 16, ${Math.max(0, Math.min(1, hud.floorTransition.alpha))})`,
+          }}
+        >
+          {hud.floorTransition.stage === 'title_hold' && (
+            <div className="text-center">
+              <div
+                className="text-4xl sm:text-5xl font-black tracking-[0.24em] text-cyan-300 drop-shadow-[0_0_24px_rgba(34,211,238,0.5)] uppercase"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                {getLocalizedFloor(hud.floorTransition.floorNumber, hud.settings.language).banner}
+              </div>
+              <div className="mt-2 text-sm font-mono tracking-wider text-slate-300">
+                {getLocalizedFloor(hud.floorTransition.floorNumber, hud.settings.language).subtitle}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Language } from '../game/settings';
 import { getStrings } from '../game/i18n';
 import { WEAPON_CATALOG } from '../game/weapons';
-import { WeaponId, EnemyKind } from '../game/types';
+import { WeaponId, EnemyKind, BossId } from '../game/types';
 import { WeaponIcon } from './Icons';
 
 interface ArmoryModalProps {
@@ -23,7 +23,19 @@ const ENEMY_ACCENT_COLORS: Record<EnemyKind, string> = {
   shieldbearer: '#22d3ee', // cyan-400
   predictor: '#a855f7',  // purple-500
   hex_caster: '#e879f9', // fuchsia-400
+  chispa: '#22d3ee',
+  artillero: '#fb923c',
+  blindado: '#94a3b8',
+  sombra: '#a855f7',
+  devorador: '#ec4899',
+  eco: '#2dd4bf',
   boss: '#facc15',       // amber-400
+};
+
+const BOSS_ACCENT_COLORS: Record<BossId, string> = {
+  warden: '#facc15',
+  ibera_lord: '#06b6d4',
+  nameless: '#e879f9',
 };
 
 export function ArmoryModal({
@@ -90,8 +102,15 @@ export function ArmoryModal({
     'shieldbearer',
     'predictor',
     'hex_caster',
-    'boss',
+    'chispa',
+    'artillero',
+    'blindado',
+    'sombra',
+    'devorador',
+    'eco',
   ];
+
+  const bossIds: BossId[] = ['warden', 'ibera_lord', 'nameless'];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
@@ -228,6 +247,35 @@ export function ArmoryModal({
                       </div>
                       <div className="text-xs text-slate-400 mt-1 leading-relaxed">
                         {enemyInfo?.role || ''}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {bossIds.map((bossId) => {
+                const bossInfo = t.bosses[bossId];
+                const accent = BOSS_ACCENT_COLORS[bossId];
+                return (
+                  <div
+                    key={bossId}
+                    className="p-4 rounded-lg bg-slate-950/85 border transition-all hover:bg-slate-900/90 flex items-start gap-3.5 md:col-span-2"
+                    style={{ borderColor: `${accent}55` }}
+                  >
+                    <div
+                      className="w-3.5 h-3.5 rotate-45 mt-1.5 shrink-0 shadow-sm"
+                      style={{ backgroundColor: accent, boxShadow: `0 0 12px ${accent}` }}
+                    />
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm tracking-wide text-slate-100 font-display uppercase">
+                          {bossInfo.name}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-400">
+                          · {bossInfo.subtitle}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-400 mt-1 leading-relaxed">
+                        {bossInfo.role}
                       </div>
                     </div>
                   </div>

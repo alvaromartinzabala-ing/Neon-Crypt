@@ -1,9 +1,11 @@
 import {
   BeamEffect,
   COLORS,
+  CombatZoneEffect,
   DarkZone,
   Direction,
   EnemyEntity,
+  FloorExitPortal,
   FloorHazard,
   FloorNumber,
   FloorTheme,
@@ -647,6 +649,25 @@ function drawVoidDarkness(ctx: CanvasRenderingContext2D, room: RoomData, player:
     maskCtx.fill();
   }
 
+  if (room.floorExitPortal) {
+    const fp = room.floorExitPortal;
+    maskCtx.fillStyle = smallHalo(fp.x, fp.y, 115);
+    maskCtx.beginPath();
+    maskCtx.arc(fp.x, fp.y, 115, 0, Math.PI * 2);
+    maskCtx.fill();
+  }
+
+  const zones = room.combatZones ?? [];
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    if (z.kind === 'void_shrink') continue;
+    const hr = Math.max(68, z.radius + 36);
+    maskCtx.fillStyle = smallHalo(z.x, z.y, hr);
+    maskCtx.beginPath();
+    maskCtx.arc(z.x, z.y, hr, 0, Math.PI * 2);
+    maskCtx.fill();
+  }
+
   for (let i = 0; i < room.hazards.length; i++) {
     const h = room.hazards[i];
     if (h.phase === 'warning' || h.phase === 'active') {
@@ -698,6 +719,21 @@ function drawVoidDarkness(ctx: CanvasRenderingContext2D, room: RoomData, player:
 
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
+    if (!e.dying && e.bossClones && e.bossClones.length > 0) {
+      for (let c = 0; c < e.bossClones.length; c++) {
+        const clone = e.bossClones[c];
+        maskCtx.fillStyle = smallHalo(clone.x, clone.y, clone.radius + 54);
+        maskCtx.beginPath();
+        maskCtx.arc(clone.x, clone.y, clone.radius + 54, 0, Math.PI * 2);
+        maskCtx.fill();
+      }
+    }
+    if (!e.dying && e.telegraphTargetX !== undefined && e.telegraphTargetY !== undefined) {
+      maskCtx.fillStyle = smallHalo(e.telegraphTargetX, e.telegraphTargetY, 76);
+      maskCtx.beginPath();
+      maskCtx.arc(e.telegraphTargetX, e.telegraphTargetY, 76, 0, Math.PI * 2);
+      maskCtx.fill();
+    }
     if (!e.dying && e.telegraphTimer > 0) {
       const r = e.radius + 72;
       maskCtx.fillStyle = smallHalo(e.x, e.y, r);
@@ -2231,10 +2267,310 @@ function drawPlayer(
   }
 }
 
-function drawEnemies(ctx: CanvasRenderingContext2D, enemies: EnemyEntity[], time: number): void {
+function drawCombatZones(
+  ctx: CanvasRenderingContext2D,
+  zones: CombatZoneEffect[],
+  time: number
+): void {
+  if (zones.length === 0) return;
+  ctx.save();
+
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+
+    if (z.kind === 'void_shrink') {
+      const w = z.w ?? 0;
+      const h = z.h ?? 0;
+      if (w <= 0 || h <= 0) continue;
+      if (z.armDelay > 0) {
+        const pulse = 0.25 + Math.abs(Math.sin(time * 9)) * 0.35;
+        ctx.fillStyle = `rgba(232, 121, 249, ${pulse * 0.35})`;
+        ctx.fillRect(z.x, z.y, w, h);
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([10, 8]);
+        ctx.strokeRect(z.x + 1, z.y + 1, w - 2, h - 2);
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = 'rgba(30, 8, 56, 0.72)';
+        ctx.fillRect(z.x, z.y, w, h);
+        ctx.strokeStyle = '#e879f9';
+        ctx.globalAlpha = 0.8 + Math.sin(time * 6) * 0.2;
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(z.x + 1, z.y + 1, w - 2, h - 2);
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
+
+    if (z.kind === 'water_wave') {
+      const w = z.w ?? 34;
+      const h = z.h ?? 34;
+      const gaps = z.gapCenters ?? [];
+      const halfGap = (z.gapWidth ?? 116) * 0.5;
+      const segments: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+      if (z.orientation === 'vertical') {
+        const sortedGaps = [...gaps].sort((a, b) => a - b);
+        let cursor = z.y;
+        const end = z.y + h;
+        for (let g = 0; g < sortedGaps.length; g++) {
+          const gStart = Math.max(z.y, sortedGaps[g] - halfGap);
+          const gEnd = Math.min(end, sortedGaps[g] + halfGap);
+          if (gStart > cursor) {
+            segments.push({ x: z.x, y: cursor, w, h: gStart - cursor });
+          }
+          cursor = Math.max(cursor, gEnd);
+        }
+        if (end > cursor) {
+          segments.push({ x: z.x, y: cursor, w, h: end - cursor });
+        }
+      } else {
+        const sortedGaps = [...gaps].sort((a, b) => a - b);
+        let cursor = z.x;
+        const end = z.x + w;
+        for (let g = 0; g < sortedGaps.length; g++) {
+          const gStart = Math.max(z.x, sortedGaps[g] - halfGap);
+          const gEnd = Math.min(end, sortedGaps[g] + halfGap);
+          if (gStart > cursor) {
+            segments.push({ x: cursor, y: z.y, w: gStart - cursor, h });
+          }
+          cursor = Math.max(cursor, gEnd);
+        }
+        if (end > cursor) {
+          segments.push({ x: cursor, y: z.y, w: end - cursor, h });
+        }
+      }
+
+      if (z.armDelay > 0) {
+        const warnAlpha = 0.28 + Math.abs(Math.sin(time * 12)) * 0.42;
+        for (let s = 0; s < segments.length; s++) {
+          const seg = segments[s];
+          ctx.fillStyle = `rgba(6, 182, 212, ${warnAlpha * 0.38})`;
+          ctx.fillRect(seg.x, seg.y, seg.w, seg.h);
+          ctx.strokeStyle = '#67e8f9';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 6]);
+          ctx.strokeRect(seg.x, seg.y, seg.w, seg.h);
+          ctx.setLineDash([]);
+        }
+      } else {
+        for (let s = 0; s < segments.length; s++) {
+          const seg = segments[s];
+          ctx.fillStyle = 'rgba(6, 182, 212, 0.36)';
+          ctx.fillRect(seg.x - 4, seg.y - 4, seg.w + 8, seg.h + 8);
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.72)';
+          ctx.fillRect(seg.x, seg.y, seg.w, seg.h);
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(seg.x, seg.y, seg.w, seg.h);
+        }
+      }
+      continue;
+    }
+
+    if (z.kind === 'electric_trail') {
+      const fade = Math.min(1, z.timer / Math.max(0.01, z.maxTimer));
+      ctx.globalAlpha = fade * (z.armDelay > 0 ? 0.35 : 0.75);
+      ctx.fillStyle = z.armDelay > 0 ? 'rgba(34, 211, 238, 0.16)' : 'rgba(6, 182, 212, 0.34)';
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, z.radius * (0.68 + Math.sin(time * 16 + z.x) * 0.14), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      continue;
+    }
+
+    if (z.kind === 'mortar_strike' || z.kind === 'explosive_elite') {
+      if (z.armDelay > 0) {
+        const totalArm = Math.max(0.1, z.maxTimer - 0.2);
+        const progress = Math.min(1, Math.max(0, 1 - z.armDelay / totalArm));
+        ctx.fillStyle = z.kind === 'explosive_elite' ? 'rgba(249, 115, 22, 0.18)' : 'rgba(251, 146, 60, 0.18)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = z.color;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = z.kind === 'explosive_elite' ? 'rgba(249, 115, 22, 0.32)' : 'rgba(251, 146, 60, 0.3)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius * progress, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (z.kind === 'mortar_strike' && z.w !== undefined && z.h !== undefined) {
+          const shellX = z.w + (z.x - z.w) * progress;
+          const shellY = z.h + (z.y - z.h) * progress - Math.sin(progress * Math.PI) * 110;
+          ctx.fillStyle = '#fff7ed';
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(shellX, shellY, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        const alpha = Math.max(0, z.timer / 0.25);
+        ctx.fillStyle = `rgba(251, 146, 60, ${alpha * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      continue;
+    }
+
+    if (z.kind === 'vortex_pull') {
+      const spin = time * 4.5;
+      ctx.strokeStyle = COLORS.DEVORADOR;
+      for (let r = 0; r < 3; r++) {
+        const phase = ((time * 1.8 + r / 3) % 1);
+        const rad = z.radius * (1 - phase * 0.72);
+        ctx.globalAlpha = 0.45 * (1 - Math.abs(phase - 0.5));
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, rad, spin + r, spin + r + Math.PI * 1.3);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      continue;
+    }
+
+    if (z.kind === 'boss_portal_rift') {
+      const spin = time * 2.4;
+      ctx.save();
+      ctx.translate(z.x, z.y);
+      ctx.globalAlpha = z.armDelay > 0 ? 0.45 : 0.9;
+      ctx.strokeStyle = COLORS.NAMELESS;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, z.radius, spin, spin + Math.PI * 1.4);
+      ctx.stroke();
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, z.radius * 0.62, -spin, -spin + Math.PI * 1.4);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(232, 121, 249, 0.35)';
+      ctx.beginPath();
+      ctx.arc(0, 0, z.radius * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function drawFloorExitPortal(
+  ctx: CanvasRenderingContext2D,
+  portal: FloorExitPortal | null,
+  player: PlayerEntity,
+  time: number,
+  lang: Language
+): void {
+  if (!portal) return;
+  const { x, y, radius, active, targetFloor } = portal;
+  const strings = getStrings(lang);
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  if (!active) {
+    const prog = Math.max(0, 1 - portal.spawnDelay / 0.75);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.globalAlpha = 0.35 + prog * 0.55;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * (0.4 + prog * 0.65), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  const pulse = 1 + Math.sin(time * 4.5 + portal.pulse) * 0.08;
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 1.45 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#2dd4bf';
+  ctx.lineWidth = 3;
+  drawPolygon(ctx, 0, 0, radius * 1.05, 8, time * 0.9);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2.4;
+  drawPolygon(ctx, 0, 0, radius * 0.72, 4, -time * 1.6);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(14, 165, 233, 0.45)';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#e0f2fe';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.18, 0, Math.PI * 2);
+  ctx.fill();
+
+  const near = dist(player.x, player.y, x, y) <= radius + player.radius + 22;
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px "JetBrains Mono", monospace';
+  const label = near
+    ? strings.feedback.floorPortalPrompt.replace('{floor}', String(targetFloor))
+    : '[F]';
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = 'rgba(9, 11, 16, 0.88)';
+  ctx.fillRect(-tw / 2 - 8, radius + 12, tw + 16, 20);
+  ctx.strokeStyle = near ? '#fbbf24' : '#38bdf8';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(-tw / 2 - 8, radius + 12, tw + 16, 20);
+  ctx.fillStyle = near ? '#fde68a' : '#e0f2fe';
+  ctx.fillText(label, 0, radius + 26);
+
+  ctx.restore();
+}
+
+function drawEnemies(
+  ctx: CanvasRenderingContext2D,
+  enemies: EnemyEntity[],
+  time: number,
+  lang: Language = 'es'
+): void {
+  const strings = getStrings(lang);
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
     ctx.save();
+
+    if (!e.dying && e.bossClones && e.bossClones.length > 0) {
+      for (let c = 0; c < e.bossClones.length; c++) {
+        const clone = e.bossClones[c];
+        ctx.save();
+        ctx.globalAlpha = 0.62 + Math.sin(time * 12 + c) * 0.12;
+        ctx.translate(clone.x, clone.y);
+        ctx.fillStyle = clone.hitFlash > 0 ? '#ffffff' : 'rgba(59, 7, 100, 0.65)';
+        ctx.strokeStyle = clone.hitFlash > 0 ? '#ffffff' : COLORS.NAMELESS;
+        ctx.lineWidth = 2.4;
+        drawPolygon(ctx, 0, 0, clone.radius, 6, clone.angle);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.5;
+        drawPolygon(ctx, 0, 0, clone.radius * 0.55, 3, -clone.angle * 1.4);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     if (!e.dying && e.telegraphTimer > 0) {
       const progress = 1 - e.telegraphTimer / Math.max(0.01, e.telegraphDuration);
@@ -2293,39 +2629,113 @@ function drawEnemies(ctx: CanvasRenderingContext2D, enemies: EnemyEntity[], time
         ctx.restore();
       } else if (e.kind === 'boss' && e.bossPattern === 'summon') {
         ctx.save();
-        ctx.strokeStyle = COLORS.RUSHER;
         ctx.lineWidth = 2;
         ctx.globalAlpha = 0.4 + progress * 0.5;
-        ctx.beginPath();
-        ctx.arc(e.x - 82, e.y + 42, 24 * (1 - progress * 0.4), 0, Math.PI * 2);
-        ctx.arc(e.x + 82, e.y + 42, 24 * (1 - progress * 0.4), 0, Math.PI * 2);
-        ctx.stroke();
+        if (e.bossId === 'ibera_lord') {
+          const wt = WORLD.WALL_THICKNESS;
+          const sy = Math.max(wt + 24, Math.min(WORLD.ROOM_HEIGHT - wt - 24, e.y + 40));
+          ctx.strokeStyle = COLORS.CHISPA;
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+          const sides = [-1, 1];
+          for (let s = 0; s < sides.length; s++) {
+            const sx = Math.max(wt + 24, Math.min(WORLD.ROOM_WIDTH - wt - 24, e.x + sides[s] * 95));
+            ctx.beginPath();
+            ctx.arc(sx, sy, 22 * (1 - progress * 0.36), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(sx - 10, sy);
+            ctx.lineTo(sx + 10, sy);
+            ctx.moveTo(sx, sy - 10);
+            ctx.lineTo(sx, sy + 10);
+            ctx.stroke();
+          }
+        } else if (e.bossId === 'nameless') {
+          const phase = e.bossPhase ?? 1;
+          const targetClones = phase >= 4 ? 3 : phase >= 3 ? 2 : 1;
+          const existing = e.bossClones ? e.bossClones.length : 0;
+          ctx.strokeStyle = COLORS.NAMELESS;
+          ctx.fillStyle = 'rgba(168, 85, 247, 0.14)';
+          if (existing < targetClones) {
+            for (let idx = existing + 1; idx <= targetClones; idx++) {
+              const ang = (idx / (targetClones + 1)) * Math.PI * 2 + e.angle;
+              const sx = WORLD.ROOM_WIDTH * 0.5 + Math.cos(ang) * 190;
+              const sy = WORLD.ROOM_HEIGHT * 0.5 + Math.sin(ang) * 125;
+              ctx.setLineDash([7, 6]);
+              ctx.beginPath();
+              ctx.moveTo(e.x, e.y);
+              ctx.lineTo(sx, sy);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              const rad = 32 * (1 - progress * 0.34);
+              ctx.beginPath();
+              ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          } else {
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, e.radius + 14 + (1 - progress) * 20, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        } else {
+          ctx.strokeStyle = COLORS.RUSHER;
+          ctx.beginPath();
+          ctx.arc(e.x - 82, e.y + 42, 24 * (1 - progress * 0.4), 0, Math.PI * 2);
+          ctx.arc(e.x + 82, e.y + 42, 24 * (1 - progress * 0.4), 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
       } else if (e.kind === 'boss' && e.bossPattern === 'fan_sweep') {
-        const sweep = 1.3;
-        const len = 900;
-        ctx.save();
-        ctx.translate(e.x, e.y);
-        ctx.rotate(e.aimAngle);
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.1)';
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(-sweep / 2) * len, Math.sin(-sweep / 2) * len);
-        ctx.arc(0, 0, len, -sweep / 2, sweep / 2);
-        ctx.lineTo(0, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = COLORS.BOSS_ACCENT;
-        ctx.globalAlpha = 0.35 + progress * 0.45;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([10, 8]);
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(-sweep / 2) * len, Math.sin(-sweep / 2) * len);
-        ctx.arc(0, 0, len, -sweep / 2, sweep / 2);
-        ctx.moveTo(Math.cos(sweep / 2) * len, Math.sin(sweep / 2) * len);
-        ctx.lineTo(0, 0);
-        ctx.stroke();
-        ctx.restore();
+        if (e.bossId === 'nameless') {
+          const tx = e.telegraphTargetX ?? e.x;
+          const ty = e.telegraphTargetY ?? e.y;
+          ctx.save();
+          ctx.strokeStyle = '#e879f9';
+          ctx.globalAlpha = 0.4 + progress * 0.5;
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([9, 7]);
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
+          ctx.strokeStyle = COLORS.NAMELESS;
+          ctx.beginPath();
+          ctx.arc(tx, ty, 38 * (1 - progress * 0.35), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(tx, ty, 12 + progress * 14, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          const sweep = 1.3;
+          const len = 900;
+          ctx.save();
+          ctx.translate(e.x, e.y);
+          ctx.rotate(e.aimAngle);
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.1)';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(-sweep / 2) * len, Math.sin(-sweep / 2) * len);
+          ctx.arc(0, 0, len, -sweep / 2, sweep / 2);
+          ctx.lineTo(0, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = COLORS.BOSS_ACCENT;
+          ctx.globalAlpha = 0.35 + progress * 0.45;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(-sweep / 2) * len, Math.sin(-sweep / 2) * len);
+          ctx.arc(0, 0, len, -sweep / 2, sweep / 2);
+          ctx.moveTo(Math.cos(sweep / 2) * len, Math.sin(sweep / 2) * len);
+          ctx.lineTo(0, 0);
+          ctx.stroke();
+          ctx.restore();
+        }
       } else if (e.kind === 'predictor') {
         const len = 420;
         ctx.save();
@@ -2347,6 +2757,73 @@ function drawEnemies(ctx: CanvasRenderingContext2D, enemies: EnemyEntity[], time
         ctx.lineTo(len + 12, 0);
         ctx.moveTo(len, -12);
         ctx.lineTo(len, 12);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'chispa') {
+        ctx.save();
+        ctx.strokeStyle = COLORS.CHISPA;
+        ctx.globalAlpha = 0.4 + progress * 0.55;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(e.x + Math.cos(e.aimAngle) * 210, e.y + Math.sin(e.aimAngle) * 210);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'artillero' && e.telegraphTargetX !== undefined && e.telegraphTargetY !== undefined) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.ARTILLERO;
+        ctx.globalAlpha = 0.38 + progress * 0.5;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(e.telegraphTargetX, e.telegraphTargetY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(e.telegraphTargetX, e.telegraphTargetY, 28 * (1 - progress * 0.35), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'blindado') {
+        ctx.save();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.globalAlpha = 0.4 + progress * 0.5;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.radius + 14, e.aimAngle - 0.55, e.aimAngle + 0.55);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'sombra' && e.telegraphTargetX !== undefined && e.telegraphTargetY !== undefined) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.SOMBRA;
+        ctx.globalAlpha = 0.45 + progress * 0.5;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(e.telegraphTargetX, e.telegraphTargetY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(e.telegraphTargetX, e.telegraphTargetY, e.radius + 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'devorador') {
+        ctx.save();
+        ctx.strokeStyle = COLORS.DEVORADOR;
+        ctx.globalAlpha = 0.4 + progress * 0.5;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.radius + 16 + (1 - progress) * 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'eco') {
+        ctx.save();
+        ctx.strokeStyle = COLORS.ECO;
+        ctx.globalAlpha = 0.35 + progress * 0.5;
+        ctx.lineWidth = 2;
+        drawPolygon(ctx, e.x, e.y, e.radius + 10, 3, e.aimAngle);
         ctx.stroke();
         ctx.restore();
       } else if (e.kind === 'hex_caster') {
@@ -2544,61 +3021,300 @@ function drawEnemies(ctx: CanvasRenderingContext2D, enemies: EnemyEntity[], time
       ctx.beginPath();
       ctx.arc(0, 0, 4, 0, Math.PI * 2);
       ctx.fill();
-    } else if (e.kind === 'boss') {
-      const primary = e.bossEnraged ? '#fbbf24' : COLORS.BOSS;
-      const secondary = e.bossEnraged ? '#f43f5e' : '#fbbf24';
-      const pulse = 1 + Math.sin(time * (e.bossEnraged ? 11 : 5)) * 0.04;
-
+    } else if (e.kind === 'chispa') {
       ctx.translate(e.x, e.y);
-      ctx.scale(pulse, pulse);
-
-      ctx.strokeStyle = primary;
-      ctx.globalAlpha = 0.28;
-      ctx.lineWidth = 12;
-      drawPolygon(ctx, 0, 0, e.radius, 8, e.angle);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-
-      ctx.fillStyle = flash ? '#ffffff' : '#260814';
-      ctx.strokeStyle = flash ? '#ffffff' : primary;
-      ctx.lineWidth = 3.5;
-      drawPolygon(ctx, 0, 0, e.radius, 8, e.angle);
+      ctx.rotate(e.angle);
+      ctx.fillStyle = flash ? '#ffffff' : '#082f49';
+      ctx.strokeStyle = flash ? '#ffffff' : COLORS.CHISPA;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(e.radius + 5, 0);
+      ctx.lineTo(-4, -e.radius * 0.92);
+      ctx.lineTo(-e.radius * 0.45, 0);
+      ctx.lineTo(-4, e.radius * 0.92);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = flash ? '#ffffff' : secondary;
-      ctx.lineWidth = 2.5;
-      drawPolygon(ctx, 0, 0, e.radius * 0.68, 4, -e.angle * 1.4);
-      ctx.stroke();
-      drawPolygon(ctx, 0, 0, e.radius * 0.68, 4, -e.angle * 1.4 + Math.PI / 4);
+      ctx.fillStyle = e.telegraphTimer > 0 ? '#ffffff' : '#a5f3fc';
+      ctx.beginPath();
+      ctx.arc(2, 0, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.kind === 'artillero') {
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.angle);
+      ctx.fillStyle = flash ? '#ffffff' : '#431407';
+      ctx.strokeStyle = flash ? '#ffffff' : COLORS.ARTILLERO;
+      ctx.lineWidth = 2.6;
+      drawPolygon(ctx, 0, 0, e.radius, 5, 0);
+      ctx.fill();
       ctx.stroke();
 
-      if (e.bossEnraged) {
-        const aura = 1 + Math.sin(time * 13) * 0.12;
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.5)';
-        ctx.globalAlpha = 0.35 + Math.sin(time * 10) * 0.2;
-        ctx.lineWidth = 4;
+      ctx.fillStyle = flash ? '#ffffff' : '#fb923c';
+      ctx.fillRect(0, -5, e.radius + 5, 10);
+      ctx.fillStyle = '#090b10';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fdba74';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    } else if (e.kind === 'blindado') {
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.angle);
+      ctx.fillStyle = flash ? '#ffffff' : '#1e293b';
+      ctx.strokeStyle = flash ? '#ffffff' : COLORS.BLINDADO;
+      ctx.lineWidth = 2.8;
+      drawPolygon(ctx, 0, 0, e.radius, 6, Math.PI / 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing weak core exposed toward the rear to signal flanking vulnerability
+      ctx.fillStyle = flash ? '#ffffff' : '#34d399';
+      ctx.beginPath();
+      ctx.arc(-e.radius * 0.56, 0, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (e.shieldArc > 0) {
+        const start = e.aimAngle - e.angle - e.shieldArc;
+        const end = e.aimAngle - e.angle + e.shieldArc;
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.72 + Math.sin(time * 8) * 0.18;
         ctx.beginPath();
-        ctx.arc(0, 0, e.radius * 1.8 * aura, 0, Math.PI * 2);
+        ctx.arc(0, 0, e.radius + 10, start, end);
+        ctx.stroke();
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.radius + 10, start, end);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (e.kind === 'sombra') {
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.angle);
+      ctx.fillStyle = flash ? '#ffffff' : '#2e1065';
+      ctx.strokeStyle = flash ? '#ffffff' : COLORS.SOMBRA;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(e.radius + 4, 0);
+      ctx.lineTo(0, -e.radius);
+      ctx.lineTo(-e.radius * 0.65, -e.radius * 0.5);
+      ctx.lineTo(-e.radius * 0.35, 0);
+      ctx.lineTo(-e.radius * 0.65, e.radius * 0.5);
+      ctx.lineTo(0, e.radius);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = e.telegraphTimer > 0 ? '#ffffff' : '#e879f9';
+      ctx.beginPath();
+      ctx.arc(4, -3, 2.3, 0, Math.PI * 2);
+      ctx.arc(4, 3, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.kind === 'devorador') {
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.angle);
+      ctx.fillStyle = flash ? '#ffffff' : '#500724';
+      ctx.strokeStyle = flash ? '#ffffff' : COLORS.DEVORADOR;
+      ctx.lineWidth = 3;
+      drawPolygon(ctx, 0, 0, e.radius, 8, Math.PI / 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f9a8d4';
+      ctx.lineWidth = 2;
+      drawPolygon(ctx, 0, 0, e.radius * 0.62, 4, -time * 2.5);
+      ctx.stroke();
+
+      ctx.fillStyle = (e.vortexTimer ?? 0) > 0 ? '#ffffff' : '#f472b6';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.kind === 'eco') {
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.angle);
+      ctx.fillStyle = flash ? '#ffffff' : '#042f2e';
+      ctx.strokeStyle = flash ? '#ffffff' : COLORS.ECO;
+      ctx.lineWidth = e.isEchoSplit ? 2 : 2.6;
+      drawPolygon(ctx, 0, 0, e.radius, 3, 0);
+      ctx.fill();
+      ctx.stroke();
+
+      if (!e.isEchoSplit) {
+        ctx.strokeStyle = '#99f6e4';
+        ctx.lineWidth = 1.6;
+        drawPolygon(ctx, 0, 0, e.radius * 0.62, 3, Math.PI);
+        ctx.stroke();
+      }
+      ctx.fillStyle = flash ? '#ffffff' : '#5eead4';
+      ctx.beginPath();
+      ctx.arc(0, 0, e.isEchoSplit ? 2.5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.kind === 'boss') {
+      if (e.bossId === 'ibera_lord') {
+        const phase = e.bossPhase ?? 1;
+        const primary = phase >= 3 ? '#fbbf24' : COLORS.IBERA_LORD;
+        const secondary = phase >= 2 ? '#67e8f9' : '#2dd4bf';
+        const pulse = 1 + Math.sin(time * (4 + phase * 2)) * 0.04;
+
+        ctx.translate(e.x, e.y);
+        ctx.scale(pulse, pulse);
+
+        ctx.fillStyle = flash ? '#ffffff' : '#042c38';
+        ctx.strokeStyle = flash ? '#ffffff' : primary;
+        ctx.lineWidth = 3.6;
+        drawPolygon(ctx, 0, 0, e.radius, 6, e.angle);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = secondary;
+        ctx.lineWidth = 2.4;
+        for (let f = 0; f < 3; f++) {
+          const ang = e.angle + (f * Math.PI * 2) / 3;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * (e.radius * 0.55), Math.sin(ang) * (e.radius * 0.55));
+          ctx.lineTo(Math.cos(ang) * (e.radius + 14), Math.sin(ang) * (e.radius + 14));
+          ctx.stroke();
+        }
+        drawPolygon(ctx, 0, 0, e.radius * 0.58, 3, -e.angle * 1.4);
+        ctx.stroke();
+
+        ctx.fillStyle = flash ? '#ffffff' : primary;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (e.bossId === 'nameless') {
+        const phase = e.bossPhase ?? 1;
+        const primary = phase >= 4 ? '#f472b6' : COLORS.NAMELESS;
+        const secondary = '#c084fc';
+        const pulse = 1 + Math.sin(time * (5 + phase * 1.8)) * 0.05;
+
+        ctx.translate(e.x, e.y);
+        ctx.scale(pulse, pulse);
+
+        ctx.fillStyle = flash ? '#ffffff' : '#18052e';
+        ctx.strokeStyle = flash ? '#ffffff' : primary;
+        ctx.lineWidth = 3.8;
+        drawPolygon(ctx, 0, 0, e.radius, 3, e.angle);
+        ctx.fill();
+        ctx.stroke();
+        drawPolygon(ctx, 0, 0, e.radius * 0.92, 3, -e.angle * 0.8 + Math.PI);
+        ctx.stroke();
+
+        for (let s = 0; s < 4; s++) {
+          const orbAng = time * 1.8 + (s * Math.PI) / 2;
+          const ox = Math.cos(orbAng) * (e.radius + 13);
+          const oy = Math.sin(orbAng) * (e.radius + 13);
+          ctx.fillStyle = secondary;
+          drawPolygon(ctx, ox, oy, 6.5, 4, orbAng);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#090b10';
+        ctx.beginPath();
+        ctx.arc(0, 0, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = flash ? '#ffffff' : '#fdf4ff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const primary = e.bossEnraged ? '#fbbf24' : COLORS.BOSS;
+        const secondary = e.bossEnraged ? '#f43f5e' : '#fbbf24';
+        const pulse = 1 + Math.sin(time * (e.bossEnraged ? 11 : 5)) * 0.04;
+
+        ctx.translate(e.x, e.y);
+        ctx.scale(pulse, pulse);
+
+        ctx.strokeStyle = primary;
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 12;
+        drawPolygon(ctx, 0, 0, e.radius, 8, e.angle);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        ctx.fillStyle = flash ? '#ffffff' : '#260814';
+        ctx.strokeStyle = flash ? '#ffffff' : primary;
+        ctx.lineWidth = 3.5;
+        drawPolygon(ctx, 0, 0, e.radius, 8, e.angle);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = flash ? '#ffffff' : secondary;
+        ctx.lineWidth = 2.5;
+        drawPolygon(ctx, 0, 0, e.radius * 0.68, 4, -e.angle * 1.4);
+        ctx.stroke();
+        drawPolygon(ctx, 0, 0, e.radius * 0.68, 4, -e.angle * 1.4 + Math.PI / 4);
+        ctx.stroke();
+
+        if (e.bossEnraged) {
+          const aura = 1 + Math.sin(time * 13) * 0.12;
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.5)';
+          ctx.globalAlpha = 0.35 + Math.sin(time * 10) * 0.2;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, e.radius * 1.8 * aura, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.3)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = flash ? '#ffffff' : secondary;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#090b10';
+        ctx.beginPath();
+        ctx.arc(0, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if ((e.bossInvulnTimer ?? 0) > 0) {
+        ctx.strokeStyle = '#67e8f9';
+        ctx.globalAlpha = 0.65 + Math.sin(time * 14) * 0.25;
+        ctx.lineWidth = 3.2;
+        drawPolygon(ctx, 0, 0, e.radius + 16, 8, -time * 1.8);
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
-
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.3)';
-      ctx.beginPath();
-      ctx.arc(0, 0, 17, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = flash ? '#ffffff' : secondary;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#090b10';
-      ctx.beginPath();
-      ctx.arc(0, 0, 5, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     ctx.restore();
+
+    if (!e.dying && e.eliteModifier) {
+      const modColor =
+        e.eliteModifier === 'swift'
+          ? '#22d3ee'
+          : e.eliteModifier === 'armored'
+            ? '#94a3b8'
+            : '#f97316';
+      ctx.save();
+      ctx.strokeStyle = modColor;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.55 + Math.sin(time * 7) * 0.22;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.radius + 7, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const modLabel = strings.elites[e.eliteModifier];
+      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      const tw = ctx.measureText(modLabel).width;
+      const ly = e.y - e.radius - 20;
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = 'rgba(9, 11, 16, 0.9)';
+      ctx.fillRect(e.x - tw / 2 - 4, ly - 9, tw + 8, 12);
+      ctx.fillStyle = modColor;
+      ctx.fillText(modLabel, e.x, ly);
+      ctx.restore();
+    }
 
     if (!e.dying && e.kind !== 'boss' && e.hp < e.maxHp) {
       const bw = Math.max(28, e.radius * 1.9);
@@ -2900,8 +3616,18 @@ export function renderGameFrame(
   drawObstacles(ctx, state.room.obstacles, state.time, theme);
   drawDecals(ctx, state.room.decals);
   drawHazards(ctx, state.room.hazards, state.time);
+  drawCombatZones(ctx, state.room.combatZones ?? [], state.time);
   if (state.room.portals.length > 0) {
     drawPortals(ctx, state.room.portals, state.time);
+  }
+  if (state.room.floorExitPortal) {
+    drawFloorExitPortal(
+      ctx,
+      state.room.floorExitPortal,
+      state.player,
+      state.time,
+      state.language ?? 'es'
+    );
   }
   if (state.room.pedestals.length > 0) {
     drawPedestals(ctx, state.room.pedestals, state.player, state.time, state.language ?? 'es');
@@ -2910,7 +3636,7 @@ export function renderGameFrame(
     drawPickups(ctx, state.room.pickups, state.time);
   }
   drawParticles(ctx, state.particles);
-  drawEnemies(ctx, state.enemies, state.time);
+  drawEnemies(ctx, state.enemies, state.time, state.language ?? 'es');
   drawPlayer(
     ctx,
     state.player,
