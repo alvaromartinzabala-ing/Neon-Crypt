@@ -59,20 +59,26 @@ export function TitleScreen({
         setSelectedIndex((prev) => (prev + 1) % actions.length);
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
+        const target = e.target instanceof HTMLElement ? e.target : null;
+        if (target?.dataset.langToggle === 'true') {
+          onPlayClick();
+          onToggleLanguage();
+          return;
+        }
         actions[selectedIndex]();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [modalOpen, selectedIndex, actions, onPlayHover]);
+  }, [modalOpen, selectedIndex, actions, onPlayHover, onPlayClick, onToggleLanguage]);
 
   const buttonLabels = [strings.play, strings.settings, strings.armory];
 
   const totalRuns = records.bestRoomsCleared > 0 || records.victories > 0 || records.bestEnemiesDefeated > 0;
 
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center absolute inset-0 z-20 select-none text-slate-100 overflow-hidden px-4">
+    <div className="h-full w-full flex flex-col items-center justify-center absolute inset-0 z-20 select-none text-slate-100 overflow-y-auto px-4 py-14">
       {/* Background ambient glow effects */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
         <div className="w-[500px] h-[500px] bg-cyan-500/10 rounded-full blur-[120px]" />
@@ -83,7 +89,9 @@ export function TitleScreen({
       <div className="absolute top-5 right-6 z-30">
         <button
           type="button"
-          onClick={() => {
+          data-lang-toggle="true"
+          onClick={(e) => {
+            e.currentTarget.blur();
             onPlayClick();
             onToggleLanguage();
           }}
@@ -128,7 +136,7 @@ export function TitleScreen({
 
             return (
               <button
-                key={label}
+                key={index}
                 type="button"
                 onClick={actions[index]}
                 onMouseEnter={() => {

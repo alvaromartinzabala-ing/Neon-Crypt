@@ -207,7 +207,7 @@ export class FpsTracker {
   private lastFps: number | null = null;
 
   recordFrame(dtSeconds: number): number | null {
-    if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return this.lastFps;
+    if (!Number.isFinite(dtSeconds) || dtSeconds <= 0 || dtSeconds > 1.0) return this.lastFps;
     this.frameCount++;
     this.elapsed += dtSeconds;
 

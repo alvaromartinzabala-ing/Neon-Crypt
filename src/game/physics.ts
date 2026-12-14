@@ -318,17 +318,50 @@ export function resolveEntitySlidingCollisions(
   let nvx = vx;
   let nvy = vy;
   let collided = false;
+  const wt = WORLD.WALL_THICKNESS;
 
-  // 2 passes handle tight corners between adjacent crates/pillars smoothly
-  for (let pass = 0; pass < 2; pass++) {
+  // 3 passes handle tight corners and wall-adjacent obstacles without leaving overlaps
+  for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < obstacles.length; i++) {
       const rect = obstacles[i];
       const hit = resolveCircleRect(px, py, radius, rect);
       if (!hit.collided) continue;
       collided = true;
 
-      px += hit.pushX;
-      py += hit.pushY;
+      let pushX = hit.pushX;
+      let pushY = hit.pushY;
+
+      // Avoid pushing into outer room walls when pinched between a wall and an obstacle
+      const atLeftWall = px - radius <= wt + 0.5 && pushX < 0;
+      const atRightWall = px + radius >= WORLD.ROOM_WIDTH - wt - 0.5 && pushX > 0;
+      const atTopWall = py - radius <= wt + 0.5 && pushY < 0;
+      const atBottomWall = py + radius >= WORLD.ROOM_HEIGHT - wt - 0.5 && pushY > 0;
+
+      if (atLeftWall || atRightWall) {
+        const upClear = py - (rect.y - radius);
+        const downClear = rect.y + rect.h + radius - py;
+        pushX = 0;
+        if (Math.abs(pushY) < 0.01) {
+          pushY =
+            upClear <= downClear && rect.y - radius - 0.05 >= wt
+              ? -(upClear + 0.05)
+              : downClear + 0.05;
+        }
+      }
+      if (atTopWall || atBottomWall) {
+        const leftClear = px - (rect.x - radius);
+        const rightClear = rect.x + rect.w + radius - px;
+        pushY = 0;
+        if (Math.abs(pushX) < 0.01) {
+          pushX =
+            leftClear <= rightClear && rect.x - radius - 0.05 >= wt
+              ? -(leftClear + 0.05)
+              : rightClear + 0.05;
+        }
+      }
+
+      px += pushX;
+      py += pushY;
 
       const vn = nvx * hit.normalX + nvy * hit.normalY;
       if (vn < 0) {
@@ -664,7 +697,7 @@ export function checkDoorTransition(
 
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
-  const halfDoor = WORLD.DOOR_WIDTH / 2 - 10;
+  const halfDoor = WORLD.DOOR_WIDTH / 2 - radius * 0.4;
   const wt = WORLD.WALL_THICKNESS;
 
   if (doors.north && Math.abs(x - cx) < halfDoor && y - radius <= wt + 4) {

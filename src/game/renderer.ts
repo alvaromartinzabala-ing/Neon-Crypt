@@ -284,15 +284,23 @@ export function computeViewportTransform(
   canvasWidth: number,
   canvasHeight: number
 ): ViewportTransform {
-  const padX = 20;
-  const padTop = Math.min(118, Math.max(88, Math.round(canvasHeight * 0.132)));
-  const padBottom = Math.min(72, Math.max(54, Math.round(canvasHeight * 0.08)));
-  const availW = Math.max(320, canvasWidth - padX * 2);
-  const availH = Math.max(240, canvasHeight - padTop - padBottom);
-  const scale = Math.min(availW / WORLD.ROOM_WIDTH, availH / WORLD.ROOM_HEIGHT);
-  const offsetX = (canvasWidth - WORLD.ROOM_WIDTH * scale) / 2;
+  const safeW = Math.max(1, canvasWidth);
+  const safeH = Math.max(1, canvasHeight);
+  const padX = Math.min(20, Math.max(6, Math.round(safeW * 0.02)));
+  const padTop =
+    safeH < 460
+      ? Math.max(32, Math.round(safeH * 0.14))
+      : Math.min(118, Math.max(92, Math.round(safeH * 0.135)));
+  const padBottom =
+    safeH < 460
+      ? Math.max(20, Math.round(safeH * 0.09))
+      : Math.min(72, Math.max(58, Math.round(safeH * 0.085)));
+  const availW = Math.max(1, safeW - padX * 2);
+  const availH = Math.max(1, safeH - padTop - padBottom);
+  const scale = Math.max(0.05, Math.min(availW / WORLD.ROOM_WIDTH, availH / WORLD.ROOM_HEIGHT));
+  const offsetX = (safeW - WORLD.ROOM_WIDTH * scale) / 2;
   const offsetY = padTop + (availH - WORLD.ROOM_HEIGHT * scale) / 2;
-  return { scale, offsetX, offsetY, width: canvasWidth, height: canvasHeight };
+  return { scale, offsetX, offsetY, width: safeW, height: safeH };
 }
 
 function drawPolygon(
@@ -1481,7 +1489,8 @@ function drawPlayer(
   mouseWorldX: number,
   mouseWorldY: number,
   showReticle: boolean,
-  time: number
+  time: number,
+  language: Language = 'es'
 ): void {
   for (let i = 0; i < player.afterimages.length; i++) {
     const img = player.afterimages[i];
@@ -1700,7 +1709,11 @@ function drawPlayer(
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = player.activeReloadLocked ? '#fb7185' : '#fde68a';
     ctx.font = '700 9px "JetBrains Mono", monospace';
-    ctx.fillText(player.activeReloadLocked ? 'RECARGA' : '[R]', player.x, by - 2);
+    ctx.fillText(
+      player.activeReloadLocked ? getStrings(language).hud.reloadLabel : '[R]',
+      player.x,
+      by - 2
+    );
     ctx.restore();
   }
 }
@@ -2386,7 +2399,8 @@ export function renderGameFrame(
     state.mouseWorldX,
     state.mouseWorldY,
     state.showReticle,
-    state.time
+    state.time,
+    state.language ?? 'es'
   );
   drawProjectiles(ctx, state.projectiles, state.time);
   drawFloatingTexts(ctx, state.floatingTexts);

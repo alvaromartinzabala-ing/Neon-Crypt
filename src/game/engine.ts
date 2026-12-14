@@ -3,12 +3,12 @@ import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlaye
 import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
 import { createEnemy, createPlayer, EnemyUpdateCallbacks, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
 import { buildHudSnapshot } from './hud';
-import { getLocalizedRoomLabel, getLocalizedUpgrade, getLocalizedWeapon, getStrings } from './i18n';
+import { DICTIONARY, getLocalizedRoomLabel, getLocalizedUpgrade, getLocalizedWeapon, getStrings } from './i18n';
 import { InputController } from './input';
 import { checkRoomCleared, InteractionContext, InteractionMutableState, updatePickups, updateRoomDecals, updateRoomHazards, updateRoomInteractions } from './interactions';
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { renderGameFrame, renderTitleBackdrop } from './renderer';
-import { FpsTracker, GameSettings, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
+import { FpsTracker, GameSettings, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
 import { BeamEffect, COLORS, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
 import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
 import { cycleWeaponIndex, equipOrReplaceSpecialWeapon, WEAPON_CATALOG } from './weapons';
@@ -273,14 +273,15 @@ export class GameEngine {
       onDashBuffer: () => {
         this.player.dashBufferTimer = 0.12;
       },
+      onAutoPause: () => {
+        this.pauseIfPlaying();
+      },
       onResumeFocus: () => {
         this.lastTimestamp = performance.now();
       },
       onResizeCanvas: (width, height, dpr) => {
         canvas.width = Math.max(1, Math.floor(width * dpr));
         canvas.height = Math.max(1, Math.floor(height * dpr));
-        canvas.style.width = `${width}px`;
-        canvas.style.height = `${height}px`;
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       },
       onToggleFps: () => {
@@ -399,7 +400,14 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public pauseIfPlaying(): void {
+    if (this.phase === 'playing' && this.pendingEndPhase === null && !this.modalOpen) {
+      this.togglePause();
+    }
+  }
+
   public togglePause(): void {
+    if (this.pendingEndPhase !== null) return;
     if (this.phase === 'playing') {
       this.clearInputs();
       this.phase = 'paused';
@@ -480,18 +488,42 @@ export class GameEngine {
   }
 
   public updateSettings(partial: Partial<GameSettings>): GameSettings {
+    const prevLanguage = this.settings.language;
     this.settings = saveSettings({
       ...this.settings,
       ...partial,
     });
+    if (this.settings.language !== prevLanguage && this.bannerText) {
+      this.bannerText = this.translateBannerText(this.bannerText, prevLanguage, this.settings.language);
+    }
     this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
     this.audio.setMuted(this.settings.muted);
     this.emitHud();
     return this.settings;
   }
 
+  private translateBannerText(text: string, fromLang: Language, toLang: Language): string {
+    const fromDict = DICTIONARY[fromLang];
+    const toDict = DICTIONARY[toLang];
+    for (const key of Object.keys(fromDict.feedback) as Array<keyof typeof fromDict.feedback>) {
+      if (fromDict.feedback[key] === text) {
+        return toDict.feedback[key];
+      }
+    }
+    for (const key of Object.keys(fromDict.rooms) as Array<keyof typeof fromDict.rooms>) {
+      if (fromDict.rooms[key].toUpperCase() === text) {
+        return toDict.rooms[key].toUpperCase();
+      }
+    }
+    return text;
+  }
+
   public resetSettingsToDefault(): GameSettings {
+    const prevLanguage = this.settings.language;
     this.settings = resetSettings();
+    if (this.settings.language !== prevLanguage && this.bannerText) {
+      this.bannerText = this.translateBannerText(this.bannerText, prevLanguage, this.settings.language);
+    }
     this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
     this.audio.setMuted(this.settings.muted);
     this.emitHud();
@@ -649,7 +681,9 @@ export class GameEngine {
   }
 
   private update(dt: number): void {
-    this.elapsedTime += dt;
+    if (this.phase === 'title' || this.phase === 'playing') {
+      this.elapsedTime += dt;
+    }
     if (this.phase !== 'playing') return;
 
     if (this.interactionState.shopFeedbackCooldown > 0) {
@@ -782,7 +816,13 @@ export class GameEngine {
         let ex = spec.x;
         let ey = spec.y;
         if (dist(ex, ey, entry.x, entry.y) < 175) {
-          const safe = findClearFloorPoint(WORLD.ROOM_WIDTH - entry.x, WORLD.ROOM_HEIGHT - entry.y, nextRoom.obstacles, 34);
+          const safe = findClearFloorPoint(
+            WORLD.ROOM_WIDTH - entry.x,
+            WORLD.ROOM_HEIGHT - entry.y,
+            nextRoom.obstacles,
+            34,
+            nextRoom.doors
+          );
           ex = safe.x;
           ey = safe.y;
         }

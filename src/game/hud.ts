@@ -1,5 +1,5 @@
 import { GameSettings, PlayerRecords, DEFAULT_SETTINGS, DEFAULT_RECORDS } from './settings';
-import { getLocalizedWeapon, getLocalizedUpgrade } from './i18n';
+import { getLocalizedWeapon, getLocalizedUpgrade, getStrings } from './i18n';
 import { clamp } from './physics';
 import {
   ActiveUpgradeEntry,
@@ -144,7 +144,7 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     gridSize: input.floor.gridSize,
     boss: bossEntity
       ? {
-          name: 'THE WARDEN',
+          name: getStrings(lang).hud.bossName,
           hp: Math.max(0, Math.ceil(bossEntity.hp)),
           maxHp: bossEntity.maxHp,
           ghostHp: Math.max(bossEntity.hp, input.bossGhostHp),
