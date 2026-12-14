@@ -174,7 +174,7 @@ function WeaponDock({
   return (
     <div
       className="flex items-end gap-2 pointer-events-auto"
-      aria-label="Inventario de armas"
+      aria-label={strings.weaponInventoryLabel}
     >
       {[slot1, slot2].map((slot, idx) => {
         if (!slot) {
@@ -225,7 +225,7 @@ function WeaponDock({
                   <span
                     className="text-amber-400"
                     aria-hidden="true"
-                    title="Disparos potenciados"
+                    title={strings.empoweredShotsTitle}
                   >
                     ✦
                   </span>
@@ -348,8 +348,8 @@ export function GameHud({
 
                 <div
                   className="flex items-center gap-1 pl-2 border-l border-slate-700/70"
-                  aria-label={`${hud.shards} Data Shards`}
-                  title="Data Shards"
+                  aria-label={`${hud.shards} ${strings.shardsLabel}`}
+                  title={strings.shardsLabel}
                 >
                   <ShardIcon className="w-4 h-4" />
                   <span
@@ -401,7 +401,7 @@ export function GameHud({
           {hud.activeUpgrades.length > 0 && (
             <div
               className="flex flex-wrap items-center gap-1.5 max-w-[180px]"
-              aria-label="Mejoras activas"
+              aria-label={strings.activeUpgradesLabel}
             >
               {hud.activeUpgrades.map((u) => (
                 <div

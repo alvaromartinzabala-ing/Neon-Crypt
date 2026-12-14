@@ -511,8 +511,8 @@ function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, bool
 
   tryPlace('bu0', cx - 370, cy - 17, 34, 34, 'urn');
   tryPlace('bu1', cx + 322, cy - 17, 34, 34, 'urn');
-  tryPlace('bc0', cx - 330, WORLD.WALL_THICKNESS + 14, 48, 56, 'crate');
-  tryPlace('bc1', cx + 282, WORLD.WALL_THICKNESS + 14, 48, 56, 'crate');
+  tryPlace('bc0', cx - 330, WORLD.WALL_THICKNESS + 40, 48, 56, 'crate');
+  tryPlace('bc1', cx + 282, WORLD.WALL_THICKNESS + 40, 48, 56, 'crate');
 
   return obstacles;
 }

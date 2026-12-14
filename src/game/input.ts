@@ -14,6 +14,7 @@ export interface InputCallbacks {
   onReload: () => void;
   onInteract: () => void;
   onDashBuffer: () => void;
+  onAutoPause?: () => void;
   onResumeFocus: () => void;
   onResizeCanvas: (width: number, height: number, dpr: number) => void;
   onToggleFps?: () => void;
@@ -25,7 +26,6 @@ export class InputController {
   private cb: InputCallbacks;
   private keysHeld = new Set<string>();
   private resizeObserver: ResizeObserver | null = null;
-  private canvasRect: DOMRect | null = null;
 
   public mouseDown = false;
   public mouseWorldX = WORLD.ROOM_WIDTH / 2 + 120;
@@ -97,24 +97,23 @@ export class InputController {
 
   public handleResize = (): void => {
     const parent = this.canvas.parentElement;
-    const width = parent ? parent.clientWidth : window.innerWidth;
-    const height = parent ? parent.clientHeight : window.innerHeight;
+    const width = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
+    const height = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     this.viewport = computeViewportTransform(width, height);
     this.cb.onResizeCanvas(width, height, dpr);
-    this.canvasRect = this.canvas.getBoundingClientRect();
   };
 
   private updateWorldPointer(clientX: number, clientY: number): void {
-    const rect = this.canvasRect ?? this.canvas.getBoundingClientRect();
-    this.canvasRect = rect;
+    const rect = this.canvas.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       this.pointerNormX = clamp((clientX - rect.left) / rect.width, 0, 1);
       this.pointerNormY = clamp((clientY - rect.top) / rect.height, 0, 1);
     }
-    this.mouseWorldX = (clientX - rect.left - this.viewport.offsetX) / this.viewport.scale;
-    this.mouseWorldY = (clientY - rect.top - this.viewport.offsetY) / this.viewport.scale;
+    const safeScale = this.viewport.scale > 0.001 ? this.viewport.scale : 1;
+    this.mouseWorldX = (clientX - rect.left - this.viewport.offsetX) / safeScale;
+    this.mouseWorldY = (clientY - rect.top - this.viewport.offsetY) / safeScale;
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -127,6 +126,11 @@ export class InputController {
       return;
     }
 
+    const phase = this.cb.getPhase();
+    if (phase === 'title') {
+      return;
+    }
+
     if (
       code === 'Space' ||
       code === 'ArrowUp' ||
@@ -135,11 +139,6 @@ export class InputController {
       code === 'ArrowRight'
     ) {
       e.preventDefault();
-    }
-
-    const phase = this.cb.getPhase();
-    if (phase === 'title') {
-      return;
     }
 
     if (phase === 'upgrade') {
@@ -226,11 +225,13 @@ export class InputController {
 
   private onWindowBlur = (): void => {
     this.clear();
+    this.cb.onAutoPause?.();
   };
 
   private onVisibilityChange = (): void => {
     if (document.hidden) {
       this.clear();
+      this.cb.onAutoPause?.();
     } else {
       this.cb.onResumeFocus();
     }

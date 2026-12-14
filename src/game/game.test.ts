@@ -38,6 +38,7 @@ import {
 import {
   checkDoorTransition,
   circleIntersectsRect,
+  clampEntityToRoom,
   distancePointToSegment,
   findCoverPosition,
   getEntryPositionForDoor,
@@ -50,6 +51,7 @@ import {
   steerVelocityToward,
   sweepCircleRect,
 } from './physics';
+import { computeViewportTransform } from './renderer';
 import {
   applyUpgradeToStats,
   createBasePlayerStats,
@@ -78,6 +80,7 @@ import {
   BeamEffect,
   Direction,
   EnemyEntity,
+  EnemyKind,
   FloorHazard,
   Obstacle,
   PlayerEntity,
@@ -1642,5 +1645,255 @@ test('i18n & HUD: distinct strings, catalog resolution, and buildHudSnapshot', (
   assert.equal(snapshot.settings.language, 'en');
   assert.equal(snapshot.hp, hudHarness.player.stats.hp);
   assert.equal(snapshot.weapons[0].name, 'Pulse Carbine');
+  assert.ok(esStr.settings.livePreview.length > 0 && enStr.settings.livePreview.length > 0);
+  assert.notEqual(esStr.settings.livePreview, enStr.settings.livePreview);
+  assert.notEqual(esStr.hud.weaponInventoryLabel, enStr.hud.weaponInventoryLabel);
+  assert.notEqual(esStr.hud.empoweredShotsTitle, enStr.hud.empoweredShotsTitle);
+  assert.notEqual(esStr.hud.shardsLabel, enStr.hud.shardsLabel);
+  assert.notEqual(esStr.hud.activeUpgradesLabel, enStr.hud.activeUpgradesLabel);
+  assert.notEqual(esStr.hud.reloadLabel, enStr.hud.reloadLabel);
+  assert.equal(snapshot.boss, null);
+
+  const bossSnapshot = buildHudSnapshot({
+    phase: 'playing',
+    floor,
+    currentRoom: hudHarness.room,
+    player: hudHarness.player,
+    enemies: [createEnemy(99, 'boss', 500, 330)],
+    bossGhostHp: 540,
+    doorsLocked: true,
+    upgradeStacks: new Map(),
+    upgradeChoices: [],
+    runStats: hudHarness.ctx.runStats,
+    muted: false,
+    bannerText: null,
+    bannerTone: 'info',
+    settings: { ...DEFAULT_SETTINGS, language: 'es' },
+  });
+  assert.equal(bossSnapshot.boss?.name, esStr.hud.bossName);
+});
+
+test('common enemies (rusher, shotgunner, orbiter) never seek cover and instead press and flank', () => {
+  const commonKinds: EnemyKind[] = ['rusher', 'shotgunner', 'orbiter'];
+  const coverCrate = createTestObstacle('cover-crate', 'crate', 480, 290, 56, 56, 60);
+
+  for (const kind of commonKinds) {
+    const player = createPlayer();
+    player.x = 280;
+    player.y = 320;
+    const enemy = createEnemy(1, kind, 600, 320);
+    enemy.attackCooldown = 4.0;
+    const startDist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+    const log = createEnemyCallbacks();
+
+    for (let step = 0; step < 30; step++) {
+      updateEnemies([enemy], player, [coverCrate], 0.05, log.callbacks);
+      assert.notEqual(enemy.aiState, 'cover', `${kind} must never enter cover`);
+      assert.equal(enemy.coverTimer, 0, `${kind} coverTimer must stay 0`);
+      assert.equal(enemy.coverCooldown, 0, `${kind} coverCooldown must stay 0`);
+    }
+
+    const endDist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+    assert.ok(endDist < startDist, `${kind} should press toward the player instead of hiding`);
+  }
+
+  // Shotgunner and orbiter inside mid-range actively flank laterally while keeping pressure
+  const player = createPlayer();
+  player.x = 400;
+  player.y = 330;
+  const shotgunner = createEnemy(2, 'shotgunner', 600, 330);
+  shotgunner.attackCooldown = 5.0;
+  shotgunner.strafeTimer = 5.0;
+  const orbiter = createEnemy(3, 'orbiter', 600, 330);
+  orbiter.attackCooldown = 5.0;
+  const log = createEnemyCallbacks();
+
+  for (let step = 0; step < 15; step++) {
+    updateEnemies([shotgunner, orbiter], player, [], 0.05, log.callbacks);
+  }
+  assert.equal(shotgunner.aiState, 'flank');
+  assert.equal(orbiter.aiState, 'flank');
+  assert.ok(Math.abs(shotgunner.y - 330) > 10, 'shotgunner should flank laterally');
+  assert.ok(Math.abs(orbiter.y - 330) > 10, 'orbiter should flank laterally');
+});
+
+test('difficult enemies (sniper, predictor, hex_caster) use cover max 2s consecutively with pause cooldown', () => {
+  const hardKinds: EnemyKind[] = ['sniper', 'predictor', 'hex_caster'];
+  const coverCrate = createTestObstacle('hard-cover', 'crate', 500, 292, 56, 56, 80);
+
+  for (const kind of hardKinds) {
+    const player = createPlayer();
+    player.x = 260;
+    player.y = 320;
+    const enemy = createEnemy(1, kind, 630, 320);
+    enemy.attackCooldown = 8.0;
+    const log = createEnemyCallbacks();
+
+    // First frame enters cover
+    updateEnemies([enemy], player, [coverCrate], 0.05, log.callbacks);
+    assert.equal(enemy.aiState, 'cover', `${kind} should take cover behind crate`);
+
+    let consecutiveCoverTime = 0.05;
+    let exitedCover = false;
+    for (let step = 0; step < 50; step++) {
+      updateEnemies([enemy], player, [coverCrate], 0.05, log.callbacks);
+      if (enemy.aiState === 'cover') {
+        assert.equal(exitedCover, false, `${kind} must not immediately re-enter cover after exiting`);
+        consecutiveCoverTime += 0.05;
+      } else {
+        exitedCover = true;
+        break;
+      }
+    }
+
+    assert.equal(exitedCover, true, `${kind} must exit cover after max 2s`);
+    assert.ok(
+      consecutiveCoverTime <= 2.0001,
+      `${kind} stayed in cover ${consecutiveCoverTime.toFixed(2)}s (max 2.0s)`
+    );
+    assert.ok(enemy.coverCooldown > 0, `${kind} must enter cover cooldown pause upon exiting`);
+
+    // During pause window (< 2.2s), enemy must stay out of cover
+    for (let step = 0; step < 25; step++) {
+      updateEnemies([enemy], player, [coverCrate], 0.05, log.callbacks);
+      assert.notEqual(enemy.aiState, 'cover', `${kind} must wait during cover pause`);
+    }
+
+    // After pause expires and attackCooldown is still > 0.65, enemy can return to cover
+    for (let step = 0; step < 30; step++) {
+      updateEnemies([enemy], player, [coverCrate], 0.05, log.callbacks);
+      if (enemy.aiState === 'cover') break;
+    }
+    assert.equal(enemy.aiState, 'cover', `${kind} may return to cover once pause finishes`);
+  }
+});
+
+test('enemies steer around central obstacles instead of getting stuck head-on', () => {
+  const player = createPlayer();
+  player.x = 240;
+  player.y = 330;
+  const centerPillar = createTestObstacle('mid-pillar', 'pillar', 496, 286, 88, 88, 9999);
+  const rusher = createEnemy(1, 'rusher', 760, 330);
+  const log = createEnemyCallbacks();
+
+  for (let step = 0; step < 60; step++) {
+    updateEnemies([rusher], player, [centerPillar], 0.05, log.callbacks);
+  }
+
+  assert.ok(rusher.x < 520, `rusher should steer past pillar (x=${rusher.x})`);
+  assert.equal(circleIntersectsRect(rusher.x, rusher.y, rusher.radius, centerPillar), false);
+});
+
+test('wall-adjacent obstacles, coincident enemies, boss summon, and door corridors resolve cleanly', () => {
+  const doors = { north: true, south: false, east: false, west: false };
+  const wallCrate = createTestObstacle('wall-crate', 'crate', 210, WORLD.WALL_THICKNESS + 14, 48, 56, 50);
+
+  const playerRes = resolveEntitySlidingCollisions(
+    230,
+    WORLD.WALL_THICKNESS + 15,
+    0,
+    -120,
+    15,
+    [wallCrate],
+    doors,
+    false
+  );
+  assert.equal(circleIntersectsRect(playerRes.x, playerRes.y, 15, wallCrate), false);
+  assert.ok(playerRes.y >= WORLD.WALL_THICKNESS + 15);
+
+  const player = createPlayer();
+  player.x = 540;
+  player.y = 400;
+  const e1 = createEnemy(1, 'rusher', 400, 300);
+  const e2 = createEnemy(2, 'rusher', 400, 300);
+  const pinchedEnemy = createEnemy(3, 'rusher', 230, WORLD.WALL_THICKNESS + 16);
+  const log = createEnemyCallbacks();
+
+  updateEnemies([e1, e2, pinchedEnemy], player, [wallCrate], 0.016, log.callbacks);
+  assert.ok(
+    Math.hypot(e1.x - e2.x, e1.y - e2.y) >= e1.radius + e2.radius,
+    'coincident enemies must separate cleanly'
+  );
+  assert.equal(
+    circleIntersectsRect(pinchedEnemy.x, pinchedEnemy.y, pinchedEnemy.radius, wallCrate),
+    false,
+    'enemy pinched near wall crate must not end overlapping obstacle'
+  );
+
+  // Boss summon avoids placing rushers inside obstacles
+  const boss = createEnemy(10, 'boss', 540, 260);
+  boss.bossPattern = 'summon';
+  boss.telegraphTimer = 0.01;
+  const pillar = createTestObstacle('boss-pillar', 'pillar', 458 - 28, 302 - 28, 56, 56, 9999);
+  const spawned: Array<{ x: number; y: number }> = [];
+  const bossCallbacks: EnemyUpdateCallbacks = {
+    ...log.callbacks,
+    spawnMinion: (_kind, x, y) => {
+      spawned.push({ x, y });
+    },
+  };
+  updateEnemies([boss], player, [pillar], 0.02, bossCallbacks);
+  assert.equal(spawned.length, 2);
+  for (const s of spawned) {
+    assert.equal(
+      circleIntersectsRect(s.x, s.y, 16, pillar),
+      false,
+      'boss summon minion must spawn clear of obstacles'
+    );
+  }
+
+  // Door corridor clamp and transition match at doorframe edge
+  const edgeX = WORLD.ROOM_WIDTH / 2 + (WORLD.DOOR_WIDTH / 2 - 15 * 0.4 - 1);
+  const clamped = clampEntityToRoom(edgeX, WORLD.WALL_THICKNESS - 4, 15, doors, false);
+  assert.ok(clamped.y < WORLD.WALL_THICKNESS, 'edge inside door corridor enters doorway');
+  assert.equal(checkDoorTransition(edgeX, clamped.y, 15, doors, false), 'north');
+});
+
+test('updateProjectiles handles sonic_wave and boss death array mutations without skipping', () => {
+  const h = createCombatHarness(['plasma_launcher']);
+  const boss = createEnemy(1, 'boss', 450, 330);
+  boss.hp = 10;
+  h.enemies.push(boss);
+
+  const playerBullet = createTestProjectile(2, true, 120, 120, 100, 0, { damage: 5 });
+  const enemyBulletA = createTestProjectile(3, false, 700, 200, -50, 0);
+  const enemyBulletB = createTestProjectile(4, false, 750, 200, -50, 0);
+  const rocket = createTestProjectile(5, true, 430, 330, 300, 0, {
+    damage: 40,
+    explosiveRadius: 124,
+  });
+  h.projectiles.push(enemyBulletA, playerBullet, rocket, enemyBulletB);
+
+  updateProjectiles(h.ctx, 0.05);
+
+  assert.equal(boss.dying, true, 'rocket kills boss inside updateProjectiles');
+  assert.equal(h.projectiles.some((p) => !p.fromPlayer), false, 'enemy bullets cleared on boss KO');
+  assert.equal(h.projectiles.includes(rocket), false, 'detonated rocket removed cleanly');
+  assert.equal(h.projectiles.includes(playerBullet), true, 'unrelated player bullet preserved');
+});
+
+test('computeViewportTransform fits entire arena inside narrow/short resized windows and FpsTracker ignores spikes', () => {
+  const sizes: ReadonlyArray<[number, number]> = [
+    [1280, 720],
+    [960, 540],
+    [640, 360],
+    [400, 300],
+    [320, 480],
+  ];
+
+  for (const [w, h] of sizes) {
+    const vp = computeViewportTransform(w, h);
+    assert.ok(vp.scale > 0, `${w}x${h} scale must be positive`);
+    assert.ok(vp.offsetX >= -0.01, `${w}x${h} left edge must fit`);
+    assert.ok(vp.offsetX + WORLD.ROOM_WIDTH * vp.scale <= w + 0.01, `${w}x${h} right edge must fit`);
+    assert.ok(vp.offsetY >= -0.01, `${w}x${h} top edge must fit`);
+    assert.ok(vp.offsetY + WORLD.ROOM_HEIGHT * vp.scale <= h + 0.01, `${w}x${h} bottom edge must fit`);
+  }
+
+  const tracker = new FpsTracker();
+  for (let i = 0; i < 60; i++) tracker.recordFrame(1 / 60);
+  const steady = tracker.recordFrame(1 / 60);
+  assert.ok(steady !== null && steady >= 58);
+  assert.equal(tracker.recordFrame(12.0), steady, 'tab-resume spike must not drop FPS to 0');
 });
 

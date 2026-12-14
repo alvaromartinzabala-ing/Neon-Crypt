@@ -383,7 +383,7 @@ export function SettingsModal({
 
             {/* Live Inline SVG Preview Box */}
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-950/80 border border-slate-800">
-              <span className="text-xs text-slate-400 font-mono">LIVE PREVIEW</span>
+              <span className="text-xs text-slate-400 font-mono">{t.livePreview}</span>
               <div className="w-14 h-14 flex items-center justify-center rounded bg-slate-900 border border-slate-800 shadow-inner">
                 {renderReticleSvg(settings.reticleShape, RETICLE_COLORS[settings.reticleColor])}
               </div>

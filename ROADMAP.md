@@ -1,0 +1,52 @@
+# Neon Crypt — Roadmap
+
+Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusionar.**
+
+## Reglas generales (todas las fases)
+
+- **Tipado estricto:** Prohibido usar `any`.
+- **Internacionalización:** Todos los textos nuevos deben agregarse en español e inglés en [`src/game/i18n.ts`](src/game/i18n.ts).
+- **Ramas y pruebas:** Cada fase se desarrolla en su propia rama, incorporando tests nuevos para toda lógica modificada o agregada.
+- **Verificación obligatoria:** Ejecutar `npx tsc --noEmit && npm test && npm run build` y probar la interfaz con `npm run desktop`.
+- **Entrega:** Actualizar [`CHANGELOG.md`](CHANGELOG.md), hacer commit, push y abrir un Pull Request en GitHub (sin fusionarlo).
+
+---
+
+## Fase 1 — IA y errores
+
+- **IA enemiga (`src/game/entities.ts`):**
+  - Los enemigos comunes (`rusher`, `shotgunner`, `orbiter`) dejan de buscar cobertura: presionan y flanquean activamente al jugador.
+  - Solo los enemigos difíciles (`sniper`, `predictor`, `hex-caster`) utilizan cobertura (cajas/pilares/cobertura baja), durante un máximo de **2 segundos seguidos** y con un **tiempo de pausa (cooldown)** antes de poder volver a cubrirse.
+- **Auditoría y corrección de errores:**
+  - Auditar el juego buscando errores en colisiones, enemigos trabados, pausa, redimensionado y cambio de idioma.
+  - Documentar cada error encontrado y cómo reproducirlo, y corregir todos los confirmados.
+  - Agregar tests unitarios/integración que cubran el nuevo comportamiento de cobertura/presión/flanqueo y los bugs corregidos.
+
+---
+
+## Fase 2 — Mapas
+
+- **Pisos más grandes:** Ampliar de `10-12` salas a `16-20` salas por piso, ajustando la grilla y el minimapa en `src/game/dungeon.ts`.
+- **Menor repetición:**
+  - Al menos **12 diseños de sala** distintos (pilares, pasillos, islas, anillos, asimétricas, etc.).
+  - **3 temas visuales** con paleta, suelo y decoración propios.
+  - Regla de adyacencia: evitar repetir el mismo diseño en salas vecinas.
+- **Validación topológica por test:** Garantizar mediante tests automatizados que todas las puertas y apariciones (spawns) sean alcanzables dentro de cada sala y piso.
+
+---
+
+## Fase 3 — Menús
+
+- **Bestiario (`src/components/ArmoryModal.tsx`):** Dibujar cada enemigo animado en un `<canvas>` reutilizando su función de dibujo de `src/game/renderer.ts`, mostrando vida, daño y comportamiento.
+- **Configuración:** Incorporar opciones reales y persistentes para resolución, pantalla completa, límite de FPS, brillo, intensidad de partículas, volumen de interfaz y reasignación de teclas.
+- **Botón Salir:** Agregar botón para salir en el menú principal (visible únicamente en la app de escritorio).
+- **Reportar un problema:** Formulario que abra un issue en GitHub prellenado con versión de la app y datos del sistema.
+- **Créditos y enlace:** Enlace "GitHub del proyecto" y firma "Zstudio" en una esquina del menú.
+
+---
+
+## Fase 4 — Botón de actualizar (estilo Discord)
+
+- **Seguridad Electron (`electron/`):** Implementar `preload` con `contextBridge` e IPC sin activar `nodeIntegration`.
+- **Actualizador en UI:** Botón "Buscar actualizaciones" con estados (`buscando`, `al día`, `descargando` con porcentaje, `listo`). Al pulsar "Actualizar", reinicia e instala la actualización. Mostrar la versión actual. Ocultar todo el flujo en la versión web.
+- **Versión:** Subir la versión en `package.json` (y archivos relacionados) a `1.2.0` sin crear aún el tag git.

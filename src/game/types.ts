@@ -299,6 +299,9 @@ export interface EnemyEntity {
   strafeTimer: number;
   aiState: EnemyAIState;
   coverTimer: number;
+  coverCooldown: number;
+  avoidTimer: number;
+  avoidDir: number;
   stunTimer: number;
   shieldArc: number;
   // Boss-specific fields

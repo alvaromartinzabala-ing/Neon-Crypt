@@ -56,6 +56,7 @@ export interface I18nStrings {
     colorGreen: string;
     colorAmber: string;
     colorWhite: string;
+    livePreview: string;
     resetDefaults: string;
     close: string;
   };
@@ -106,6 +107,11 @@ export interface I18nStrings {
     bossName: string;
     bossPhase2: string;
     fpsLabel: string;
+    weaponInventoryLabel: string;
+    empoweredShotsTitle: string;
+    shardsLabel: string;
+    activeUpgradesLabel: string;
+    reloadLabel: string;
   };
   rooms: Record<RoomType, string>;
   weapons: Record<WeaponId, { name: string; shortRole: string }>;
@@ -233,6 +239,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       colorGreen: 'Verde Esmeralda',
       colorAmber: 'Ámbar',
       colorWhite: 'Blanco',
+      livePreview: 'VISTA PREVIA',
       resetDefaults: 'Restaurar Valores',
       close: 'Cerrar',
     },
@@ -261,8 +268,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       menu: 'Menú Principal',
     },
     hud: {
-      hpLabel: 'HP',
-      shieldLabel: 'SHIELD',
+      hpLabel: 'VIDA',
+      shieldLabel: 'ESCUDO',
       dash: 'DASH',
       dashReady: 'LISTO',
       hostiles: 'Hostiles',
@@ -283,6 +290,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       bossName: 'WARDEN CORE',
       bossPhase2: '¡FASE 2 - SOBRECARGA CRÍTICA!',
       fpsLabel: 'FPS',
+      weaponInventoryLabel: 'Inventario de armas',
+      empoweredShotsTitle: 'Disparos potenciados',
+      shardsLabel: 'Esquirlas de datos',
+      activeUpgradesLabel: 'Mejoras activas',
+      reloadLabel: 'RECARGA',
     },
     rooms: {
       start: 'Inicio',
@@ -466,6 +478,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       colorGreen: 'Emerald Green',
       colorAmber: 'Amber',
       colorWhite: 'White',
+      livePreview: 'LIVE PREVIEW',
       resetDefaults: 'Reset Defaults',
       close: 'Close',
     },
@@ -516,6 +529,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       bossName: 'WARDEN CORE',
       bossPhase2: 'PHASE 2 - CRITICAL OVERLOAD!',
       fpsLabel: 'FPS',
+      weaponInventoryLabel: 'Weapon inventory',
+      empoweredShotsTitle: 'Empowered shots',
+      shardsLabel: 'Data Shards',
+      activeUpgradesLabel: 'Active upgrades',
+      reloadLabel: 'RELOAD',
     },
     rooms: {
       start: 'Start',

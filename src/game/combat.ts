@@ -905,33 +905,42 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
 }
 
 export function updateProjectiles(ctx: CombatContext, dt: number): void {
+  const strings = getStrings(ctx.language ?? 'es');
   const wt = WORLD.WALL_THICKNESS;
   const W = WORLD.ROOM_WIDTH;
   const H = WORLD.ROOM_HEIGHT;
   const obstacles = ctx.room.obstacles;
 
-  // Sonic waves neutralize enemy projectiles in flight.
-  for (let i = ctx.projectiles.length - 1; i >= 0; i--) {
-    const wave = ctx.projectiles[i];
-    if (!wave.fromPlayer || !wave.isWave) continue;
-    for (let j = ctx.projectiles.length - 1; j >= 0; j--) {
-      const other = ctx.projectiles[j];
-      if (other.fromPlayer) continue;
+  // Sonic waves neutralize enemy projectiles in flight without mutating active indices mid-scan.
+  for (let j = ctx.projectiles.length - 1; j >= 0; j--) {
+    const other = ctx.projectiles[j];
+    if (other.fromPlayer) continue;
+    for (let i = 0; i < ctx.projectiles.length; i++) {
+      const wave = ctx.projectiles[i];
+      if (!wave.fromPlayer || !wave.isWave) continue;
       if (dist(wave.x, wave.y, other.x, other.y) <= wave.radius + other.radius) {
         ctx.particles.burst(other.x, other.y, '#38bdf8', 6, 50, 170, 2, 4, 0.12, 0.24, 'spark');
         swapRemove(ctx.projectiles, j);
+        break;
       }
     }
   }
 
-  for (let i = ctx.projectiles.length - 1; i >= 0; i--) {
-    const b = ctx.projectiles[i];
+  const removeProjectile = (target: ProjectileEntity): void => {
+    const idx = ctx.projectiles.indexOf(target);
+    if (idx !== -1) swapRemove(ctx.projectiles, idx);
+  };
+
+  const frameProjectiles = ctx.projectiles.slice();
+  for (let i = 0; i < frameProjectiles.length; i++) {
+    const b = frameProjectiles[i];
+    if (ctx.projectiles.indexOf(b) === -1) continue;
     b.life -= dt;
     if (b.life <= 0) {
       if (b.explosiveRadius) {
         detonateExplosion(ctx, b.x, b.y, b.explosiveRadius, b.damage, false);
       }
-      swapRemove(ctx.projectiles, i);
+      removeProjectile(b);
       continue;
     }
 
@@ -1005,7 +1014,7 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
 
       if (b.explosiveRadius) {
         detonateExplosion(ctx, b.x, b.y, b.explosiveRadius, b.damage, false);
-        swapRemove(ctx.projectiles, i);
+        removeProjectile(b);
         continue;
       }
 
@@ -1020,7 +1029,7 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
         ctx.particles.burst(b.x, b.y, b.color, 4, 40, 120, 2, 3.5, 0.12, 0.22, 'spark');
       } else {
         ctx.particles.burst(b.x, b.y, b.color, 5, 40, 140, 2, 4, 0.12, 0.25, 'square');
-        swapRemove(ctx.projectiles, i);
+        removeProjectile(b);
         continue;
       }
     } else {
@@ -1075,7 +1084,7 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
       } else {
         ctx.particles.burst(b.x, b.y, b.color, 5, 40, 130, 2, 4, 0.14, 0.26, 'square');
       }
-      swapRemove(ctx.projectiles, i);
+      removeProjectile(b);
       continue;
     }
 
@@ -1090,7 +1099,6 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
           if (e.shieldArc > 0) {
             const incoming = Math.atan2(prevY - e.y, prevX - e.x);
             if (Math.abs(normalizeAngle(incoming - e.aimAngle)) <= e.shieldArc) {
-              const strings = getStrings(ctx.language ?? 'es');
               ctx.audio.playRicochet();
               ctx.particles.burst(b.x, b.y, '#38bdf8', 7, 60, 190, 2.5, 5, 0.14, 0.26, 'spark');
               ctx.spawnFloatingText(e.x, e.y - e.radius - 10, strings.feedback.blocked, '#38bdf8', 0.95);
@@ -1150,7 +1158,7 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
         }
       }
       if (removeBullet) {
-        swapRemove(ctx.projectiles, i);
+        removeProjectile(b);
       }
     } else {
       if (
@@ -1166,7 +1174,7 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
         )
       ) {
         damagePlayer(ctx, b.damage, b.x, b.y);
-        swapRemove(ctx.projectiles, i);
+        removeProjectile(b);
       }
     }
   }
