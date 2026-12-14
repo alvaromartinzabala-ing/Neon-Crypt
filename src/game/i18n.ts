@@ -1,5 +1,5 @@
 import { Language } from './settings';
-import { RoomType, UpgradeId, WeaponId, EnemyKind } from './types';
+import { FloorNumber, RoomType, UpgradeId, WeaponId, EnemyKind } from './types';
 
 export interface I18nStrings {
   title: {
@@ -12,6 +12,7 @@ export interface I18nStrings {
     noRecord: string;
     langToggle: string;
   };
+  floors: Record<FloorNumber, { name: string; banner: string; subtitle: string }>;
   armory: {
     title: string;
     weaponsTab: string;
@@ -58,6 +59,16 @@ export interface I18nStrings {
     colorWhite: string;
     livePreview: string;
     resetDefaults: string;
+    minimapSection: string;
+    minimapSize: string;
+    minimapSmall: string;
+    minimapMedium: string;
+    minimapLarge: string;
+    minimapOpacity: string;
+    minimapShowLegend: string;
+    minimapShowShop: string;
+    minimapShowTreasure: string;
+    minimapShowFloorNumber: string;
     close: string;
   };
   pause: {
@@ -112,6 +123,10 @@ export interface I18nStrings {
     shardsLabel: string;
     activeUpgradesLabel: string;
     reloadLabel: string;
+    floorShort: string;
+    minimapSimple: string;
+    minimapExpanded: string;
+    minimapToggleHint: string;
   };
   rooms: Record<RoomType, string>;
   weapons: Record<WeaponId, { name: string; shortRole: string }>;
@@ -161,6 +176,8 @@ export interface I18nStrings {
     bannerCleared: string;
     pedestalUpgrade: string;
     pedestalUpgradeSub: string;
+    descent: string;
+    portalUsed: string;
   };
 }
 
@@ -175,6 +192,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       victories: 'Victorias',
       noRecord: 'Sin registros',
       langToggle: 'ES / EN',
+    },
+    floors: {
+      1: { name: 'Cripta', banner: 'PISO 1 · CRIPTA', subtitle: 'Cajas y barriles explosivos' },
+      2: { name: 'Reactor', banner: 'PISO 2 · REACTOR', subtitle: 'Suelos electrificados y láseres cíclicos' },
+      3: { name: 'Vacío', banner: 'PISO 3 · VACÍO', subtitle: 'Zonas oscuras y portales dimensionales' },
     },
     armory: {
       title: 'ARMERÍA Y BESTIARIO',
@@ -196,6 +218,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         { action: 'Pausa', keys: 'P / Esc' },
         { action: 'Silenciar', keys: 'M' },
         { action: 'Mostrar FPS', keys: 'F3' },
+        { action: 'Minimapa simple / ampliado', keys: 'Tab' },
       ],
       enemies: {
         rusher: { name: 'Rusher', role: 'Embiste directo a velocidad letal' },
@@ -241,6 +264,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       colorWhite: 'Blanco',
       livePreview: 'VISTA PREVIA',
       resetDefaults: 'Restaurar Valores',
+      minimapSection: 'Minimapa',
+      minimapSize: 'Tamaño del minimapa',
+      minimapSmall: 'Pequeño',
+      minimapMedium: 'Mediano',
+      minimapLarge: 'Grande',
+      minimapOpacity: 'Opacidad del minimapa',
+      minimapShowLegend: 'Mostrar leyenda',
+      minimapShowShop: 'Mostrar tienda',
+      minimapShowTreasure: 'Mostrar tesoro',
+      minimapShowFloorNumber: 'Mostrar número de piso',
       close: 'Cerrar',
     },
     pause: {
@@ -295,6 +328,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       shardsLabel: 'Esquirlas de datos',
       activeUpgradesLabel: 'Mejoras activas',
       reloadLabel: 'RECARGA',
+      floorShort: 'P',
+      minimapSimple: 'Simple',
+      minimapExpanded: 'Ampliado',
+      minimapToggleHint: 'Alternar minimapa [Tab]',
     },
     rooms: {
       start: 'Inicio',
@@ -402,6 +439,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       bannerCleared: 'DESPEJADA',
       pedestalUpgrade: 'MEJORA',
       pedestalUpgradeSub: 'Elige 1 de 3',
+      descent: 'DESCENDIENDO AL SIGUIENTE PISO...',
+      portalUsed: 'TELETRANSPORTE',
     },
   },
   en: {
@@ -414,6 +453,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       victories: 'Victories',
       noRecord: 'No records yet',
       langToggle: 'ES / EN',
+    },
+    floors: {
+      1: { name: 'Crypt', banner: 'FLOOR 1 · CRYPT', subtitle: 'Crates and chain-exploding barrels' },
+      2: { name: 'Reactor', banner: 'FLOOR 2 · REACTOR', subtitle: 'Electrified floors and cycling lasers' },
+      3: { name: 'Void', banner: 'FLOOR 3 · VOID', subtitle: 'Dark zones and dimensional portals' },
     },
     armory: {
       title: 'ARMORY & BESTIARY',
@@ -435,6 +479,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         { action: 'Pause', keys: 'P / Esc' },
         { action: 'Mute', keys: 'M' },
         { action: 'Toggle FPS', keys: 'F3' },
+        { action: 'Simple / Expanded Minimap', keys: 'Tab' },
       ],
       enemies: {
         rusher: { name: 'Rusher', role: 'Dashes directly at lethal speed' },
@@ -480,6 +525,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       colorWhite: 'White',
       livePreview: 'LIVE PREVIEW',
       resetDefaults: 'Reset Defaults',
+      minimapSection: 'Minimap',
+      minimapSize: 'Minimap Size',
+      minimapSmall: 'Small',
+      minimapMedium: 'Medium',
+      minimapLarge: 'Large',
+      minimapOpacity: 'Minimap Opacity',
+      minimapShowLegend: 'Show Legend',
+      minimapShowShop: 'Show Shop',
+      minimapShowTreasure: 'Show Treasure',
+      minimapShowFloorNumber: 'Show Floor Number',
       close: 'Close',
     },
     pause: {
@@ -534,6 +589,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       shardsLabel: 'Data Shards',
       activeUpgradesLabel: 'Active upgrades',
       reloadLabel: 'RELOAD',
+      floorShort: 'F',
+      minimapSimple: 'Simple',
+      minimapExpanded: 'Expanded',
+      minimapToggleHint: 'Toggle minimap [Tab]',
     },
     rooms: {
       start: 'Start',
@@ -641,12 +700,22 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       bannerCleared: 'CLEARED',
       pedestalUpgrade: 'UPGRADE',
       pedestalUpgradeSub: 'Choose 1 of 3',
+      descent: 'DESCENDING TO NEXT FLOOR...',
+      portalUsed: 'WARPED',
     },
   },
 };
 
 export function getStrings(lang: Language): I18nStrings {
   return DICTIONARY[lang] ?? DICTIONARY.es;
+}
+
+export function getLocalizedFloor(
+  floor: FloorNumber,
+  lang: Language
+): { name: string; banner: string; subtitle: string } {
+  const strings = getStrings(lang);
+  return strings.floors[floor] ?? strings.floors[1];
 }
 
 export function getLocalizedRoomLabel(type: RoomType, lang: Language): string {

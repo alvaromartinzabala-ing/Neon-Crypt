@@ -10,6 +10,7 @@ import {
   updateProjectiles,
 } from './combat';
 import {
+  COMBAT_LAYOUTS,
   createShopPedestals,
   findClearFloorPoint,
   generateCombatHazards,
@@ -18,6 +19,7 @@ import {
   getNeighborRoom,
   isFloorPointClear,
   isObstacleClearOfDoors,
+  isRoomNavigable,
 } from './dungeon';
 import {
   createEnemy,
@@ -34,6 +36,7 @@ import {
   InteractionContext,
   updatePickups,
   updateRoomHazards,
+  updateRoomPortals,
 } from './interactions';
 import {
   checkDoorTransition,
@@ -74,7 +77,13 @@ import {
   recordRunResult,
   SETTINGS_STORAGE_KEY,
 } from './settings';
-import { getStrings, getLocalizedRoomLabel, getLocalizedWeapon, getLocalizedUpgrade } from './i18n';
+import {
+  getStrings,
+  getLocalizedFloor,
+  getLocalizedRoomLabel,
+  getLocalizedWeapon,
+  getLocalizedUpgrade,
+} from './i18n';
 import { computeScaledShake } from './combat';
 import {
   BeamEffect,
@@ -82,6 +91,7 @@ import {
   EnemyEntity,
   EnemyKind,
   FloorHazard,
+  FloorNumber,
   Obstacle,
   PlayerEntity,
   ProjectileEntity,
@@ -111,6 +121,9 @@ function createTestRoom(): RoomData {
     pickups: [],
     rewardSpawned: false,
     rerollCount: 0,
+    layoutId: 'open',
+    portals: [],
+    darkZones: [],
   };
 }
 
@@ -316,99 +329,127 @@ function createEnemyCallbacks(): EnemyCallbackLog {
   return { callbacks, projectiles, counters };
 }
 
-test('procedural 7x7 dungeon invariants hold across 25 random seeds including Shop & explosive barrels', () => {
+test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 3 floors', () => {
   const dirs: Direction[] = ['north', 'south', 'east', 'west'];
+  const floorNumbers: FloorNumber[] = [1, 2, 3];
+  assert.ok(COMBAT_LAYOUTS.length >= 12, 'At least twelve hand-authored combat layouts');
 
   for (let seed = 1001; seed <= 1025; seed++) {
-    const floor = generateDungeonFloor(seed);
-    assert.equal(floor.gridSize, 7);
-    assert.ok(
-      floor.totalRooms >= 9 && floor.totalRooms <= 12,
-      `Seed ${seed}: expected 9-12 rooms, got ${floor.totalRooms}`
-    );
+    for (const floorNumber of floorNumbers) {
+      const floor = generateDungeonFloor(seed, floorNumber);
+      const expectedTheme = floorNumber === 1 ? 'crypt' : floorNumber === 2 ? 'reactor' : 'void';
+      assert.equal(floor.gridSize, 9, `Seed ${seed} floor ${floorNumber}: expected 9x9 grid`);
+      assert.equal(floor.floorNumber, floorNumber);
+      assert.equal(floor.theme, expectedTheme);
+      assert.ok(
+        floor.totalRooms >= 16 && floor.totalRooms <= 20,
+        `Seed ${seed} floor ${floorNumber}: expected 16-20 rooms, got ${floor.totalRooms}`
+      );
 
-    const startRoom = floor.rooms.get(floor.startKey);
-    assert.ok(startRoom, 'Start room must exist');
-    assert.equal(startRoom.gx, 3);
-    assert.equal(startRoom.gy, 3);
-    assert.equal(startRoom.type, 'start');
-    assert.equal(startRoom.cleared, true);
+      const startRoom = floor.rooms.get(floor.startKey);
+      assert.ok(startRoom, 'Start room must exist');
+      assert.equal(startRoom.gx, 4);
+      assert.equal(startRoom.gy, 4);
+      assert.equal(startRoom.type, 'start');
+      assert.equal(startRoom.cleared, true);
 
-    let bossCount = 0;
-    let treasureCount = 0;
-    let shopCount = 0;
-    let combatCount = 0;
-    let totalBarrels = 0;
-    let maxDist = 0;
+      let bossCount = 0;
+      let treasureCount = 0;
+      let shopCount = 0;
+      let combatCount = 0;
+      let maxDist = 0;
 
-    for (const room of floor.rooms.values()) {
-      assert.ok(room.gx >= 0 && room.gx < 7 && room.gy >= 0 && room.gy < 7);
-      if (room.distance > maxDist) maxDist = room.distance;
-      if (room.type === 'boss') bossCount++;
-      if (room.type === 'treasure') {
-        treasureCount++;
-        assert.ok(
-          room.pedestals.length >= 2,
-          'Treasure room must have upgrade and weapon pedestals'
+      for (const room of floor.rooms.values()) {
+        assert.ok(room.gx >= 0 && room.gx < 9 && room.gy >= 0 && room.gy < 9);
+        assert.equal(
+          isRoomNavigable(room),
+          true,
+          `Seed ${seed} floor ${floorNumber}: room ${room.key} must be navigable`
         );
-      }
-      if (room.type === 'shop') {
-        shopCount++;
-        assert.equal(room.cleared, true, 'Shop room starts cleared');
-        const kinds = new Set(room.pedestals.map((p) => p.kind));
-        assert.ok(kinds.has('shop_heal'), 'Shop must offer heal');
-        assert.ok(kinds.has('shop_shield'), 'Shop must offer energy shield');
-        assert.ok(kinds.has('shop_upgrade'), 'Shop must offer passive upgrade');
-        assert.ok(kinds.has('shop_weapon'), 'Shop must offer special weapon');
-        assert.ok(kinds.has('shop_reroll'), 'Shop must offer reroll terminal');
-        for (const p of room.pedestals) {
-          assert.ok(p.cost > 0, 'All shop pedestals must cost shards');
+        if (room.distance > maxDist) maxDist = room.distance;
+        if (room.type === 'boss') bossCount++;
+        if (room.type === 'treasure') {
+          treasureCount++;
+          assert.ok(
+            room.pedestals.length >= 2,
+            'Treasure room must have upgrade and weapon pedestals'
+          );
+        }
+        if (room.type === 'shop') {
+          shopCount++;
+          assert.equal(room.cleared, true, 'Shop room starts cleared');
+          const kinds = new Set(room.pedestals.map((p) => p.kind));
+          assert.ok(kinds.has('shop_heal'), 'Shop must offer heal');
+          assert.ok(kinds.has('shop_shield'), 'Shop must offer energy shield');
+          assert.ok(kinds.has('shop_upgrade'), 'Shop must offer passive upgrade');
+          assert.ok(kinds.has('shop_weapon'), 'Shop must offer special weapon');
+          assert.ok(kinds.has('shop_reroll'), 'Shop must offer reroll terminal');
+          for (const p of room.pedestals) {
+            assert.ok(p.cost > 0, 'All shop pedestals must cost shards');
+          }
+        }
+        if (room.type === 'combat') {
+          combatCount++;
+          assert.ok(room.spawns.length >= 2, 'Combat room must have enemies');
+        }
+
+        for (const dir of dirs) {
+          if (room.doors[dir]) {
+            const neighbor = getNeighborRoom(floor, room, dir);
+            assert.ok(neighbor, `Room ${room.key} has open ${dir} door with no neighbor`);
+          }
         }
       }
-      if (room.type === 'combat') {
-        combatCount++;
-        assert.ok(room.spawns.length >= 2, 'Combat room must have enemies');
-        totalBarrels += room.obstacles.filter((o) => o.kind === 'barrel').length;
-      }
 
-      for (const dir of dirs) {
-        if (room.doors[dir]) {
+      assert.equal(bossCount, 1, `Seed ${seed} floor ${floorNumber}: expected 1 boss room`);
+      assert.equal(shopCount, 1, `Seed ${seed} floor ${floorNumber}: expected 1 guaranteed shop room`);
+      assert.ok(floor.shopKey.length > 0 && floor.rooms.get(floor.shopKey)?.type === 'shop');
+      assert.equal(
+        treasureCount,
+        2,
+        `Seed ${seed} floor ${floorNumber}: expected 2 treasure rooms, got ${treasureCount}`
+      );
+      assert.ok(
+        combatCount >= 11,
+        `Seed ${seed} floor ${floorNumber}: expected at least 11 combat rooms, got ${combatCount}`
+      );
+
+      const bossRoom = floor.rooms.get(floor.bossKey)!;
+      assert.equal(bossRoom.distance, maxDist, 'Boss room must be at maximum BFS distance from start');
+
+      for (const room of floor.rooms.values()) {
+        if (room.type !== 'combat') continue;
+        for (const dir of dirs) {
           const neighbor = getNeighborRoom(floor, room, dir);
-          assert.ok(neighbor, `Room ${room.key} has open ${dir} door with no neighbor`);
+          if (neighbor && neighbor.type === 'combat') {
+            assert.notEqual(
+              room.layoutId,
+              neighbor.layoutId,
+              `Seed ${seed} floor ${floorNumber}: adjacent combat rooms ${room.key}/${neighbor.key} repeated layout ${room.layoutId}`
+            );
+          }
         }
       }
-    }
 
-    assert.equal(bossCount, 1, `Seed ${seed}: expected 1 boss room`);
-    assert.equal(shopCount, 1, `Seed ${seed}: expected 1 guaranteed shop room`);
-    assert.ok(floor.shopKey.length > 0 && floor.rooms.get(floor.shopKey)?.type === 'shop');
-    assert.ok(
-      treasureCount >= 1 && treasureCount <= 2,
-      `Seed ${seed}: expected 1-2 treasure rooms, got ${treasureCount}`
-    );
-    assert.ok(
-      combatCount >= 5 && combatCount <= 9,
-      `Seed ${seed}: expected 5-9 combat rooms, got ${combatCount}`
-    );
-    assert.ok(totalBarrels >= combatCount, `Seed ${seed}: expected explosive barrels in combat rooms`);
-
-    const bossRoom = floor.rooms.get(floor.bossKey)!;
-    assert.equal(bossRoom.distance, maxDist, 'Boss room must be at maximum BFS distance from start');
-
-    const seen = new Set<string>([floor.startKey]);
-    const queue = [startRoom];
-    while (queue.length > 0) {
-      const curr = queue.shift()!;
-      for (const dir of dirs) {
-        if (!curr.doors[dir]) continue;
-        const next = getNeighborRoom(floor, curr, dir);
-        if (next && !seen.has(next.key)) {
-          seen.add(next.key);
-          queue.push(next);
+      const seen = new Set<string>([floor.startKey]);
+      const queue = [startRoom];
+      while (queue.length > 0) {
+        const curr = queue.shift()!;
+        for (const dir of dirs) {
+          if (!curr.doors[dir]) continue;
+          const next = getNeighborRoom(floor, curr, dir);
+          if (next && !seen.has(next.key)) {
+            seen.add(next.key);
+            queue.push(next);
+          }
         }
       }
+      assert.equal(
+        seen.size,
+        floor.totalRooms,
+        `Seed ${seed} floor ${floorNumber}: all rooms must be connected`
+      );
     }
-    assert.equal(seen.size, floor.totalRooms, `Seed ${seed}: all rooms must be connected`);
   }
 
   const reroll0 = createShopPedestals('3,2', 0, () => 0.25);
@@ -416,6 +457,332 @@ test('procedural 7x7 dungeon invariants hold across 25 random seeds including Sh
   const terminal0 = reroll0.find((p) => p.kind === 'shop_reroll')!;
   const terminal2 = reroll2.find((p) => p.kind === 'shop_reroll')!;
   assert.ok(terminal2.cost > terminal0.cost, 'Shop reroll cost should increase per reroll');
+});
+
+test('floor themes, telegraphed hazards, and void portals behave per floor', () => {
+  const cryptFloor = generateDungeonFloor(2001, 1);
+  assert.equal(cryptFloor.theme, 'crypt');
+  let cryptCombatRooms = 0;
+  for (const room of cryptFloor.rooms.values()) {
+    if (room.type !== 'combat') continue;
+    cryptCombatRooms++;
+    assert.ok(
+      room.obstacles.some((o) => o.kind === 'barrel'),
+      `Crypt combat room ${room.key} must contain explosive barrels`
+    );
+  }
+  assert.ok(cryptCombatRooms > 0, 'Crypt floor must contain combat rooms');
+
+  const reactorFloor = generateDungeonFloor(2002, 2);
+  assert.equal(reactorFloor.theme, 'reactor');
+  let electricSeen = false;
+  let laserSeen = false;
+  for (const room of reactorFloor.rooms.values()) {
+    if (room.type !== 'combat') continue;
+    for (const hazard of room.hazards) {
+      if (hazard.kind === 'electric_floor') {
+        electricSeen = true;
+        assert.ok(hazard.warningDuration > 0, 'Electric floor must have a warning window');
+      } else if (hazard.kind === 'laser_emitter') {
+        laserSeen = true;
+        assert.ok(hazard.warningDuration > 0, 'Laser emitter must have a warning window');
+      }
+    }
+  }
+  assert.equal(electricSeen, true, 'Reactor floor must spawn electric_floor hazards');
+  assert.equal(laserSeen, true, 'Reactor floor must spawn laser_emitter hazards');
+
+  // Electric floors telegraph in warning and only damage during active, respecting dash i-frames.
+  const hazardRoom = createTestRoom();
+  const hazardPlayer = createPlayer();
+  hazardPlayer.x = 340;
+  hazardPlayer.y = 340;
+  hazardPlayer.dashTimer = 0;
+  const electricHazard: FloorHazard = {
+    id: 'reactor-electric',
+    kind: 'electric_floor',
+    x: 300,
+    y: 300,
+    w: 80,
+    h: 80,
+    phase: 'idle',
+    timer: 0.05,
+    idleDuration: 0.4,
+    warningDuration: 0.2,
+    activeDuration: 1.0,
+    hitEnemyIds: [],
+    playerHitCooldown: 0,
+  };
+  hazardRoom.hazards.push(electricHazard);
+
+  const hazardAudio = new ProceduralAudio();
+  let playerHits = 0;
+  const damagePlayerCallback = (amount: number) => {
+    playerHits++;
+    hazardPlayer.stats.hp = Math.max(0, hazardPlayer.stats.hp - amount);
+  };
+  const damageEnemyCallback = () => {};
+
+  updateRoomHazards(
+    hazardRoom,
+    hazardPlayer,
+    [],
+    damagePlayerCallback,
+    damageEnemyCallback,
+    hazardAudio,
+    0.1
+  );
+  assert.equal(electricHazard.phase, 'warning');
+  assert.equal(playerHits, 0, 'Warning phase must telegraph without damaging the player');
+
+  updateRoomHazards(
+    hazardRoom,
+    hazardPlayer,
+    [],
+    damagePlayerCallback,
+    damageEnemyCallback,
+    hazardAudio,
+    0.2
+  );
+  assert.equal(electricHazard.phase, 'active');
+  assert.equal(playerHits, 1, 'Active phase must damage an overlapping player');
+
+  electricHazard.phase = 'active';
+  electricHazard.timer = 1;
+  electricHazard.playerHitCooldown = 0;
+  hazardPlayer.dashTimer = 0.1;
+  updateRoomHazards(
+    hazardRoom,
+    hazardPlayer,
+    [],
+    damagePlayerCallback,
+    damageEnemyCallback,
+    hazardAudio,
+    0.01
+  );
+  assert.equal(playerHits, 1, 'Dashing player should ignore electric floor damage');
+
+  hazardPlayer.dashTimer = 0;
+  electricHazard.playerHitCooldown = 0;
+  updateRoomHazards(
+    hazardRoom,
+    hazardPlayer,
+    [],
+    damagePlayerCallback,
+    damageEnemyCallback,
+    hazardAudio,
+    0.01
+  );
+  assert.equal(playerHits, 2, 'Non-dashing player should take active electric floor damage');
+
+  const voidFloor = generateDungeonFloor(2003, 3);
+  assert.equal(voidFloor.theme, 'void');
+  let voidRoom: RoomData | null = null;
+  for (const room of voidFloor.rooms.values()) {
+    if (room.type !== 'combat') continue;
+    assert.ok(room.darkZones.length >= 2, `Void combat room ${room.key} needs dark zones`);
+    assert.equal(room.portals.length, 2, `Void combat room ${room.key} needs a portal pair`);
+    if (!voidRoom) voidRoom = room;
+  }
+  assert.ok(voidRoom, 'Void floor must contain combat rooms');
+
+  const harness = createInteractionHarness(['pulse']);
+  harness.ctx.room = voidRoom;
+  const portalA = voidRoom.portals[0];
+  const portalB = voidRoom.portals[1];
+  harness.player.x = portalA.x;
+  harness.player.y = portalA.y;
+
+  const teleported = updateRoomPortals(harness.ctx, 0.02);
+  assert.equal(teleported, true);
+  assert.equal(harness.player.x, portalA.targetX);
+  assert.equal(harness.player.y, portalA.targetY);
+  assert.equal(harness.player.x, portalB.x);
+  assert.equal(harness.player.y, portalB.y);
+  assert.ok(portalA.cooldown > 0, 'Origin portal must enter cooldown');
+  assert.ok(portalB.cooldown > 0, 'Destination portal must enter cooldown');
+
+  const bounced = updateRoomPortals(harness.ctx, 0.02);
+  assert.equal(bounced, false, 'Portal cooldown must prevent an immediate rebound');
+  assert.equal(harness.player.x, portalB.x);
+  assert.equal(harness.player.y, portalB.y);
+});
+
+test('createEnemy scales HP and speed across floors 1, 2, and 3', () => {
+  const kinds: EnemyKind[] = ['rusher', 'shotgunner', 'orbiter', 'boss'];
+  for (const kind of kinds) {
+    const floor1 = createEnemy(1, kind, 0, 0, 1);
+    const floor2 = createEnemy(1, kind, 0, 0, 2);
+    const floor3 = createEnemy(1, kind, 0, 0, 3);
+
+    assert.equal(floor1.hp, floor1.maxHp);
+    assert.ok(floor2.maxHp > floor1.maxHp, `${kind} HP should increase on floor 2`);
+    assert.ok(floor3.maxHp > floor2.maxHp, `${kind} HP should increase on floor 3`);
+    assert.ok(floor2.speed > floor1.speed, `${kind} speed should increase on floor 2`);
+    assert.ok(floor3.speed > floor2.speed, `${kind} speed should increase on floor 3`);
+  }
+});
+
+test('minimap settings clamp opacity, record floor 3, and feed the HUD snapshot', () => {
+  class MockStorage implements Storage {
+    private store = new Map<string, string>();
+    get length(): number {
+      return this.store.size;
+    }
+    clear(): void {
+      this.store.clear();
+    }
+    getItem(key: string): string | null {
+      return this.store.get(key) ?? null;
+    }
+    key(index: number): string | null {
+      return Array.from(this.store.keys())[index] ?? null;
+    }
+    removeItem(key: string): void {
+      this.store.delete(key);
+    }
+    setItem(key: string, value: string): void {
+      this.store.set(key, value);
+    }
+  }
+
+  const storage = new MockStorage();
+  const highOpacity = saveSettings(
+    {
+      ...DEFAULT_SETTINGS,
+      minimapSize: 'large',
+      minimapOpacity: 2.5,
+      minimapShowLegend: false,
+      minimapShowShop: false,
+      minimapShowTreasure: false,
+      minimapShowFloorNumber: false,
+    },
+    storage
+  );
+  assert.equal(highOpacity.minimapSize, 'large');
+  assert.equal(highOpacity.minimapOpacity, 1, 'Opacity above 1 clamps to 1');
+  assert.equal(highOpacity.minimapShowLegend, false);
+  assert.equal(highOpacity.minimapShowShop, false);
+  assert.equal(highOpacity.minimapShowTreasure, false);
+  assert.equal(highOpacity.minimapShowFloorNumber, false);
+
+  const lowOpacity = saveSettings({ ...DEFAULT_SETTINGS, minimapOpacity: -1 }, storage);
+  assert.equal(lowOpacity.minimapOpacity, 0.3, 'Opacity below 0.3 clamps to 0.3');
+
+  storage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({
+      minimapSize: 'small',
+      minimapOpacity: 0.05,
+      minimapShowLegend: true,
+      minimapShowShop: false,
+      minimapShowTreasure: false,
+      minimapShowFloorNumber: true,
+    })
+  );
+  const loaded = loadSettings(storage);
+  assert.equal(loaded.minimapSize, 'small');
+  assert.equal(loaded.minimapOpacity, 0.3);
+  assert.equal(loaded.minimapShowLegend, true);
+  assert.equal(loaded.minimapShowShop, false);
+  assert.equal(loaded.minimapShowTreasure, false);
+  assert.equal(loaded.minimapShowFloorNumber, true);
+
+  storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ minimapSize: 'huge', minimapOpacity: 0.75 }));
+  const invalidSize = loadSettings(storage);
+  assert.equal(invalidSize.minimapSize, DEFAULT_SETTINGS.minimapSize);
+  assert.equal(invalidSize.minimapOpacity, 0.75);
+
+  const record = recordRunResult(4, 12, false, storage, 3);
+  assert.equal(record.bestFloor, 3, 'The fifth argument records the floor reached');
+
+  const floor = generateDungeonFloor(3003, 3);
+  const startRoom = floor.rooms.get(floor.startKey);
+  assert.ok(startRoom);
+  const hudHarness = createCombatHarness();
+  const snapshot = buildHudSnapshot({
+    phase: 'playing',
+    floor,
+    currentRoom: startRoom,
+    player: hudHarness.player,
+    enemies: hudHarness.enemies,
+    bossGhostHp: 0,
+    doorsLocked: false,
+    upgradeStacks: new Map(),
+    upgradeChoices: [],
+    runStats: hudHarness.ctx.runStats,
+    muted: false,
+    bannerText: null,
+    bannerTone: 'info',
+    settings: { ...DEFAULT_SETTINGS, language: 'en', minimapSize: 'large' },
+    minimapExpanded: true,
+  });
+  assert.equal(snapshot.floorNumber, 3);
+  assert.equal(snapshot.totalFloors, 3);
+  assert.equal(snapshot.floorTheme, 'void');
+  assert.equal(snapshot.minimapExpanded, true);
+});
+
+test('getLocalizedFloor covers floors 1-3 in ES and EN and minimap i18n keys exist', () => {
+  const floorNumbers: FloorNumber[] = [1, 2, 3];
+  const expectedEsNames = ['Cripta', 'Reactor', 'Vacío'];
+  const expectedEnNames = ['Crypt', 'Reactor', 'Void'];
+
+  for (let i = 0; i < floorNumbers.length; i++) {
+    const floorNumber = floorNumbers[i];
+    const esFloor = getLocalizedFloor(floorNumber, 'es');
+    const enFloor = getLocalizedFloor(floorNumber, 'en');
+    assert.equal(esFloor.name, expectedEsNames[i]);
+    assert.equal(enFloor.name, expectedEnNames[i]);
+    assert.ok(esFloor.banner.length > 0 && enFloor.banner.length > 0);
+    assert.ok(esFloor.subtitle.length > 0 && enFloor.subtitle.length > 0);
+    assert.notEqual(esFloor.banner, enFloor.banner);
+    assert.notEqual(esFloor.subtitle, enFloor.subtitle);
+  }
+
+  const esStr = getStrings('es');
+  const enStr = getStrings('en');
+
+  assert.ok(esStr.settings.minimapSection.length > 0 && enStr.settings.minimapSection.length > 0);
+  assert.ok(esStr.settings.minimapSize.length > 0 && enStr.settings.minimapSize.length > 0);
+  assert.ok(esStr.settings.minimapSmall.length > 0 && enStr.settings.minimapSmall.length > 0);
+  assert.ok(esStr.settings.minimapMedium.length > 0 && enStr.settings.minimapMedium.length > 0);
+  assert.ok(esStr.settings.minimapLarge.length > 0 && enStr.settings.minimapLarge.length > 0);
+  assert.ok(esStr.settings.minimapOpacity.length > 0 && enStr.settings.minimapOpacity.length > 0);
+  assert.ok(esStr.settings.minimapShowLegend.length > 0 && enStr.settings.minimapShowLegend.length > 0);
+  assert.ok(esStr.settings.minimapShowShop.length > 0 && enStr.settings.minimapShowShop.length > 0);
+  assert.ok(esStr.settings.minimapShowTreasure.length > 0 && enStr.settings.minimapShowTreasure.length > 0);
+  assert.ok(
+    esStr.settings.minimapShowFloorNumber.length > 0 &&
+      enStr.settings.minimapShowFloorNumber.length > 0
+  );
+
+  assert.notEqual(esStr.settings.minimapSize, enStr.settings.minimapSize);
+  assert.notEqual(esStr.settings.minimapSmall, enStr.settings.minimapSmall);
+  assert.notEqual(esStr.settings.minimapMedium, enStr.settings.minimapMedium);
+  assert.notEqual(esStr.settings.minimapLarge, enStr.settings.minimapLarge);
+  assert.notEqual(esStr.settings.minimapOpacity, enStr.settings.minimapOpacity);
+  assert.notEqual(esStr.settings.minimapShowLegend, enStr.settings.minimapShowLegend);
+  assert.notEqual(esStr.settings.minimapShowShop, enStr.settings.minimapShowShop);
+  assert.notEqual(esStr.settings.minimapShowTreasure, enStr.settings.minimapShowTreasure);
+  assert.notEqual(esStr.settings.minimapShowFloorNumber, enStr.settings.minimapShowFloorNumber);
+
+  assert.ok(esStr.hud.minimapLabel.length > 0 && enStr.hud.minimapLabel.length > 0);
+  assert.ok(esStr.hud.minimapLegendTreasure.length > 0 && enStr.hud.minimapLegendTreasure.length > 0);
+  assert.ok(esStr.hud.minimapLegendShop.length > 0 && enStr.hud.minimapLegendShop.length > 0);
+  assert.ok(esStr.hud.minimapLegendBoss.length > 0 && enStr.hud.minimapLegendBoss.length > 0);
+  assert.ok(esStr.hud.minimapSimple.length > 0 && enStr.hud.minimapSimple.length > 0);
+  assert.ok(esStr.hud.minimapExpanded.length > 0 && enStr.hud.minimapExpanded.length > 0);
+  assert.ok(esStr.hud.minimapToggleHint.length > 0 && enStr.hud.minimapToggleHint.length > 0);
+  assert.ok(esStr.hud.floorShort.length > 0 && enStr.hud.floorShort.length > 0);
+
+  assert.notEqual(esStr.hud.minimapLabel, enStr.hud.minimapLabel);
+  assert.notEqual(esStr.hud.minimapLegendTreasure, enStr.hud.minimapLegendTreasure);
+  assert.notEqual(esStr.hud.minimapLegendShop, enStr.hud.minimapLegendShop);
+  assert.notEqual(esStr.hud.minimapLegendBoss, enStr.hud.minimapLegendBoss);
+  assert.notEqual(esStr.hud.minimapExpanded, enStr.hud.minimapExpanded);
+  assert.notEqual(esStr.hud.minimapToggleHint, enStr.hud.minimapToggleHint);
+  assert.notEqual(esStr.hud.floorShort, enStr.hud.floorShort);
 });
 
 test('2-weapon inventory supports equipping, ammo refill, replacing slot 2, and cycling', () => {
@@ -1704,8 +2071,10 @@ test('common enemies (rusher, shotgunner, orbiter) never seek cover and instead 
   const shotgunner = createEnemy(2, 'shotgunner', 600, 330);
   shotgunner.attackCooldown = 5.0;
   shotgunner.strafeTimer = 5.0;
-  const orbiter = createEnemy(3, 'orbiter', 600, 330);
+  shotgunner.strafeDir = 1;
+  const orbiter = createEnemy(3, 'orbiter', 600, 380);
   orbiter.attackCooldown = 5.0;
+  orbiter.strafeDir = 1;
   const log = createEnemyCallbacks();
 
   for (let step = 0; step < 15; step++) {
@@ -1714,7 +2083,7 @@ test('common enemies (rusher, shotgunner, orbiter) never seek cover and instead 
   assert.equal(shotgunner.aiState, 'flank');
   assert.equal(orbiter.aiState, 'flank');
   assert.ok(Math.abs(shotgunner.y - 330) > 10, 'shotgunner should flank laterally');
-  assert.ok(Math.abs(orbiter.y - 330) > 10, 'orbiter should flank laterally');
+  assert.ok(Math.abs(orbiter.y - 380) > 10, 'orbiter should flank laterally');
 });
 
 test('difficult enemies (sniper, predictor, hex_caster) use cover max 2s consecutively with pause cooldown', () => {

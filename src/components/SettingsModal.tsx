@@ -1,5 +1,5 @@
 import React from 'react';
-import { GameSettings, RETICLE_COLORS, ScreenShakePreset, ReticleShape, ReticleColorId } from '../game/settings';
+import { GameSettings, RETICLE_COLORS, ScreenShakePreset, ReticleShape, ReticleColorId, MinimapSize } from '../game/settings';
 import { getStrings } from '../game/i18n';
 
 interface SettingsModalProps {
@@ -387,6 +387,139 @@ export function SettingsModal({
               <div className="w-14 h-14 flex items-center justify-center rounded bg-slate-900 border border-slate-800 shadow-inner">
                 {renderReticleSvg(settings.reticleShape, RETICLE_COLORS[settings.reticleColor])}
               </div>
+            </div>
+          </div>
+
+          {/* Minimap Section */}
+          <div className="space-y-4 pt-2 border-t border-slate-800/80">
+            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+              {t.minimapSection}
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs text-slate-400">{t.minimapSize}</div>
+              <div className="flex gap-2">
+                {[
+                  { size: 'small' as MinimapSize, label: t.minimapSmall },
+                  { size: 'medium' as MinimapSize, label: t.minimapMedium },
+                  { size: 'large' as MinimapSize, label: t.minimapLarge },
+                ].map((item) => (
+                  <button
+                    key={item.size}
+                    type="button"
+                    onMouseEnter={onPlayHover}
+                    onClick={() => {
+                      onPlayClick();
+                      onUpdate({ minimapSize: item.size });
+                    }}
+                    className={`flex-1 py-2 px-3 rounded text-xs font-medium transition-all border ${
+                      settings.minimapSize === item.size
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                        : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-300">{t.minimapOpacity}</span>
+                <span className="font-mono text-sky-400">
+                  {Math.round(settings.minimapOpacity * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0.3"
+                max="1"
+                step="0.05"
+                value={settings.minimapOpacity}
+                onChange={(e) => {
+                  onUpdate({ minimapOpacity: parseFloat(e.target.value) });
+                }}
+                onMouseUp={onPlaySample}
+                onTouchEnd={onPlaySample}
+                className="w-full accent-sky-400 bg-slate-800 h-2 rounded cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-slate-300">{t.minimapShowLegend}</span>
+              <button
+                type="button"
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  onUpdate({ minimapShowLegend: !settings.minimapShowLegend });
+                }}
+                className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
+                  settings.minimapShowLegend
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                }`}
+              >
+                {settings.minimapShowLegend ? t.on : t.off}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-slate-300">{t.minimapShowShop}</span>
+              <button
+                type="button"
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  onUpdate({ minimapShowShop: !settings.minimapShowShop });
+                }}
+                className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
+                  settings.minimapShowShop
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                }`}
+              >
+                {settings.minimapShowShop ? t.on : t.off}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-slate-300">{t.minimapShowTreasure}</span>
+              <button
+                type="button"
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  onUpdate({ minimapShowTreasure: !settings.minimapShowTreasure });
+                }}
+                className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
+                  settings.minimapShowTreasure
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                }`}
+              >
+                {settings.minimapShowTreasure ? t.on : t.off}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-slate-300">{t.minimapShowFloorNumber}</span>
+              <button
+                type="button"
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  onUpdate({ minimapShowFloorNumber: !settings.minimapShowFloorNumber });
+                }}
+                className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
+                  settings.minimapShowFloorNumber
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                }`}
+              >
+                {settings.minimapShowFloorNumber ? t.on : t.off}
+              </button>
             </div>
           </div>
         </div>

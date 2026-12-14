@@ -779,7 +779,43 @@ export class ProceduralAudio {
     });
   }
 
-  public playTrapActivate(kind: 'spikes' | 'laser_emitter' = 'spikes'): void {
+  public playTrapActivate(
+    kind: 'spikes' | 'laser_emitter' | 'electric_floor' = 'spikes'
+  ): void {
+    if (kind === 'electric_floor') {
+      this.playNoise({
+        filterType: 'bandpass',
+        q: 3.2,
+        startFreq: this.jitter(5400, 0.06),
+        endFreq: 1600,
+        gain: 0.17,
+        duration: 0.15,
+      });
+      this.playNoise({
+        filterType: 'highpass',
+        startFreq: 3200,
+        endFreq: 900,
+        gain: 0.1,
+        duration: 0.09,
+        delay: 0.06,
+      });
+      this.playTone({
+        type: 'sawtooth',
+        startFreq: this.jitter(120, 0.06),
+        endFreq: 54,
+        gain: 0.13,
+        duration: 0.24,
+      });
+      this.playTone({
+        type: 'square',
+        startFreq: this.jitter(1680, 0.08),
+        endFreq: 720,
+        gain: 0.06,
+        duration: 0.07,
+        delay: 0.02,
+      });
+      return;
+    }
     if (kind === 'laser_emitter') {
       this.playTone({
         type: 'sine',

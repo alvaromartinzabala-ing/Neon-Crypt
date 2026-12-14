@@ -1,13 +1,17 @@
 import {
+  DarkZone,
   Direction,
   DungeonFloor,
   EnemyKind,
   EnemySpawnSpec,
   FloorHazard,
+  FloorNumber,
+  FloorTheme,
   Obstacle,
   ObstacleKind,
   Pedestal,
   RoomData,
+  RoomPortal,
   RoomType,
   UpgradeId,
   Vec2,
@@ -16,7 +20,12 @@ import {
 } from './types';
 import { ALL_UPGRADE_IDS, UPGRADE_CATALOG } from './upgrades';
 import { rollSpecialWeaponId, WEAPON_CATALOG } from './weapons';
-import { circleIntersectsRect, rectIntersectsRect } from './physics';
+import {
+  circleIntersectsRect,
+  getEntryPositionForDoor,
+  getOppositeDirection,
+  rectIntersectsRect,
+} from './physics';
 
 export function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -41,6 +50,209 @@ const DIR_OFFSETS: ReadonlyArray<{ dir: Direction; opp: Direction; dx: number; d
   { dir: 'west', opp: 'east', dx: -1, dy: 0 },
 ];
 
+type LayoutObstacleTuple = readonly [number, number, number, number, ObstacleKind];
+
+interface CombatLayoutDefinition {
+  id: string;
+  obstacles: ReadonlyArray<LayoutObstacleTuple>;
+}
+
+/**
+ * Fourteen hand-authored combat silhouettes. Coordinates are offsets from the
+ * room center; every room receives one of them before obstacles are placed.
+ */
+export const COMBAT_LAYOUTS: ReadonlyArray<CombatLayoutDefinition> = [
+  {
+    id: 'pillars_quad',
+    obstacles: [
+      [-230, -130, 64, 64, 'pillar'],
+      [166, -130, 64, 64, 'pillar'],
+      [-230, 66, 64, 64, 'pillar'],
+      [166, 66, 64, 64, 'pillar'],
+      [-60, 0, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'diagonal_bastions',
+    obstacles: [
+      [-230, -120, 72, 56, 'pillar'],
+      [158, 64, 72, 56, 'pillar'],
+      [-140, -120, 48, 56, 'crate'],
+      [92, 64, 48, 56, 'crate'],
+      [-190, 90, 34, 34, 'urn'],
+      [156, -120, 34, 34, 'urn'],
+      [40, -16, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'central_monolith',
+    obstacles: [
+      [-44, -44, 88, 88, 'pillar'],
+      [-28, -175, 56, 48, 'crate'],
+      [-28, 127, 56, 48, 'crate'],
+      [-250, -20, 34, 34, 'urn'],
+      [216, -20, 34, 34, 'urn'],
+      [-250, 110, 48, 56, 'crate'],
+      [202, 110, 48, 56, 'crate'],
+    ],
+  },
+  {
+    id: 'corridor_cross',
+    obstacles: [
+      [-22, -160, 44, 110, 'low_cover'],
+      [-22, 50, 44, 110, 'low_cover'],
+      [-230, -22, 110, 44, 'low_cover'],
+      [120, -22, 110, 44, 'low_cover'],
+      [-300, -140, 56, 56, 'crate'],
+      [244, 84, 56, 56, 'crate'],
+      [-300, 84, 56, 56, 'crate'],
+      [244, -140, 56, 56, 'crate'],
+    ],
+  },
+  {
+    id: 'twin_corridors',
+    obstacles: [
+      [-250, -150, 48, 120, 'pillar'],
+      [-250, 30, 48, 120, 'pillar'],
+      [202, -150, 48, 120, 'pillar'],
+      [202, 30, 48, 120, 'pillar'],
+      [-70, -160, 40, 90, 'low_cover'],
+      [-70, 70, 40, 90, 'low_cover'],
+      [30, -160, 40, 90, 'low_cover'],
+      [30, 70, 40, 90, 'low_cover'],
+      [-200, -22, 40, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'islands_quartet',
+    obstacles: [
+      [-300, -160, 64, 64, 'pillar'],
+      [-214, -155, 44, 44, 'crate'],
+      [236, -160, 64, 64, 'pillar'],
+      [150, -155, 44, 44, 'crate'],
+      [-300, 96, 64, 64, 'pillar'],
+      [-214, 101, 44, 44, 'crate'],
+      [236, 96, 64, 64, 'pillar'],
+      [150, 101, 44, 44, 'crate'],
+    ],
+  },
+  {
+    id: 'outer_ring',
+    obstacles: [
+      [-310, -190, 60, 56, 'pillar'],
+      [250, -190, 60, 56, 'pillar'],
+      [-310, 134, 60, 56, 'pillar'],
+      [250, 134, 60, 56, 'pillar'],
+      [-150, -190, 48, 46, 'crate'],
+      [102, -190, 48, 46, 'crate'],
+      [-150, 144, 48, 46, 'crate'],
+      [102, 144, 48, 46, 'crate'],
+      [0, -190, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'inner_ring',
+    obstacles: [
+      [-32, -190, 64, 56, 'pillar'],
+      [134, -120, 56, 64, 'pillar'],
+      [134, 56, 56, 64, 'pillar'],
+      [-32, 134, 64, 56, 'pillar'],
+      [-190, -120, 56, 64, 'pillar'],
+      [-190, 56, 56, 64, 'pillar'],
+      [-120, -60, 44, 44, 'crate'],
+      [76, -60, 44, 44, 'crate'],
+      [76, 16, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'asymmetric_sweep',
+    obstacles: [
+      [-280, -170, 70, 60, 'pillar'],
+      [-140, -80, 48, 48, 'crate'],
+      [10, -10, 44, 44, 'barrel'],
+      [130, 80, 56, 48, 'crate'],
+      [250, 150, 64, 56, 'pillar'],
+      [-40, 120, 40, 80, 'low_cover'],
+      [170, -150, 40, 80, 'low_cover'],
+    ],
+  },
+  {
+    id: 'zigzag_chicanes',
+    obstacles: [
+      [-300, -170, 120, 34, 'low_cover'],
+      [-40, -120, 120, 34, 'low_cover'],
+      [180, -70, 120, 34, 'low_cover'],
+      [-290, 40, 120, 34, 'low_cover'],
+      [-60, 90, 120, 34, 'low_cover'],
+      [170, 140, 120, 34, 'low_cover'],
+      [-230, -20, 44, 44, 'barrel'],
+      [120, 20, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'bunker_corners',
+    obstacles: [
+      [-330, -200, 74, 70, 'pillar'],
+      [-236, -200, 54, 70, 'crate'],
+      [252, -200, 74, 70, 'pillar'],
+      [162, -200, 54, 70, 'crate'],
+      [-330, 130, 74, 70, 'pillar'],
+      [-236, 130, 54, 70, 'crate'],
+      [252, 130, 74, 70, 'pillar'],
+      [162, 130, 54, 70, 'crate'],
+      [-40, -22, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'split_bridge',
+    obstacles: [
+      [-330, -170, 70, 340, 'low_cover'],
+      [260, -170, 70, 340, 'low_cover'],
+      [-150, -160, 70, 60, 'pillar'],
+      [80, -160, 70, 60, 'pillar'],
+      [-150, 100, 70, 60, 'pillar'],
+      [80, 100, 70, 60, 'pillar'],
+      [0, -10, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'spiral_alcoves',
+    obstacles: [
+      [-280, -180, 60, 60, 'pillar'],
+      [-160, -180, 60, 60, 'pillar'],
+      [-40, -180, 60, 60, 'pillar'],
+      [140, -120, 60, 60, 'pillar'],
+      [140, -20, 60, 60, 'pillar'],
+      [140, 80, 60, 60, 'pillar'],
+      [-40, 140, 60, 60, 'pillar'],
+      [-160, 140, 60, 60, 'pillar'],
+      [-280, 140, 60, 60, 'pillar'],
+      [-40, 40, 44, 44, 'barrel'],
+      [40, 40, 44, 44, 'barrel'],
+    ],
+  },
+  {
+    id: 'gauntlet_lane',
+    obstacles: [
+      [-330, -140, 60, 120, 'pillar'],
+      [-330, 60, 60, 120, 'pillar'],
+      [-120, -140, 48, 100, 'crate'],
+      [-120, 60, 48, 100, 'crate'],
+      [100, -140, 48, 100, 'crate'],
+      [100, 60, 48, 100, 'crate'],
+      [280, -140, 60, 120, 'pillar'],
+      [280, 60, 60, 120, 'pillar'],
+      [-200, -22, 44, 44, 'barrel'],
+      [0, -22, 44, 44, 'barrel'],
+      [200, -22, 44, 44, 'barrel'],
+    ],
+  },
+];
+
+const COMBAT_LAYOUT_IDS: ReadonlyArray<string> = COMBAT_LAYOUTS.map((layout) => layout.id);
+
+const NAV_STEP = 16;
+
 function createEmptyRoom(gx: number, gy: number): RoomData {
   return {
     gx,
@@ -60,6 +272,9 @@ function createEmptyRoom(gx: number, gy: number): RoomData {
     pickups: [],
     rewardSpawned: false,
     rerollCount: 0,
+    layoutId: 'open',
+    portals: [],
+    darkZones: [],
   };
 }
 
@@ -352,136 +567,308 @@ export function createShopPedestals(
   ];
 }
 
-function generateCombatObstacles(roomKeyStr: string, rng: () => number, doors: Record<Direction, boolean>): Obstacle[] {
+/**
+ * Door entry points are the interior positions where an actor appears after
+ * entering through each open door.
+ */
+export function getDoorEntryPoints(doors: Record<Direction, boolean>): Vec2[] {
+  const points: Vec2[] = [];
+  const directions: ReadonlyArray<Direction> = ['north', 'south', 'east', 'west'];
+  for (let i = 0; i < directions.length; i++) {
+    const dir = directions[i];
+    if (!doors[dir]) continue;
+    points.push(getEntryPositionForDoor(getOppositeDirection(dir)));
+  }
+  return points;
+}
+
+function isNavigablePoint(x: number, y: number, obstacles: Obstacle[], clearance: number): boolean {
+  const margin = WORLD.WALL_THICKNESS + 1;
+  if (
+    x < margin ||
+    x > WORLD.ROOM_WIDTH - margin ||
+    y < margin ||
+    y > WORLD.ROOM_HEIGHT - margin
+  ) {
+    return false;
+  }
+  for (let i = 0; i < obstacles.length; i++) {
+    if (circleIntersectsRect(x, y, clearance, obstacles[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * Flood-fills a 16px navigation lattice inside the room. Every active door
+ * entry and every supplied point must belong to the same walkable component.
+ */
+export function areRoomPointsReachable(
+  obstacles: Obstacle[],
+  doors: Record<Direction, boolean>,
+  points: ReadonlyArray<Vec2>,
+  clearance = 17
+): boolean {
+  const doorPoints = getDoorEntryPoints(doors);
+  if (doorPoints.length === 0 && points.length === 0) return true;
+
+  const minX = WORLD.WALL_THICKNESS + 1;
+  const minY = WORLD.WALL_THICKNESS + 1;
+  const maxX = WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 1;
+  const maxY = WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 1;
+  const cols = Math.floor((maxX - minX) / NAV_STEP) + 1;
+  const rows = Math.floor((maxY - minY) / NAV_STEP) + 1;
+  const total = cols * rows;
+  const walkable = new Uint8Array(total);
+
+  for (let row = 0; row < rows; row++) {
+    const y = minY + row * NAV_STEP;
+    for (let col = 0; col < cols; col++) {
+      const x = minX + col * NAV_STEP;
+      let clear = true;
+      for (let i = 0; i < obstacles.length; i++) {
+        if (circleIntersectsRect(x, y, clearance, obstacles[i])) {
+          clear = false;
+          break;
+        }
+      }
+      walkable[row * cols + col] = clear ? 1 : 0;
+    }
+  }
+
+  const nearestNode = (px: number, py: number): number => {
+    const baseCol = Math.round((px - minX) / NAV_STEP);
+    const baseRow = Math.round((py - minY) / NAV_STEP);
+    let best = -1;
+    let bestDistSq = Number.POSITIVE_INFINITY;
+    for (let dr = -6; dr <= 6; dr++) {
+      const row = baseRow + dr;
+      if (row < 0 || row >= rows) continue;
+      for (let dc = -6; dc <= 6; dc++) {
+        const col = baseCol + dc;
+        if (col < 0 || col >= cols) continue;
+        const idx = row * cols + col;
+        if (walkable[idx] === 0) continue;
+        const dx = minX + col * NAV_STEP - px;
+        const dy = minY + row * NAV_STEP - py;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          best = idx;
+        }
+      }
+    }
+    return best;
+  };
+
+  const targets: Vec2[] = [];
+  for (let i = 0; i < doorPoints.length; i++) targets.push(doorPoints[i]);
+  for (let i = 0; i < points.length; i++) targets.push(points[i]);
+
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    if (!isNavigablePoint(target.x, target.y, obstacles, clearance)) return false;
+  }
+
+  const startPoint = doorPoints[0] ?? { x: WORLD.ROOM_WIDTH / 2, y: WORLD.ROOM_HEIGHT / 2 };
+  const startIdx = nearestNode(startPoint.x, startPoint.y);
+  if (startIdx < 0) return false;
+
+  const visited = new Uint8Array(total);
+  const queue: number[] = [startIdx];
+  visited[startIdx] = 1;
+  let head = 0;
+
+  while (head < queue.length) {
+    const idx = queue[head++];
+    const col = idx % cols;
+    const row = (idx - col) / cols;
+
+    if (col > 0) {
+      const next = idx - 1;
+      if (walkable[next] === 1 && visited[next] === 0) {
+        visited[next] = 1;
+        queue.push(next);
+      }
+    }
+    if (col + 1 < cols) {
+      const next = idx + 1;
+      if (walkable[next] === 1 && visited[next] === 0) {
+        visited[next] = 1;
+        queue.push(next);
+      }
+    }
+    if (row > 0) {
+      const next = idx - cols;
+      if (walkable[next] === 1 && visited[next] === 0) {
+        visited[next] = 1;
+        queue.push(next);
+      }
+    }
+    if (row + 1 < rows) {
+      const next = idx + cols;
+      if (walkable[next] === 1 && visited[next] === 0) {
+        visited[next] = 1;
+        queue.push(next);
+      }
+    }
+  }
+
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    const idx = nearestNode(target.x, target.y);
+    if (idx < 0 || visited[idx] === 0) return false;
+  }
+
+  return true;
+}
+
+export function isRoomNavigable(room: RoomData): boolean {
+  const points: Vec2[] = [];
+  for (let i = 0; i < room.spawns.length; i++) {
+    points.push({ x: room.spawns[i].x, y: room.spawns[i].y });
+  }
+  for (let i = 0; i < room.pedestals.length; i++) {
+    points.push({ x: room.pedestals[i].x, y: room.pedestals[i].y });
+  }
+  const portals = room.portals ?? [];
+  for (let i = 0; i < portals.length; i++) {
+    points.push({ x: portals[i].x, y: portals[i].y });
+  }
+  return areRoomPointsReachable(room.obstacles, room.doors, points, 17);
+}
+
+function repairRoomReachability(obstacles: Obstacle[], doors: Record<Direction, boolean>): void {
+  const doorPoints = getDoorEntryPoints(doors);
+  let guard = obstacles.length + 24;
+  while (guard-- > 0 && !areRoomPointsReachable(obstacles, doors, doorPoints, 17)) {
+    if (obstacles.length === 0) break;
+    let removeIdx = -1;
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      if (obstacles[i].kind !== 'barrel') {
+        removeIdx = i;
+        break;
+      }
+    }
+    if (removeIdx < 0) removeIdx = obstacles.length - 1;
+    obstacles.splice(removeIdx, 1);
+  }
+}
+
+function generateCombatObstacles(
+  roomKeyStr: string,
+  rng: () => number,
+  doors: Record<Direction, boolean>,
+  layoutId: string,
+  floorNumber: FloorNumber,
+  theme: FloorTheme
+): Obstacle[] {
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
-  const pattern = Math.floor(rng() * 8);
+  const layout = COMBAT_LAYOUTS.find((entry) => entry.id === layoutId) ?? COMBAT_LAYOUTS[0];
   const obstacles: Obstacle[] = [];
   let obstacleIndex = 0;
 
-  const tryPlace = (id: string, x: number, y: number, w: number, h: number, kind: ObstacleKind): boolean => {
+  const canPlace = (x: number, y: number, w: number, h: number): boolean => {
     if (!isObstacleClearOfDoors(x, y, w, h, doors)) return false;
-    for (const o of obstacles) {
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
       if (x < o.x + o.w + 16 && x + w > o.x - 16 && y < o.y + o.h + 16 && y + h > o.y - 16) {
         return false;
       }
     }
-    obstacles.push(createObstacle(`${roomKeyStr}-${id}`, x, y, w, h, kind));
     return true;
   };
 
-  if (pattern === 0) {
-    const pillarPositions = [
-      [cx - 230, cy - 130, 64, 64],
-      [cx + 166, cy - 130, 64, 64],
-      [cx - 230, cy + 66, 64, 64],
-      [cx + 166, cy + 66, 64, 64],
-    ];
-    for (const [x, y, w, h] of pillarPositions) {
-      tryPlace(`p${obstacleIndex++}`, x, y, w, h, 'pillar');
-    }
-    tryPlace(`b${obstacleIndex++}`, cx - 86, cy - 22, 44, 44, 'barrel');
-    tryPlace(`b${obstacleIndex++}`, cx + 42, cy - 22, 44, 44, 'barrel');
-  } else if (pattern === 1) {
-    tryPlace(`p${obstacleIndex++}`, cx - 210, cy - 110, 72, 56, 'pillar');
-    tryPlace(`p${obstacleIndex++}`, cx + 138, cy + 54, 72, 56, 'pillar');
-    tryPlace(`c${obstacleIndex++}`, cx - 130, cy - 110, 48, 56, 'crate');
-    tryPlace(`c${obstacleIndex++}`, cx + 82, cy + 54, 48, 56, 'crate');
-    tryPlace(`u${obstacleIndex++}`, cx - 180, cy + 100, 34, 34, 'urn');
-    tryPlace(`u${obstacleIndex++}`, cx + 160, cy - 140, 34, 34, 'urn');
-    tryPlace(`b${obstacleIndex++}`, cx + 155, cy - 132, 44, 44, 'barrel');
-    tryPlace(`b${obstacleIndex++}`, cx - 199, cy + 88, 44, 44, 'barrel');
-  } else if (pattern === 2) {
-    tryPlace(`p${obstacleIndex++}`, cx - 44, cy - 44, 88, 88, 'pillar');
-    tryPlace(`c${obstacleIndex++}`, cx - 28, cy - 175, 56, 48, 'crate');
-    tryPlace(`c${obstacleIndex++}`, cx - 28, cy + 127, 56, 48, 'crate');
-    tryPlace(`u${obstacleIndex++}`, cx - 250, cy - 20, 34, 34, 'urn');
-    tryPlace(`u${obstacleIndex++}`, cx + 206, cy - 20, 34, 34, 'urn');
-    tryPlace(`b${obstacleIndex++}`, cx - 250, cy - 22, 44, 44, 'barrel');
-    tryPlace(`b${obstacleIndex++}`, cx + 206, cy - 22, 44, 44, 'barrel');
-  } else if (pattern === 3) {
-    tryPlace(`p${obstacleIndex++}`, cx - 250, cy - 145, 64, 56, 'pillar');
-    tryPlace(`p${obstacleIndex++}`, cx + 186, cy + 90, 64, 56, 'pillar');
-    tryPlace(`c${obstacleIndex++}`, cx + 186, cy - 145, 64, 56, 'crate');
-    tryPlace(`c${obstacleIndex++}`, cx - 250, cy + 90, 64, 56, 'crate');
-    tryPlace(`l${obstacleIndex++}`, cx - 22, cy - 120, 84, 30, 'low_cover');
-    tryPlace(`l${obstacleIndex++}`, cx - 22, cy + 76, 84, 30, 'low_cover');
-    tryPlace(`b${obstacleIndex++}`, cx - 22, cy - 22, 44, 44, 'barrel');
-    tryPlace(`b${obstacleIndex++}`, cx - 22, cy + 22, 44, 44, 'barrel');
-  } else if (pattern === 4) {
-    tryPlace(`p${obstacleIndex++}`, cx - 175, cy - 120, 48, 96, 'pillar');
-    tryPlace(`p${obstacleIndex++}`, cx + 127, cy + 24, 48, 96, 'pillar');
-    tryPlace(`c${obstacleIndex++}`, cx - 80, cy - 160, 48, 56, 'crate');
-    tryPlace(`c${obstacleIndex++}`, cx + 180, cy + 120, 48, 56, 'crate');
-    tryPlace(`u${obstacleIndex++}`, cx - 173, cy + 44, 34, 34, 'urn');
-    tryPlace(`u${obstacleIndex++}`, cx + 129, cy - 88, 34, 34, 'urn');
-    tryPlace(`b${obstacleIndex++}`, cx - 173, cy - 80, 44, 44, 'barrel');
-    tryPlace(`b${obstacleIndex++}`, cx + 129, cy + 80, 44, 44, 'barrel');
-  } else if (pattern === 5) {
-    tryPlace(`p${obstacleIndex++}`, cx - 220, cy - 100, 56, 72, 'pillar');
-    tryPlace(`p${obstacleIndex++}`, cx + 164, cy + 28, 56, 72, 'pillar');
-    tryPlace(`l${obstacleIndex++}`, cx - 44, cy - 170, 30, 84, 'low_cover');
-    tryPlace(`l${obstacleIndex++}`, cx + 50, cy + 140, 30, 84, 'low_cover');
-    tryPlace(`c${obstacleIndex++}`, cx - 280, cy - 20, 48, 56, 'crate');
-    tryPlace(`c${obstacleIndex++}`, cx + 230, cy - 20, 48, 56, 'crate');
-    tryPlace(`b${obstacleIndex++}`, cx - 60, cy - 130, 44, 44, 'barrel');
-    tryPlace(`b${obstacleIndex++}`, cx + 70, cy + 100, 44, 44, 'barrel');
-  } else if (pattern === 6) {
-    tryPlace(`p${obstacleIndex++}`, cx - 44, cy - 120, 88, 56, 'pillar');
-    tryPlace(`p${obstacleIndex++}`, cx - 44, cy + 64, 88, 56, 'pillar');
-    tryPlace(`c${obstacleIndex++}`, cx - 260, cy - 140, 48, 56, 'crate');
-    tryPlace(`c${obstacleIndex++}`, cx + 210, cy + 100, 48, 56, 'crate');
-    tryPlace(`u${obstacleIndex++}`, cx - 280, cy + 80, 34, 34, 'urn');
-    tryPlace(`u${obstacleIndex++}`, cx + 230, cy - 160, 34, 34, 'urn');
-    tryPlace(`b${obstacleIndex++}`, cx - 20, cy - 22, 44, 44, 'barrel');
-    tryPlace(`b${obstacleIndex++}`, cx - 20, cy + 22, 44, 44, 'barrel');
-  } else {
-    tryPlace(`p${obstacleIndex++}`, cx - 280, cy - 160, 56, 56, 'pillar');
-    tryPlace(`p${obstacleIndex++}`, cx + 224, cy + 104, 56, 56, 'pillar');
-    tryPlace(`c${obstacleIndex++}`, cx + 224, cy - 160, 48, 56, 'crate');
-    tryPlace(`c${obstacleIndex++}`, cx - 280, cy + 104, 48, 56, 'crate');
-    tryPlace(`l${obstacleIndex++}`, cx - 44, cy - 170, 84, 30, 'low_cover');
-    tryPlace(`l${obstacleIndex++}`, cx + 44, cy + 140, 84, 30, 'low_cover');
-    tryPlace(`u${obstacleIndex++}`, cx - 180, cy + 140, 34, 34, 'urn');
-    tryPlace(`u${obstacleIndex++}`, cx + 180, cy - 140, 34, 34, 'urn');
-    tryPlace(`b${obstacleIndex++}`, cx - 22, cy + 150, 44, 44, 'barrel');
+  const tryPlace = (
+    id: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    kind: ObstacleKind
+  ): boolean => {
+    if (!canPlace(x, y, w, h)) return false;
+    obstacles.push(createObstacle(`${roomKeyStr}-${id}-${obstacleIndex++}`, x, y, w, h, kind));
+    return true;
+  };
+
+  for (let i = 0; i < layout.obstacles.length; i++) {
+    const spec = layout.obstacles[i];
+    tryPlace(layout.id, cx + spec[0], cy + spec[1], spec[2], spec[3], spec[4]);
   }
 
-  const hasBarrel = obstacles.some((o) => o.kind === 'barrel');
-  if (!hasBarrel) {
-    const barrelSpots: ReadonlyArray<[number, number]> = [
-      [cx - 22, cy - 22],
-      [cx - 22, cy + 22],
-      [cx + 22, cy - 22],
-      [cx + 22, cy + 22],
-      [cx - 297, cy - 162],
-      [cx + 253, cy - 162],
-      [cx - 297, cy + 118],
-      [cx + 253, cy + 118],
-      [cx - 22, cy - 182],
-      [cx - 22, cy + 138],
-      [cx - 202, cy - 22],
-      [cx + 158, cy - 22],
-    ];
-    let placedBarrel = false;
-    for (let i = 0; i < barrelSpots.length && !placedBarrel; i++) {
-      placedBarrel = tryPlace(
-        `b${obstacleIndex++}`,
-        barrelSpots[i][0],
-        barrelSpots[i][1],
-        44,
-        44,
-        'barrel'
-      );
+  repairRoomReachability(obstacles, doors);
+
+  const cryptDensity = floorNumber === 1 || theme === 'crypt';
+  if (cryptDensity) {
+    const extraCount = 3 + Math.floor(rng() * 3);
+    const margin = WORLD.WALL_THICKNESS + 42;
+    let placed = 0;
+    let attempts = 0;
+    while (placed < extraCount && attempts < 140) {
+      attempts++;
+      const u = (rng() + attempts * 0.6180339887498949) % 1;
+      const v = (rng() + attempts * 0.4142135623730951) % 1;
+      const w = 36 + Math.floor(rng() * 20);
+      const h = 36 + Math.floor(rng() * 20);
+      const spanX = WORLD.ROOM_WIDTH - margin * 2 - w;
+      const spanY = WORLD.ROOM_HEIGHT - margin * 2 - h;
+      if (spanX <= 0 || spanY <= 0) continue;
+      const x = margin + u * spanX;
+      const y = margin + v * spanY;
+      const kind: ObstacleKind = rng() < 0.5 ? 'crate' : 'urn';
+      if (tryPlace('extra', x, y, w, h, kind)) placed++;
     }
-    if (!placedBarrel) {
-      const inset = WORLD.WALL_THICKNESS + 30;
-      for (let by = inset; by <= WORLD.ROOM_HEIGHT - inset - 44 && !placedBarrel; by += 56) {
-        for (let bx = inset; bx <= WORLD.ROOM_WIDTH - inset - 44 && !placedBarrel; bx += 56) {
-          placedBarrel = tryPlace(`b${obstacleIndex++}`, bx, by, 44, 44, 'barrel');
-        }
+    repairRoomReachability(obstacles, doors);
+  }
+
+  const targetBarrels = cryptDensity ? 2 : 1;
+  const barrelPositions: Vec2[] = [];
+  const barrelInset = WORLD.WALL_THICKNESS + 58;
+  for (let y = barrelInset; y <= WORLD.ROOM_HEIGHT - barrelInset - 44; y += 44) {
+    for (let x = barrelInset; x <= WORLD.ROOM_WIDTH - barrelInset - 44; x += 44) {
+      barrelPositions.push({ x, y });
+    }
+  }
+  for (let i = barrelPositions.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = barrelPositions[i];
+    barrelPositions[i] = barrelPositions[j];
+    barrelPositions[j] = tmp;
+  }
+
+  const countBarrels = (): number =>
+    obstacles.reduce((count, obstacle) => count + (obstacle.kind === 'barrel' ? 1 : 0), 0);
+
+  const scanForBarrels = (): number => {
+    let added = 0;
+    const doorPoints = getDoorEntryPoints(doors);
+    for (let i = 0; i < barrelPositions.length; i++) {
+      if (countBarrels() >= targetBarrels) break;
+      const pos = barrelPositions[i];
+      if (!canPlace(pos.x, pos.y, 44, 44)) continue;
+      const candidate = createObstacle(`${roomKeyStr}-barrel-${obstacleIndex++}`, pos.x, pos.y, 44, 44, 'barrel');
+      const next = obstacles.concat(candidate);
+      if (!areRoomPointsReachable(next, doors, doorPoints, 17)) continue;
+      obstacles.push(candidate);
+      added++;
+    }
+    return added;
+  };
+
+  let barrelAdded = scanForBarrels();
+  let fallbackGuard = Math.min(obstacles.length, 8);
+  while (barrelAdded === 0 && countBarrels() === 0 && fallbackGuard-- > 0) {
+    let removeIdx = -1;
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      if (obstacles[i].kind !== 'barrel') {
+        removeIdx = i;
+        break;
       }
     }
+    if (removeIdx < 0) break;
+    obstacles.splice(removeIdx, 1);
+    barrelAdded = scanForBarrels();
   }
 
   return obstacles;
@@ -517,31 +904,80 @@ function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, bool
   return obstacles;
 }
 
+function buildEnemyPool(floorNumber: FloorNumber, distance: number): EnemyKind[] {
+  if (floorNumber === 3) {
+    const pool: EnemyKind[] = [
+      'rusher',
+      'rusher',
+      'sniper',
+      'shotgunner',
+      'orbiter',
+      'shieldbearer',
+      'predictor',
+      'predictor',
+      'hex_caster',
+      'hex_caster',
+    ];
+    if (distance >= 4) pool.push('shieldbearer', 'predictor');
+    return pool;
+  }
+  if (floorNumber === 2) {
+    const pool: EnemyKind[] = [
+      'rusher',
+      'sniper',
+      'shotgunner',
+      'orbiter',
+      'orbiter',
+      'shieldbearer',
+      'shieldbearer',
+      'predictor',
+      'predictor',
+      'hex_caster',
+    ];
+    if (distance >= 4) pool.push('orbiter', 'shieldbearer');
+    return pool;
+  }
+  const pool: EnemyKind[] = ['rusher', 'rusher', 'sniper', 'shotgunner'];
+  if (distance >= 2) pool.push('orbiter', 'shieldbearer');
+  if (distance >= 3) pool.push('predictor');
+  if (distance >= 5) pool.push('hex_caster');
+  return pool;
+}
+
 export function generateCombatSpawns(
   distance: number,
   obstacles: Obstacle[],
   rng: () => number,
   hazards: FloorHazard[] = [],
-  doors?: Record<Direction, boolean>
+  doors?: Record<Direction, boolean>,
+  floorNumber: FloorNumber = 1,
+  portals: RoomPortal[] = []
 ): EnemySpawnSpec[] {
-  const count = Math.min(7, 3 + Math.floor(distance * 0.85) + (rng() > 0.55 ? 1 : 0));
-  const pool: EnemyKind[] = ['rusher', 'rusher', 'sniper', 'shotgunner'];
-  if (distance >= 2) {
-    pool.push('orbiter', 'orbiter', 'shieldbearer');
-  }
-  if (distance >= 3) {
-    pool.push('predictor', 'hex_caster', 'shieldbearer');
-  }
-  if (distance >= 4) {
-    pool.push('predictor', 'hex_caster', 'orbiter');
-  }
+  const resolvedDoors: Record<Direction, boolean> = doors ?? {
+    north: false,
+    south: false,
+    east: false,
+    west: false,
+  };
+  const count =
+    floorNumber === 2
+      ? 4 + Math.floor(rng() * 4)
+      : floorNumber === 3
+        ? 5 + Math.floor(rng() * 4)
+        : 3 + Math.floor(rng() * 4);
+  const pool = buildEnemyPool(floorNumber, distance);
 
   const isValidSpawn = (sx: number, sy: number): boolean => {
-    if (!isFloorPointClear(sx, sy, obstacles, 34, doors)) return false;
+    if (!isFloorPointClear(sx, sy, obstacles, 34, resolvedDoors)) return false;
     for (let i = 0; i < hazards.length; i++) {
       if (circleIntersectsRect(sx, sy, 34, hazards[i])) return false;
     }
-    return true;
+    for (let i = 0; i < portals.length; i++) {
+      if (Math.hypot(sx - portals[i].x, sy - portals[i].y) < portals[i].radius + 30) {
+        return false;
+      }
+    }
+    return areRoomPointsReachable(obstacles, resolvedDoors, [{ x: sx, y: sy }], 17);
   };
 
   const anchors: Array<[number, number]> = [
@@ -557,23 +993,57 @@ export function generateCombatSpawns(
     [710, 475],
     [710, 185],
     [370, 475],
+    [300, 300],
+    [780, 300],
+    [300, 360],
+    [780, 360],
+    [420, 150],
+    [660, 150],
+    [420, 510],
+    [660, 510],
+    [180, 250],
+    [900, 250],
+    [180, 410],
+    [900, 410],
+    [540, 120],
+    [540, 540],
   ];
 
   for (let i = anchors.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
-    [anchors[i], anchors[j]] = [anchors[j], anchors[i]];
+    const tmp = anchors[i];
+    anchors[i] = anchors[j];
+    anchors[j] = tmp;
   }
 
   const spawns: EnemySpawnSpec[] = [];
-  for (let i = 0; i < anchors.length; i++) {
-    if (spawns.length >= count) break;
+  const addSpawn = (sx: number, sy: number): void => {
+    for (let i = 0; i < spawns.length; i++) {
+      if (Math.hypot(spawns[i].x - sx, spawns[i].y - sy) < 34) return;
+    }
+    const kind = pool[Math.floor(rng() * pool.length)] ?? 'rusher';
+    spawns.push({ kind, x: sx, y: sy });
+  };
+
+  for (let i = 0; i < anchors.length && spawns.length < count; i++) {
     const ax = anchors[i][0];
     const ay = anchors[i][1];
     const sx = ax + (rng() - 0.5) * 40;
     const sy = ay + (rng() - 0.5) * 32;
     if (!isValidSpawn(sx, sy)) continue;
-    const kind = pool[Math.floor(rng() * pool.length)];
-    spawns.push({ kind, x: sx, y: sy });
+    addSpawn(sx, sy);
+  }
+
+  let attempts = 0;
+  while (spawns.length < count && attempts < 420) {
+    attempts++;
+    const u = (rng() + attempts * 0.6180339887498949) % 1;
+    const v = (rng() + attempts * 0.4142135623730951) % 1;
+    const inset = WORLD.WALL_THICKNESS + 70;
+    const sx = inset + u * (WORLD.ROOM_WIDTH - inset * 2);
+    const sy = inset + v * (WORLD.ROOM_HEIGHT - inset * 2);
+    if (!isValidSpawn(sx, sy)) continue;
+    addSpawn(sx, sy);
   }
 
   if (spawns.length < 2) {
@@ -591,8 +1061,7 @@ export function generateCombatSpawns(
       const fx = fallbackPoints[i][0];
       const fy = fallbackPoints[i][1];
       if (!isValidSpawn(fx, fy)) continue;
-      const kind = pool[Math.floor(rng() * pool.length)];
-      spawns.push({ kind, x: fx, y: fy });
+      addSpawn(fx, fy);
     }
   }
 
@@ -600,9 +1069,7 @@ export function generateCombatSpawns(
     const inset = WORLD.WALL_THICKNESS + 70;
     for (let gy = inset; gy <= WORLD.ROOM_HEIGHT - inset && spawns.length < 2; gy += 64) {
       for (let gx = inset; gx <= WORLD.ROOM_WIDTH - inset && spawns.length < 2; gx += 64) {
-        if (isValidSpawn(gx, gy)) {
-          spawns.push({ kind: 'rusher', x: gx, y: gy });
-        }
+        if (isValidSpawn(gx, gy)) addSpawn(gx, gy);
       }
     }
   }
@@ -614,12 +1081,24 @@ export function generateCombatHazards(
   roomKeyStr: string,
   obstacles: Obstacle[],
   doors: Record<Direction, boolean>,
-  rng: () => number
+  rng: () => number,
+  theme: FloorTheme = 'crypt',
+  floorNumber: FloorNumber = 1
 ): FloorHazard[] {
-  if (rng() > 0.75) return [];
+  const resolvedTheme: FloorTheme =
+    floorNumber === 2 ? 'reactor' : floorNumber === 3 ? 'void' : theme;
+
+  let count: number;
+  if (resolvedTheme === 'reactor') {
+    count = 2 + Math.floor(rng() * 3);
+  } else if (resolvedTheme === 'void') {
+    count = 1 + Math.floor(rng() * 3);
+  } else {
+    count = Math.floor(rng() * 3);
+  }
+  if (count <= 0) return [];
 
   const hazards: FloorHazard[] = [];
-  const count = 1 + Math.floor(rng() * 3);
   const wallMargin = WORLD.WALL_THICKNESS + 8;
   const minX = wallMargin;
   const maxX = WORLD.ROOM_WIDTH - wallMargin;
@@ -652,34 +1131,62 @@ export function generateCombatHazards(
     return true;
   };
 
+  const chooseKind = (index: number): FloorHazard['kind'] => {
+    if (resolvedTheme === 'reactor') {
+      if (index === 0) return 'electric_floor';
+      if (index === 1) return 'laser_emitter';
+      return rng() < 0.55 ? 'electric_floor' : 'laser_emitter';
+    }
+    if (resolvedTheme === 'void') {
+      if (index === 0) return 'laser_emitter';
+      if (index === 1) return 'spikes';
+      return rng() < 0.5 ? 'laser_emitter' : 'spikes';
+    }
+    return rng() < 0.5 ? 'spikes' : 'laser_emitter';
+  };
+
   let attempts = 0;
-  while (hazards.length < count && attempts < 160) {
+  while (hazards.length < count && attempts < 360) {
     attempts++;
-    const isLaser = rng() < 0.45;
+    const kind = chooseKind(hazards.length);
     let w: number;
     let h: number;
     let orientation: FloorHazard['orientation'];
-    if (isLaser) {
+    let idleDuration = 2.1;
+    let warningDuration = resolvedTheme === 'crypt' ? 0.85 : 0.9;
+    let activeDuration = 1.1;
+
+    if (kind === 'electric_floor') {
+      w = 84 + rng() * 30;
+      h = 64 + rng() * 22;
+      orientation = undefined;
+      idleDuration = 2.0;
+      warningDuration = 0.9;
+      activeDuration = 1.05;
+    } else if (kind === 'laser_emitter') {
       const vertical = rng() < 0.5;
       w = vertical ? 18 : 160;
       h = vertical ? 160 : 18;
       orientation = vertical ? 'vertical' : 'horizontal';
+      warningDuration = resolvedTheme === 'crypt' ? 0.85 : 0.9;
     } else {
       w = 58;
       h = 58;
       orientation = undefined;
     }
 
+    const u = (rng() + attempts * 0.6180339887498949) % 1;
+    const v = (rng() + attempts * 0.4142135623730951) % 1;
     const spanX = Math.max(0, maxX - minX - w);
     const spanY = Math.max(0, maxY - minY - h);
-    const x = minX + rng() * spanX;
-    const y = minY + rng() * spanY;
+    const x = minX + u * spanX;
+    const y = minY + v * spanY;
     if (!isClear(x, y, w, h)) continue;
 
     const idx = hazards.length;
     hazards.push({
       id: `${roomKeyStr}-hz-${idx}`,
-      kind: isLaser ? 'laser_emitter' : 'spikes',
+      kind,
       x,
       y,
       w,
@@ -687,9 +1194,9 @@ export function generateCombatHazards(
       orientation,
       phase: 'idle',
       timer: 0.35 + idx * 0.55 + rng() * 0.35,
-      idleDuration: 2.1,
-      warningDuration: 0.85,
-      activeDuration: 1.1,
+      idleDuration,
+      warningDuration,
+      activeDuration,
       hitEnemyIds: [],
       playerHitCooldown: 0,
     });
@@ -698,14 +1205,103 @@ export function generateCombatHazards(
   return hazards;
 }
 
+function generateVoidPortals(
+  roomKeyStr: string,
+  obstacles: Obstacle[],
+  hazards: FloorHazard[],
+  doors: Record<Direction, boolean>,
+  rng: () => number
+): RoomPortal[] {
+  const positions: Vec2[] = [];
+  const margin = WORLD.WALL_THICKNESS + 58;
+
+  const isCandidateClear = (x: number, y: number): boolean => {
+    if (!isFloorPointClear(x, y, obstacles, 30, doors)) return false;
+    for (let i = 0; i < hazards.length; i++) {
+      if (circleIntersectsRect(x, y, 26, hazards[i])) return false;
+    }
+    for (let i = 0; i < positions.length; i++) {
+      if (Math.hypot(x - positions[i].x, y - positions[i].y) < 150) return false;
+    }
+    return areRoomPointsReachable(
+      obstacles,
+      doors,
+      positions.concat([{ x, y }]),
+      17
+    );
+  };
+
+  let attempts = 0;
+  while (positions.length < 2 && attempts < 900) {
+    attempts++;
+    const u = (rng() + attempts * 0.6180339887498949) % 1;
+    const v = (rng() + attempts * 0.4142135623730951) % 1;
+    const x = margin + u * (WORLD.ROOM_WIDTH - margin * 2);
+    const y = margin + v * (WORLD.ROOM_HEIGHT - margin * 2);
+    if (!isCandidateClear(x, y)) continue;
+    positions.push({ x, y });
+  }
+
+  if (positions.length < 2) return [];
+
+  const pairId = `${roomKeyStr}-portal-pair`;
+  return [
+    {
+      id: `${roomKeyStr}-portal-a`,
+      pairId,
+      x: positions[0].x,
+      y: positions[0].y,
+      targetX: positions[1].x,
+      targetY: positions[1].y,
+      radius: 22,
+      color: '#c084fc',
+      cooldown: 0,
+    },
+    {
+      id: `${roomKeyStr}-portal-b`,
+      pairId,
+      x: positions[1].x,
+      y: positions[1].y,
+      targetX: positions[0].x,
+      targetY: positions[0].y,
+      radius: 22,
+      color: '#c084fc',
+      cooldown: 0,
+    },
+  ];
+}
+
+function generateVoidDarkZones(roomKeyStr: string, rng: () => number): DarkZone[] {
+  const count = 2 + (rng() < 0.5 ? 0 : 1);
+  const baseXs = count === 2 ? [0.3, 0.7] : [0.25, 0.5, 0.75];
+  const zones: DarkZone[] = [];
+  for (let i = 0; i < count; i++) {
+    const radius = 130 + rng() * 45;
+    const rawX = WORLD.ROOM_WIDTH * (baseXs[i] + (rng() - 0.5) * 0.12);
+    const rawY = WORLD.ROOM_HEIGHT * (0.45 + (rng() - 0.5) * 0.3);
+    const x = Math.max(
+      WORLD.WALL_THICKNESS + radius * 0.3,
+      Math.min(WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - radius * 0.3, rawX)
+    );
+    const y = Math.max(
+      WORLD.WALL_THICKNESS + radius * 0.3,
+      Math.min(WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - radius * 0.3, rawY)
+    );
+    zones.push({ id: `${roomKeyStr}-dark-${i}`, x, y, radius });
+  }
+  return zones;
+}
 
 export function generateDungeonFloor(
-  seed: number = Math.floor(Math.random() * 1_000_000)
+  seed: number = Math.floor(Math.random() * 1_000_000),
+  floorNumber: FloorNumber = 1
 ): DungeonFloor {
+  const theme: FloorTheme =
+    floorNumber === 2 ? 'reactor' : floorNumber === 3 ? 'void' : 'crypt';
   const rng = createSeededRng(seed);
   const gridSize = WORLD.GRID_SIZE;
   const center = Math.floor(gridSize / 2);
-  const targetRooms = 10 + Math.floor(rng() * 3);
+  const targetRooms = 16 + Math.floor(rng() * 5);
 
   const rooms = new Map<string, RoomData>();
   const startKey = roomKey(center, center);
@@ -719,8 +1315,12 @@ export function generateDungeonFloor(
   const frontier: RoomData[] = [startRoom];
   let safety = 0;
 
-  while (rooms.size < targetRooms && safety < 500) {
+  while (rooms.size < targetRooms && safety < 4000) {
     safety++;
+    if (frontier.length === 0) {
+      const allRooms = Array.from(rooms.values());
+      frontier.push(allRooms[Math.floor(rng() * allRooms.length)] ?? startRoom);
+    }
     const pickIdx =
       rng() < 0.65 ? frontier.length - 1 : Math.floor(rng() * frontier.length);
     const current = frontier[pickIdx] ?? startRoom;
@@ -742,20 +1342,31 @@ export function generateDungeonFloor(
     });
 
     if (candidates.length === 0) {
-      if (frontier.length > 1) {
-        frontier.splice(pickIdx, 1);
-      } else {
-        const allRooms = Array.from(rooms.values());
-        const fallback = allRooms[Math.floor(rng() * allRooms.length)];
-        frontier.push(fallback);
-      }
+      frontier.splice(pickIdx, 1);
       continue;
     }
 
-    const chosen = candidates[Math.floor(rng() * candidates.length)];
+    const chosen = candidates[Math.floor(rng() * candidates.length)] ?? candidates[0];
     const nextRoom = createEmptyRoom(current.gx + chosen.dx, current.gy + chosen.dy);
     rooms.set(nextRoom.key, nextRoom);
     frontier.push(nextRoom);
+  }
+
+  let fillSafety = 0;
+  while (rooms.size < targetRooms && fillSafety < targetRooms * 12) {
+    fillSafety++;
+    const allRooms = Array.from(rooms.values());
+    const current = allRooms[Math.floor(rng() * allRooms.length)] ?? startRoom;
+    const candidates = DIR_OFFSETS.filter(({ dx, dy }) => {
+      const nx = current.gx + dx;
+      const ny = current.gy + dy;
+      if (nx < 0 || ny < 0 || nx >= gridSize || ny >= gridSize) return false;
+      return !rooms.has(roomKey(nx, ny));
+    });
+    if (candidates.length === 0) continue;
+    const chosen = candidates[Math.floor(rng() * candidates.length)] ?? candidates[0];
+    const nextRoom = createEmptyRoom(current.gx + chosen.dx, current.gy + chosen.dy);
+    rooms.set(nextRoom.key, nextRoom);
   }
 
   for (const room of rooms.values()) {
@@ -794,16 +1405,16 @@ export function generateDungeonFloor(
 
   const nonStartRooms = Array.from(rooms.values()).filter((r) => r.key !== startKey);
 
-  // 1. Boss room: farthest room from start
+  // 1. Boss room: farthest room from start (maximum BFS distance).
   nonStartRooms.sort((a, b) => {
     if (b.distance !== a.distance) return b.distance - a.distance;
     return getDegree(a) - getDegree(b);
   });
-  const bossRoom = nonStartRooms[0];
+  const bossRoom = nonStartRooms[0] ?? startRoom;
   bossRoom.type = 'boss';
   const bossKey = bossRoom.key;
 
-  // 2. Guaranteed Shop room
+  // 2. Guaranteed shop room.
   const shopCandidates = nonStartRooms
     .filter((r) => r.key !== bossKey)
     .sort((a, b) => {
@@ -811,16 +1422,16 @@ export function generateDungeonFloor(
       if (degDiff !== 0) return degDiff;
       return Math.abs(a.distance - 2) - Math.abs(b.distance - 2);
     });
-  const shopRoom = shopCandidates[0];
+  const shopRoom = shopCandidates[0] ?? startRoom;
   shopRoom.type = 'shop';
   shopRoom.cleared = true;
   shopRoom.pedestals = createShopPedestals(shopRoom.key, 0, rng);
   const shopKey = shopRoom.key;
 
-  // 3. 1-2 Treasure rooms
+  // 3. Two treasure rooms when the floor is large enough.
   const desiredTreasures = rooms.size >= 12 ? 2 : 1;
   const treasureCandidates = nonStartRooms
-    .filter((r) => r.key !== bossKey && r.key !== shopKey)
+    .filter((r) => r.key !== bossKey && r.key !== shopKey && r.type !== 'treasure')
     .sort((a, b) => {
       const degDiff = getDegree(a) - getDegree(b);
       if (degDiff !== 0) return degDiff;
@@ -830,6 +1441,7 @@ export function generateDungeonFloor(
   const treasureKeys: string[] = [];
   for (let i = 0; i < desiredTreasures && i < treasureCandidates.length; i++) {
     const tr = treasureCandidates[i];
+    if (tr.type !== 'combat') continue;
     tr.type = 'treasure';
     tr.cleared = true;
     const weaponId = rollSpecialWeaponId(undefined, rng);
@@ -867,17 +1479,64 @@ export function generateDungeonFloor(
     treasureKeys.push(tr.key);
   }
 
-  // 4. Populate combat & boss rooms
+  // 4. Assign layouts, excluding already-assigned orthogonal combat neighbors.
+  const layoutUsage = new Map<string, number>();
+  for (let i = 0; i < COMBAT_LAYOUT_IDS.length; i++) {
+    layoutUsage.set(COMBAT_LAYOUT_IDS[i], 0);
+  }
+
+  for (const room of rooms.values()) {
+    if (room.type !== 'combat') continue;
+    const forbidden = new Set<string>();
+    for (const { dx, dy } of DIR_OFFSETS) {
+      const neighbor = rooms.get(roomKey(room.gx + dx, room.gy + dy));
+      if (neighbor && neighbor.type === 'combat' && neighbor.layoutId !== 'open') {
+        forbidden.add(neighbor.layoutId);
+      }
+    }
+    const available = COMBAT_LAYOUT_IDS.filter((id) => !forbidden.has(id));
+    const pool = available.length > 0 ? available : COMBAT_LAYOUT_IDS;
+    let minUsage = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < pool.length; i++) {
+      minUsage = Math.min(minUsage, layoutUsage.get(pool[i]) ?? 0);
+    }
+    const leastUsed = pool.filter((id) => (layoutUsage.get(id) ?? 0) === minUsage);
+    const chosen = leastUsed[Math.floor(rng() * leastUsed.length)] ?? pool[0] ?? 'open';
+    room.layoutId = chosen;
+    layoutUsage.set(chosen, (layoutUsage.get(chosen) ?? 0) + 1);
+  }
+
+  // 5. Populate combat & boss rooms.
   for (const room of rooms.values()) {
     if (room.type === 'combat') {
-      room.obstacles = generateCombatObstacles(room.key, rng, room.doors);
-      room.hazards = generateCombatHazards(room.key, room.obstacles, room.doors, rng);
+      room.obstacles = generateCombatObstacles(
+        room.key,
+        rng,
+        room.doors,
+        room.layoutId,
+        floorNumber,
+        theme
+      );
+      room.hazards = generateCombatHazards(
+        room.key,
+        room.obstacles,
+        room.doors,
+        rng,
+        theme,
+        floorNumber
+      );
+      if (floorNumber === 3) {
+        room.portals = generateVoidPortals(room.key, room.obstacles, room.hazards, room.doors, rng);
+        room.darkZones = generateVoidDarkZones(room.key, rng);
+      }
       room.spawns = generateCombatSpawns(
         room.distance,
         room.obstacles,
         rng,
         room.hazards,
-        room.doors
+        room.doors,
+        floorNumber,
+        room.portals
       );
     } else if (room.type === 'boss') {
       room.obstacles = generateBossObstacles(room.key, room.doors);
@@ -907,6 +1566,8 @@ export function generateDungeonFloor(
     shopKey,
     treasureKeys,
     totalRooms: rooms.size,
+    floorNumber,
+    theme,
   };
 }
 

@@ -9,6 +9,9 @@ export type GamePhase =
 
 export type Direction = 'north' | 'south' | 'east' | 'west';
 
+export type FloorNumber = 1 | 2 | 3;
+export type FloorTheme = 'crypt' | 'reactor' | 'void';
+
 export type RoomType = 'start' | 'combat' | 'treasure' | 'shop' | 'boss';
 
 export type EnemyKind =
@@ -141,8 +144,27 @@ export interface BeamEffect {
   points?: Vec2[];
 }
 
-export type FloorHazardKind = 'spikes' | 'laser_emitter';
+export type FloorHazardKind = 'spikes' | 'laser_emitter' | 'electric_floor';
 export type FloorHazardPhase = 'idle' | 'warning' | 'active';
+
+export interface RoomPortal {
+  id: string;
+  pairId: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  radius: number;
+  color: string;
+  cooldown: number;
+}
+
+export interface DarkZone {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+}
 
 export interface FloorHazard {
   id: string;
@@ -202,6 +224,9 @@ export interface RoomData {
   pickups: PickupEntity[];
   rewardSpawned: boolean;
   rerollCount: number;
+  layoutId: string;
+  portals: RoomPortal[];
+  darkZones: DarkZone[];
 }
 
 export interface DungeonFloor {
@@ -213,6 +238,8 @@ export interface DungeonFloor {
   shopKey: string;
   treasureKeys: string[];
   totalRooms: number;
+  floorNumber: FloorNumber;
+  theme: FloorTheme;
 }
 
 export interface PlayerStats {
@@ -468,6 +495,10 @@ export interface HudSnapshot {
   settings: GameSettings;
   fps: number;
   records: PlayerRecords;
+  floorNumber: FloorNumber;
+  totalFloors: number;
+  floorTheme: FloorTheme;
+  minimapExpanded: boolean;
 }
 
 export const WORLD = {
@@ -475,10 +506,56 @@ export const WORLD = {
   ROOM_HEIGHT: 660,
   WALL_THICKNESS: 46,
   DOOR_WIDTH: 112,
-  GRID_SIZE: 7,
+  GRID_SIZE: 9,
+  TOTAL_FLOORS: 3,
   TILE_SIZE: 60,
   MAX_DT: 0.05,
 } as const;
+
+export const FLOOR_THEME_PALETTES: Record<
+  FloorTheme,
+  {
+    floor: string;
+    grid: string;
+    wallFill: string;
+    wallEdge: string;
+    pillar: string;
+    pillarEdge: string;
+    accent: string;
+    hazardAccent: string;
+  }
+> = {
+  crypt: {
+    floor: '#0d111a',
+    grid: '#121622',
+    wallFill: '#111726',
+    wallEdge: '#2dd4bf',
+    pillar: '#182235',
+    pillarEdge: '#38bdf8',
+    accent: '#34d399',
+    hazardAccent: '#f43f5e',
+  },
+  reactor: {
+    floor: '#121417',
+    grid: '#1b2026',
+    wallFill: '#1e252d',
+    wallEdge: '#fbbf24',
+    pillar: '#2a333d',
+    pillarEdge: '#22d3ee',
+    accent: '#22d3ee',
+    hazardAccent: '#fbbf24',
+  },
+  void: {
+    floor: '#0b0718',
+    grid: '#140c2b',
+    wallFill: '#1a1035',
+    wallEdge: '#a855f7',
+    pillar: '#241445',
+    pillarEdge: '#e879f9',
+    accent: '#f472b6',
+    hazardAccent: '#e879f9',
+  },
+};
 
 export const COLORS = {
   BG: '#090b10',

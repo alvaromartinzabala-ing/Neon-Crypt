@@ -18,6 +18,7 @@ export interface InputCallbacks {
   onResumeFocus: () => void;
   onResizeCanvas: (width: number, height: number, dpr: number) => void;
   onToggleFps?: () => void;
+  onToggleMinimap?: () => void;
   isModalOpen?: () => boolean;
 }
 
@@ -128,6 +129,14 @@ export class InputController {
 
     const phase = this.cb.getPhase();
     if (phase === 'title') {
+      return;
+    }
+
+    if (phase === 'playing' && code === 'Tab') {
+      e.preventDefault();
+      if (!e.repeat && !this.cb.isModalOpen?.()) {
+        this.cb.onToggleMinimap?.();
+      }
       return;
     }
 

@@ -1,5 +1,6 @@
-import type { HudSnapshot, MinimapRoomCell, WeaponHudSlot } from '../game/types';
-import { getLocalizedRoomLabel, getStrings } from '../game/i18n';
+import type { HudSnapshot, FloorNumber, FloorTheme, MinimapRoomCell, WeaponHudSlot } from '../game/types';
+import { getLocalizedFloor, getLocalizedRoomLabel, getStrings } from '../game/i18n';
+import { GameSettings, Language, MinimapSize } from '../game/settings';
 import {
   HeartSocketIcon,
   PauseIcon,
@@ -17,18 +18,31 @@ interface GameHudProps {
   onTeleportRoom: (roomKey: string) => void;
   onSelectWeapon: (slotIndex: number) => void;
   onToggleDamageNumbers?: () => void;
+  onToggleMinimap?: () => void;
 }
 
 function Minimap({
   cells,
   gridSize,
   onTeleportRoom,
+  onToggleMinimap,
   language,
+  minimapExpanded,
+  floorNumber,
+  totalFloors,
+  floorTheme,
+  settings,
 }: {
   cells: MinimapRoomCell[];
   gridSize: number;
   onTeleportRoom: (roomKey: string) => void;
-  language: 'es' | 'en';
+  onToggleMinimap?: () => void;
+  language: Language;
+  minimapExpanded: boolean;
+  floorNumber: FloorNumber;
+  totalFloors: number;
+  floorTheme: FloorTheme;
+  settings: GameSettings;
 }) {
   const strings = getStrings(language).hud;
   const cellMap = new Map<string, MinimapRoomCell>();
@@ -39,37 +53,82 @@ function Minimap({
   const rows: number[] = [];
   for (let y = 0; y < gridSize; y++) rows.push(y);
 
+  // Celdas siempre compactas para que el mapa 9x9 quepa completo en 960x540.
+  const compactSizes: Record<MinimapSize, number> = { small: 7, medium: 9, large: 10 };
+  const expandedSizes: Record<MinimapSize, number> = { small: 9, medium: 11, large: 13 };
+  const cellSize = (minimapExpanded ? expandedSizes : compactSizes)[settings.minimapSize];
+
+  const themeAccent: string = {
+    crypt: 'text-cyan-400',
+    reactor: 'text-amber-400',
+    void: 'text-fuchsia-400',
+  }[floorTheme];
+
   return (
     <div
       className="cyber-hud-cluster rounded-md p-1.5 pointer-events-auto"
+      style={{ opacity: settings.minimapOpacity }}
       aria-label={strings.minimapLabel}
     >
+      <div className="flex items-center justify-between gap-2.5 w-full mb-1 px-0.5">
+        {settings.minimapShowFloorNumber && (
+          <span
+            className={`text-[10px] font-mono text-slate-400 whitespace-nowrap ${themeAccent}`}
+          >
+            {strings.floorShort}{floorNumber}/{totalFloors} ·{' '}
+            {getLocalizedFloor(floorNumber, language).name}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onToggleMinimap?.();
+          }}
+          aria-label={strings.minimapToggleHint}
+          title={strings.minimapToggleHint}
+          className="text-[10px] font-mono whitespace-nowrap text-sky-400 underline underline-offset-2 decoration-sky-400/40 hover:text-sky-300 hover:decoration-sky-300 transition-colors"
+        >
+          [Tab] {minimapExpanded ? strings.minimapExpanded : strings.minimapSimple}
+        </button>
+      </div>
+
       <div
-        className="grid gap-[3px]"
+        className="grid gap-[2px]"
         style={{
-          gridTemplateColumns: `repeat(${gridSize}, 13px)`,
-          gridTemplateRows: `repeat(${gridSize}, 13px)`,
+          gridTemplateColumns: `repeat(${gridSize}, ${cellSize}px)`,
+          gridTemplateRows: `repeat(${gridSize}, ${cellSize}px)`,
         }}
       >
         {rows.map((gy) =>
           rows.map((gx) => {
             const cell = cellMap.get(`${gx},${gy}`);
-            if (!cell) {
+            const discovered = !!cell?.discovered;
+            if (!discovered) {
               return (
                 <div
                   key={`${gx},${gy}`}
-                  className="w-[13px] h-[13px] rounded-[1px] bg-slate-900/40"
+                  style={{ width: cellSize, height: cellSize }}
+                  className="rounded-[1px] bg-slate-900/40"
                 />
               );
             }
 
-            let bg = 'bg-slate-700/70 border-slate-500/70';
-            if (cell.type === 'boss') {
+            // Modo simple: estilo uniforme para salas normales/tienda/tesoro
+            // sin revelar sus iconos ni colores. Solo el jefe se distingue.
+            let bg: string;
+            if (!minimapExpanded && cell.type !== 'boss') {
+              bg = 'bg-slate-700/70 border-slate-500/70';
+            } else if (cell.type === 'boss') {
               bg = 'bg-rose-600/90 border-rose-300';
             } else if (cell.type === 'treasure') {
-              bg = 'bg-amber-400/90 border-amber-200';
+              bg = settings.minimapShowTreasure
+                ? 'bg-amber-400/90 border-amber-200'
+                : 'bg-slate-700/70 border-slate-500/70';
             } else if (cell.type === 'shop') {
-              bg = 'bg-emerald-500/85 border-emerald-200';
+              bg = settings.minimapShowShop
+                ? 'bg-emerald-500/85 border-emerald-200'
+                : 'bg-slate-700/70 border-slate-500/70';
             } else if (cell.type === 'start') {
               bg = 'bg-teal-500/80 border-teal-200';
             } else if (cell.cleared) {
@@ -100,11 +159,16 @@ function Minimap({
 
             const innerGlyph = cell.isCurrent ? (
               <span className="w-[5px] h-[5px] rounded-[1px] bg-white animate-minimap-current" />
-            ) : cell.type === 'shop' ? (
+            ) : minimapExpanded && cell.type === 'shop' && settings.minimapShowShop ? (
               <span className="w-[4px] h-[4px] rotate-45 bg-amber-200" />
+            ) : minimapExpanded && cell.type === 'treasure' && settings.minimapShowTreasure ? (
+              <span className="w-[4px] h-[4px] bg-amber-300" />
             ) : null;
 
-            if (cell.canFastTravel) {
+            const baseClasses = `relative rounded-[2px] border ${bg} flex items-center justify-center`;
+            const cellStyle = { width: cellSize, height: cellSize };
+
+            if (minimapExpanded && cell.canFastTravel) {
               return (
                 <button
                   key={`${gx},${gy}`}
@@ -117,7 +181,8 @@ function Minimap({
                   }}
                   aria-label={`${strings.fastTravelHint} ${label}`}
                   title={`${label} · ${strings.fastTravelHint}`}
-                  className={`relative w-[13px] h-[13px] rounded-[2px] border ${bg} flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-sky-300 hover:z-10 transition-transform hover:scale-110`}
+                  style={cellStyle}
+                  className={`${baseClasses} cursor-pointer hover:ring-2 hover:ring-sky-300 hover:z-10 transition-transform hover:scale-110`}
                 >
                   {connectors}
                   {innerGlyph}
@@ -128,8 +193,13 @@ function Minimap({
             return (
               <div
                 key={`${gx},${gy}`}
-                className={`relative w-[13px] h-[13px] rounded-[2px] border ${bg} flex items-center justify-center`}
-                title={label}
+                style={cellStyle}
+                className={baseClasses}
+                title={
+                  !minimapExpanded && cell.type !== 'boss'
+                    ? getLocalizedRoomLabel('combat', language)
+                    : label
+                }
               >
                 {connectors}
                 {innerGlyph}
@@ -139,21 +209,26 @@ function Minimap({
         )}
       </div>
 
-      {/* Minimal dot legend */}
-      <div className="mt-1.5 flex items-center justify-between text-[9px] font-mono text-slate-400 px-0.5 leading-none gap-1.5">
-        <span className="flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-[1px] bg-amber-400" />
-          {strings.minimapLegendTreasure}
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-[1px] bg-emerald-400" />
-          {strings.minimapLegendShop}
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-[1px] bg-rose-500" />
-          {strings.minimapLegendBoss}
-        </span>
-      </div>
+      {minimapExpanded && settings.minimapShowLegend && (
+        <div className="mt-1.5 flex items-center justify-between text-[9px] font-mono text-slate-400 px-0.5 leading-none gap-1.5">
+          {settings.minimapShowTreasure && (
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-[1px] bg-amber-400" />
+              {strings.minimapLegendTreasure}
+            </span>
+          )}
+          {settings.minimapShowShop && (
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-[1px] bg-emerald-400" />
+              {strings.minimapLegendShop}
+            </span>
+          )}
+          <span className="flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-[1px] bg-rose-500" />
+            {strings.minimapLegendBoss}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -277,6 +352,7 @@ export function GameHud({
   onTeleportRoom,
   onSelectWeapon,
   onToggleDamageNumbers,
+  onToggleMinimap,
 }: GameHudProps) {
   const strings = getStrings(hud.settings.language).hud;
 
@@ -385,6 +461,12 @@ export function GameHud({
                 <span aria-hidden="true" className="text-slate-600">
                   ·
                 </span>
+                <span className="text-slate-200">
+                  {strings.floorShort}{hud.floorNumber}/{hud.totalFloors}
+                </span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
                 <span>
                   {hud.roomsCleared}/{hud.totalRooms}
                 </span>
@@ -463,12 +545,12 @@ export function GameHud({
 
           {hud.bannerText && !hud.boss && (
             <div
-              className={`mt-2 px-3 py-1 text-xs font-mono tracking-wider hud-text-shadow ${
+              className={`mt-2 px-3 py-1 rounded-md border bg-slate-900/80 text-xs font-mono tracking-wider hud-text-shadow cyber-hud-cluster ${
                 hud.bannerTone === 'danger'
-                  ? 'text-rose-400'
+                  ? 'text-rose-400 border-rose-500/30'
                   : hud.bannerTone === 'gold'
-                    ? 'text-amber-300'
-                    : 'text-teal-300'
+                    ? 'text-amber-300 border-amber-500/30'
+                    : 'text-teal-300 border-teal-500/30'
               }`}
             >
               {hud.bannerText}
@@ -551,7 +633,13 @@ export function GameHud({
             cells={hud.minimap}
             gridSize={hud.gridSize}
             onTeleportRoom={onTeleportRoom}
+            onToggleMinimap={onToggleMinimap}
             language={hud.settings.language}
+            minimapExpanded={hud.minimapExpanded}
+            floorNumber={hud.floorNumber}
+            totalFloors={hud.totalFloors}
+            floorTheme={hud.floorTheme}
+            settings={hud.settings}
           />
         </div>
       </div>

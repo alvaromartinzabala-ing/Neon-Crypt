@@ -520,12 +520,12 @@ export function updateRoomHazards(
       hazard.playerHitCooldown <= 0 &&
       circleIntersectsRect(player.x, player.y, player.radius, hazard)
     ) {
-      const amount = hazard.kind === 'spikes' ? 1 : 2;
+      const amount = hazard.kind === 'laser_emitter' ? 2 : 1;
       onDamagePlayer(amount, sx, sy);
       hazard.playerHitCooldown = 1.0;
     }
 
-    const enemyAmount = hazard.kind === 'spikes' ? 2 : 3;
+    const enemyAmount = hazard.kind === 'laser_emitter' ? 3 : 2;
     for (let e = 0; e < enemies.length; e++) {
       const enemy = enemies[e];
       if (enemy.dying) continue;
@@ -536,4 +536,56 @@ export function updateRoomHazards(
       }
     }
   }
+}
+
+export function updateRoomPortals(ctx: InteractionContext, dt: number): boolean {
+  const portals = ctx.room.portals;
+  if (portals.length === 0) return false;
+
+  const strings = getStrings(ctx.language ?? 'es');
+
+  for (let i = 0; i < portals.length; i++) {
+    const portal = portals[i];
+    if (portal.cooldown > 0) {
+      portal.cooldown = Math.max(0, portal.cooldown - dt);
+    }
+  }
+
+  for (let i = 0; i < portals.length; i++) {
+    const portal = portals[i];
+    if (portal.cooldown > 0) continue;
+
+    const reach = portal.radius + ctx.player.radius * 0.45;
+    if (dist(ctx.player.x, ctx.player.y, portal.x, portal.y) > reach) continue;
+
+    const originX = ctx.player.x;
+    const originY = ctx.player.y;
+
+    ctx.player.x = portal.targetX;
+    ctx.player.y = portal.targetY;
+    ctx.player.vx *= 0.25;
+    ctx.player.vy *= 0.25;
+    ctx.player.invulnTimer = Math.max(ctx.player.invulnTimer, 0.35);
+
+    for (let p = 0; p < portals.length; p++) {
+      if (portals[p].pairId === portal.pairId) {
+        portals[p].cooldown = 1.6;
+      }
+    }
+
+    ctx.particles.ring(originX, originY, portal.color, 16, 0.4);
+    ctx.particles.ring(portal.targetX, portal.targetY, portal.color, 16, 0.4);
+    ctx.audio.playTeleport();
+    ctx.spawnFloatingText(
+      ctx.player.x,
+      ctx.player.y - 18,
+      strings.feedback.portalUsed,
+      portal.color,
+      1.0
+    );
+
+    return true;
+  }
+
+  return false;
 }
