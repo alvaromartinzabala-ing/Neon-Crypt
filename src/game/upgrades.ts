@@ -1,4 +1,4 @@
-import { PlayerStats, UpgradeDefinition, UpgradeId } from './types';
+import { FloorNumber, PlayerStats, UpgradeDefinition, UpgradeId } from './types';
 
 export const UPGRADE_CATALOG: Record<UpgradeId, UpgradeDefinition> = {
   multishot: {
@@ -85,36 +85,71 @@ export function createBasePlayerStats(): PlayerStats {
   };
 }
 
-export function applyUpgradeToStats(stats: PlayerStats, id: UpgradeId): PlayerStats {
+export function applyUpgradeToStats(
+  stats: PlayerStats,
+  id: UpgradeId,
+  previousStacks = 0,
+  floorNumber: FloorNumber = 1
+): PlayerStats {
   const next: PlayerStats = { ...stats };
+  const scale = floorNumber === 1 || previousStacks <= 0 ? 1 : Math.pow(0.5, previousStacks);
 
   switch (id) {
     case 'multishot':
-      next.projectileCount = Math.min(7, next.projectileCount + 1);
-      next.projectileDamage = Math.max(5, Number((next.projectileDamage * 0.9).toFixed(2)));
+      if (scale === 1) {
+        next.projectileCount = Math.min(7, next.projectileCount + 1);
+      } else {
+        const total = (next.extraProjectileChance ?? 0) + scale;
+        const whole = Math.floor(total);
+        next.projectileCount = Math.min(7, next.projectileCount + whole);
+        next.extraProjectileChance = Number((total - whole).toFixed(4));
+      }
+      next.projectileDamage = Math.max(
+        5,
+        Number((next.projectileDamage * (1 - 0.1 * scale)).toFixed(2))
+      );
       break;
-    case 'ricochet':
-      next.ricochetBounces = Math.min(8, next.ricochetBounces + 2);
+    case 'ricochet': {
+      const gain = 2 * scale;
+      const whole = Math.floor(gain);
+      const total = (next.extraRicochetChance ?? 0) + (gain - whole);
+      const carry = Math.floor(total);
+      next.ricochetBounces = Math.min(8, next.ricochetBounces + whole + carry);
+      next.extraRicochetChance = Number((total - carry).toFixed(4));
       break;
+    }
     case 'piercing':
-      next.pierceCount = Math.min(6, next.pierceCount + 1);
+      if (scale === 1) {
+        next.pierceCount = Math.min(6, next.pierceCount + 1);
+      } else {
+        const total = (next.extraPierceChance ?? 0) + scale;
+        const whole = Math.floor(total);
+        next.pierceCount = Math.min(6, next.pierceCount + whole);
+        next.extraPierceChance = Number((total - whole).toFixed(4));
+      }
       break;
     case 'homing':
-      next.homingStrength = Math.min(12, next.homingStrength + 3.4);
+      next.homingStrength = Math.min(12, Number((next.homingStrength + 3.4 * scale).toFixed(2)));
       break;
     case 'heavy':
-      next.projectileDamage = Number((next.projectileDamage * 1.4).toFixed(2));
-      next.projectileRadius = Math.min(14, Number((next.projectileRadius * 1.3).toFixed(2)));
-      next.fireRate = Math.max(1.5, Number((next.fireRate * 0.85).toFixed(2)));
+      next.projectileDamage = Number((next.projectileDamage * (1 + 0.4 * scale)).toFixed(2));
+      next.projectileRadius = Math.min(
+        14,
+        Number((next.projectileRadius * (1 + 0.3 * scale)).toFixed(2))
+      );
+      next.fireRate = Math.max(1.5, Number((next.fireRate * (1 - 0.15 * scale)).toFixed(2)));
       break;
     case 'overclock':
-      next.fireRate = Math.min(16, Number((next.fireRate * 1.35).toFixed(2)));
-      next.moveSpeed = Math.min(520, Math.round(next.moveSpeed * 1.2));
+      next.fireRate = Math.min(16, Number((next.fireRate * (1 + 0.35 * scale)).toFixed(2)));
+      next.moveSpeed = Math.min(520, Math.round(next.moveSpeed * (1 + 0.2 * scale)));
       break;
-    case 'vitality':
-      next.maxHp = Math.min(16, next.maxHp + 2);
-      next.hp = Math.min(next.maxHp, next.hp + 2);
+    case 'vitality': {
+      const maxGain = scale >= 1 ? 2 : scale >= 0.5 ? 1 : 0;
+      const healGain = Math.max(1, Math.round(2 * scale));
+      next.maxHp = Math.min(16, next.maxHp + maxGain);
+      next.hp = Math.min(next.maxHp, next.hp + healGain);
       break;
+    }
   }
 
   return next;

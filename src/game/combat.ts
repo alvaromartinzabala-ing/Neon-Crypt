@@ -19,8 +19,11 @@ import { getStrings } from './i18n';
 import {
   BeamEffect,
   COLORS,
+  CombatZoneEffect,
   EnemyEntity,
+  EnemyKind,
   FloatingText,
+  FloorNumber,
   Obstacle,
   PickupEntity,
   PlayerEntity,
@@ -62,6 +65,27 @@ export interface CombatContext {
   language?: Language;
   showDamageNumbers?: boolean;
   screenShakeScale?: number;
+  floorNumber?: FloorNumber;
+  spawnMinion?: (
+    kind: EnemyKind,
+    x: number,
+    y: number,
+    opts?: { isEchoSplit?: boolean }
+  ) => void;
+  spawnCombatZone?: (zone: CombatZoneEffect) => void;
+  nextZoneId?: () => string;
+}
+
+function consumeFractionalBonus(
+  p: PlayerEntity,
+  chance: number | undefined,
+  carryKey: 'fractionalProjectileCarry' | 'fractionalPierceCarry' | 'fractionalRicochetCarry'
+): number {
+  if (!chance || chance <= 0) return 0;
+  const total = (p[carryKey] ?? 0) + chance;
+  const whole = Math.floor(total);
+  p[carryKey] = Number((total - whole).toFixed(4));
+  return whole;
 }
 
 export function computeScaledShake(trauma: number, scale: number): number {
@@ -172,7 +196,19 @@ export function destroyObstacle(
 
     const missingHp = ctx.player.stats.hp < ctx.player.stats.maxHp;
     const needsAmmo = specialWeaponNeedsAmmo(ctx.player.weapons);
-    const heartChance = missingHp ? 0.25 : 0.12;
+    const floorNum = ctx.floorNumber ?? 1;
+    const heartChance =
+      floorNum === 1
+        ? missingHp
+          ? 0.25
+          : 0.12
+        : floorNum === 2
+          ? missingHp
+            ? 0.1
+            : 0.04
+          : missingHp
+            ? 0.05
+            : 0.02;
     const roll = Math.random();
     if (roll < heartChance) {
       ctx.spawnPickup('half_heart', ox, oy, 1, false);
@@ -194,10 +230,12 @@ export function destroyObstacle(
 
     const missingHp = ctx.player.stats.hp < ctx.player.stats.maxHp;
     const needsAmmo = specialWeaponNeedsAmmo(ctx.player.weapons);
+    const floorNum = ctx.floorNumber ?? 1;
+    const crateHeartChance = floorNum === 1 ? 0.12 : floorNum === 2 ? 0.05 : 0.02;
     const roll = Math.random();
-    if (missingHp && roll < 0.12) {
+    if (missingHp && roll < crateHeartChance) {
       ctx.spawnPickup('half_heart', ox, oy, 1, false);
-    } else if (needsAmmo && roll < 0.27) {
+    } else if (needsAmmo && roll < crateHeartChance + 0.15) {
       ctx.spawnPickup('ammo', ox, oy, 1, false);
     } else {
       const shardCount = 1 + (Math.random() < 0.5 ? 1 : 0);
@@ -262,6 +300,24 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   const damageScale = stats.projectileDamage / 16;
   const fireRateBoost = stats.fireRate / 5.2;
   const baseDamage = Math.round(def.damage * damageScale * dmgMult);
+  const bonusProjectiles = consumeFractionalBonus(
+    p,
+    stats.extraProjectileChance,
+    'fractionalProjectileCarry'
+  );
+  const bonusPierce = consumeFractionalBonus(
+    p,
+    stats.extraPierceChance,
+    'fractionalPierceCarry'
+  );
+  const bonusRicochet = consumeFractionalBonus(
+    p,
+    stats.extraRicochetChance,
+    'fractionalRicochetCarry'
+  );
+  const effProjectileCount = Math.min(7, stats.projectileCount + bonusProjectiles);
+  const effPierceCount = Math.min(6, stats.pierceCount + bonusPierce);
+  const effRicochetBounces = Math.min(8, stats.ricochetBounces + bonusRicochet);
   const dirX = Math.cos(p.aimAngle);
   const dirY = Math.sin(p.aimAngle);
   p.muzzleFlash = 0.055;
@@ -364,7 +420,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     p.vx -= dirX * 145;
     p.vy -= dirY * 145;
 
-    const pellets = 6 + Math.min(3, stats.projectileCount - 1);
+    const pellets = 6 + Math.min(3, effProjectileCount - 1);
     const spreadCone = 0.54;
 
     for (let i = 0; i < pellets; i++) {
@@ -384,13 +440,13 @@ export function firePlayerWeapon(ctx: CombatContext): void {
         radius: Math.max(4.5, stats.projectileRadius * 0.85),
         damage: baseDamage,
         color: accent,
-        bouncesLeft: stats.ricochetBounces,
-        pierceLeft: stats.pierceCount,
+        bouncesLeft: effRicochetBounces,
+        pierceLeft: effPierceCount,
         homingStrength: stats.homingStrength * 0.5,
         knockbackForce: 340,
         stunDuration: 0.42,
         empowered: empowered || undefined,
-        hitIds: stats.pierceCount > 0 ? new Set<number>() : null,
+        hitIds: effPierceCount > 0 ? new Set<number>() : null,
         life: 0.42,
         maxLife: 0.42,
         trailX: sx,
@@ -419,7 +475,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     p.smgSpread = Math.min(0.38, p.smgSpread + 0.032);
 
     const spread = p.smgSpread;
-    const smgCount = Math.max(1, Math.min(3, stats.projectileCount));
+    const smgCount = Math.max(1, Math.min(3, effProjectileCount));
     for (let i = 0; i < smgCount; i++) {
       const fan = smgCount === 1 ? 0 : (i / (smgCount - 1) - 0.5) * 0.14;
       const angle = p.aimAngle + fan + (Math.random() - 0.5) * spread;
@@ -436,11 +492,11 @@ export function firePlayerWeapon(ctx: CombatContext): void {
         radius: stats.projectileRadius,
         damage: baseDamage,
         color: accent,
-        bouncesLeft: stats.ricochetBounces,
-        pierceLeft: stats.pierceCount,
+        bouncesLeft: effRicochetBounces,
+        pierceLeft: effPierceCount,
         homingStrength: stats.homingStrength,
         empowered: empowered || undefined,
-        hitIds: stats.pierceCount > 0 ? new Set<number>() : null,
+        hitIds: effPierceCount > 0 ? new Set<number>() : null,
         life: 1.5,
         maxLife: 1.5,
         trailX: sx,
@@ -470,12 +526,12 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       radius: 8,
       damage: baseDamage,
       color: accent,
-      bouncesLeft: 3 + stats.ricochetBounces,
-      pierceLeft: stats.pierceCount,
+      bouncesLeft: 3 + effRicochetBounces,
+      pierceLeft: effPierceCount,
       homingStrength: 0,
       isDisc: true,
       empowered: empowered || undefined,
-      hitIds: stats.pierceCount > 0 ? new Set<number>() : null,
+      hitIds: effPierceCount > 0 ? new Set<number>() : null,
       life: 2.8,
       maxLife: 2.8,
       trailX: sx,
@@ -503,7 +559,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       damage: baseDamage,
       color: accent,
       bouncesLeft: 0,
-      pierceLeft: 4 + stats.pierceCount,
+      pierceLeft: 4 + effPierceCount,
       homingStrength: 0,
       isWave: true,
       knockbackForce: 380,
@@ -634,15 +690,15 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     p.fireCooldown = 1 / stats.fireRate;
     p.recoilOffset = 5.5;
 
-    const count = stats.projectileCount;
+    const count = effProjectileCount;
     const totalSpread = count > 1 ? Math.min(0.68, (count - 1) * 0.14) : 0;
     const bulletColor = empowered
       ? '#fde047'
       : stats.homingStrength > 0
         ? '#f472b6'
-        : stats.pierceCount > 0
+        : effPierceCount > 0
           ? '#c084fc'
-          : stats.ricochetBounces > 0
+          : effRicochetBounces > 0
             ? '#2dd4bf'
             : COLORS.PLAYER_BULLET;
 
@@ -663,11 +719,11 @@ export function firePlayerWeapon(ctx: CombatContext): void {
         radius: stats.projectileRadius,
         damage: baseDamage,
         color: bulletColor,
-        bouncesLeft: stats.ricochetBounces,
-        pierceLeft: stats.pierceCount,
+        bouncesLeft: effRicochetBounces,
+        pierceLeft: effPierceCount,
         homingStrength: stats.homingStrength,
         empowered: empowered || undefined,
-        hitIds: stats.pierceCount > 0 ? new Set<number>() : null,
+        hitIds: effPierceCount > 0 ? new Set<number>() : null,
         life: 1.9,
         maxLife: 1.9,
         trailX: sx,
@@ -787,15 +843,36 @@ export function damageEnemy(
   knockbackBase = 155,
   colorOverride?: string
 ): void {
-  const dealt = Math.max(1, Math.round(amount));
-  e.hp -= dealt;
+  if (e.kind === 'boss' && (e.bossInvulnTimer ?? 0) > 0) {
+    if (e.hitFlash <= 0) {
+      e.hitFlash = 0.04;
+      ctx.audio.playRicochet();
+      const strings = getStrings(ctx.language ?? 'es');
+      ctx.spawnFloatingText(e.x, e.y - e.radius - 8, strings.feedback.invulnerable, '#67e8f9', 0.85);
+    }
+    return;
+  }
+
+  const rawDealt = e.eliteModifier === 'armored' ? amount * 0.75 : amount;
+  let dealt = Math.max(1, Math.round(rawDealt));
+  if (e.kind === 'boss' && e.bossGateHpFloor && e.bossGateHpFloor > 0) {
+    const minAllowed = Math.max(1, e.bossGateHpFloor);
+    if (e.hp - dealt < minAllowed) {
+      dealt = Math.max(0, e.hp - minAllowed);
+      e.hp = minAllowed;
+    } else {
+      e.hp -= dealt;
+    }
+  } else {
+    e.hp -= dealt;
+  }
   e.hitFlash = 0.08;
 
-  const kbMult = e.kind === 'boss' ? 0.12 : e.kind === 'orbiter' ? 0.42 : 1;
+  const kbMult = e.kind === 'boss' ? 0.12 : e.kind === 'orbiter' || e.kind === 'blindado' ? 0.42 : 1;
   e.knockVx += dirX * knockbackBase * kbMult;
   e.knockVy += dirY * knockbackBase * kbMult;
 
-  if (ctx.showDamageNumbers !== false) {
+  if (ctx.showDamageNumbers !== false && dealt > 0) {
     ctx.spawnFloatingText(
       e.x,
       e.y - e.radius,
@@ -819,6 +896,29 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
   e.knockVy = dirY * 190;
   ctx.runStats.enemiesDefeated++;
 
+  if (e.kind === 'eco' && (e.splitRemaining ?? 0) > 0 && ctx.spawnMinion) {
+    e.splitRemaining = 0;
+    for (const side of [-1, 1]) {
+      ctx.spawnMinion('eco', e.x + side * 22, e.y + side * 10, { isEchoSplit: true });
+    }
+  }
+
+  if (e.eliteModifier === 'explosive' && ctx.spawnCombatZone) {
+    ctx.spawnCombatZone({
+      id: ctx.nextZoneId ? ctx.nextZoneId() : `elite-exp-${e.id}`,
+      kind: 'explosive_elite',
+      x: e.x,
+      y: e.y,
+      radius: 105,
+      timer: 0.85,
+      maxTimer: 0.85,
+      armDelay: 0.65,
+      damage: 1,
+      color: '#f97316',
+      hitPlayerCooldown: 0,
+    });
+  }
+
   spawnRoomDecal(ctx.room, {
     kind: 'stain',
     x: e.x,
@@ -834,14 +934,17 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
     maxLife: 20,
   });
 
-  const shardDrops =
+  const baseDrops =
     e.kind === 'boss'
       ? 8
-      : e.kind === 'orbiter'
+      : e.kind === 'orbiter' || e.kind === 'blindado' || e.kind === 'devorador'
         ? 4
-        : e.kind === 'sniper' || e.kind === 'shotgunner'
+        : e.kind === 'sniper' || e.kind === 'shotgunner' || e.kind === 'artillero' || e.kind === 'eco'
           ? 3
-          : 2;
+          : e.isEchoSplit
+            ? 1
+            : 2;
+  const shardDrops = baseDrops + (e.eliteModifier ? 3 : 0);
   const shardVal = e.kind === 'boss' ? 3 : 1;
   for (let s = 0; s < shardDrops; s++) {
     ctx.spawnPickup('shard', e.x, e.y, shardVal, false);
@@ -866,7 +969,19 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
                 ? COLORS.PREDICTOR
                 : e.kind === 'hex_caster'
                   ? COLORS.HEX_CASTER
-                  : COLORS.BOSS;
+                  : e.kind === 'chispa'
+                    ? COLORS.CHISPA
+                    : e.kind === 'artillero'
+                      ? COLORS.ARTILLERO
+                      : e.kind === 'blindado'
+                        ? COLORS.BLINDADO
+                        : e.kind === 'sombra'
+                          ? COLORS.SOMBRA
+                          : e.kind === 'devorador'
+                            ? COLORS.DEVORADOR
+                            : e.kind === 'eco'
+                              ? COLORS.ECO
+                              : COLORS.BOSS;
 
   if (e.kind === 'boss') {
     for (let i = 0; i < ctx.enemies.length; i++) {
@@ -1093,9 +1208,30 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
       let removeBullet = false;
       for (let eIdx = 0; eIdx < ctx.enemies.length; eIdx++) {
         const e = ctx.enemies[eIdx];
+        if (!e.dying && e.bossClones && e.bossClones.length > 0) {
+          for (let cIdx = e.bossClones.length - 1; cIdx >= 0; cIdx--) {
+            const clone = e.bossClones[cIdx];
+            if (segmentIntersectsCircle(prevX, prevY, b.x, b.y, clone.x, clone.y, b.radius + clone.radius)) {
+              clone.hp -= Math.max(1, Math.round(b.damage));
+              clone.hitFlash = 0.08;
+              ctx.particles.burst(b.x, b.y, COLORS.NAMELESS, 5, 50, 150, 2, 4, 0.12, 0.24, 'spark');
+              if (clone.hp <= 0) {
+                ctx.particles.ring(clone.x, clone.y, COLORS.NAMELESS, clone.radius + 8, 0.3);
+                e.bossClones.splice(cIdx, 1);
+              }
+              if (b.pierceLeft > 0) {
+                b.pierceLeft--;
+              } else {
+                removeBullet = true;
+              }
+              break;
+            }
+          }
+          if (removeBullet) break;
+        }
         if (e.dying || (b.hitIds && b.hitIds.has(e.id))) continue;
         if (segmentIntersectsCircle(prevX, prevY, b.x, b.y, e.x, e.y, b.radius + e.radius)) {
-          // Shieldbearer frontal shield blocks incoming fire (0 damage).
+          // Shieldbearer / Blindado frontal shield blocks incoming fire (0 damage).
           if (e.shieldArc > 0) {
             const incoming = Math.atan2(prevY - e.y, prevX - e.x);
             if (Math.abs(normalizeAngle(incoming - e.aimAngle)) <= e.shieldArc) {
@@ -1131,14 +1267,22 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
             break;
           }
 
+          const incomingAngle = Math.atan2(prevY - e.y, prevX - e.x);
+          const rearBonus =
+            e.kind === 'blindado' &&
+            Math.abs(normalizeAngle(incomingAngle - e.aimAngle)) > Math.PI * 0.65
+              ? 1.25
+              : 1;
+
           ctx.particles.burst(b.x, b.y, b.color, 6, 60, 180, 2, 4.5, 0.14, 0.28, 'spark');
           damageEnemy(
             ctx,
             e,
-            b.damage,
+            b.damage * rearBonus,
             b.vx / bSpeed,
             b.vy / bSpeed,
-            b.knockbackForce ?? 155
+            b.knockbackForce ?? 155,
+            rearBonus > 1 ? '#34d399' : undefined
           );
 
           if (b.stunDuration) {

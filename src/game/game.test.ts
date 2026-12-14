@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ProceduralAudio } from './audio';
 import {
   CombatContext,
+  damageEnemy,
   damagePlayer,
   detonateExplosion,
   destroyObstacle,
@@ -34,6 +35,8 @@ import {
   activatePedestal,
   checkRoomCleared,
   InteractionContext,
+  updateCombatZones,
+  updateFloorExitPortal,
   updatePickups,
   updateRoomHazards,
   updateRoomPortals,
@@ -87,7 +90,9 @@ import {
 import { computeScaledShake } from './combat';
 import {
   BeamEffect,
+  CombatZoneEffect,
   Direction,
+  EliteModifier,
   EnemyEntity,
   EnemyKind,
   FloorHazard,
@@ -2308,4 +2313,549 @@ test('computeViewportTransform fits entire arena inside narrow/short resized win
   assert.ok(steady !== null && steady >= 58);
   assert.equal(tracker.recordFrame(12.0), steady, 'tab-resume spike must not drop FPS to 0');
 });
+
+test('Floor 1 protection: enemy stats, Warden, room generation, shop costs, and upgrades match main', () => {
+  const expectedFloor1Enemies: ReadonlyArray<[EnemyKind, number, number, number]> = [
+    ['rusher', 42, 155, 16],
+    ['sniper', 48, 105, 17],
+    ['shotgunner', 68, 122, 19],
+    ['orbiter', 120, 68, 23],
+    ['shieldbearer', 78, 112, 20],
+    ['predictor', 56, 126, 18],
+    ['hex_caster', 96, 84, 22],
+  ];
+
+  for (const [kind, hp, speed, radius] of expectedFloor1Enemies) {
+    const enemy = createEnemy(1, kind, 200, 200, 1);
+    assert.equal(enemy.maxHp, hp, `${kind} Floor 1 maxHp must match main`);
+    assert.equal(enemy.hp, hp, `${kind} Floor 1 hp must match main`);
+    assert.equal(enemy.speed, speed, `${kind} Floor 1 speed must match main`);
+    assert.equal(enemy.radius, radius, `${kind} Floor 1 radius must match main`);
+    assert.equal(enemy.eliteModifier, undefined);
+  }
+
+  const warden = createEnemy(2, 'boss', 540, 330, 1);
+  assert.equal(warden.bossId, 'warden');
+  assert.equal(warden.maxHp, 540);
+  assert.equal(warden.speed, 110);
+  assert.equal(warden.radius, 44);
+  assert.equal(warden.attackCooldown, 1.1);
+  assert.equal(warden.telegraphDuration, 0.72);
+  assert.equal(warden.deathDuration, 0.75);
+  assert.equal(warden.bossInvulnTimer, undefined);
+
+  const floor1 = generateDungeonFloor(202607, 1);
+  assert.equal(floor1.floorNumber, 1);
+  assert.equal(floor1.theme, 'crypt');
+  const disallowedOnF1 = new Set<EnemyKind>([
+    'chispa',
+    'artillero',
+    'blindado',
+    'sombra',
+    'devorador',
+    'eco',
+  ]);
+  for (const room of floor1.rooms.values()) {
+    for (const spawn of room.spawns) {
+      assert.equal(disallowedOnF1.has(spawn.kind), false, 'Floor 1 must not spawn Floor 2/3 enemies');
+      assert.equal(spawn.eliteModifier, undefined, 'Floor 1 must not spawn Floor 2/3 elites');
+    }
+  }
+
+  let rngSeed = 123456;
+  const detRng = () => {
+    rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
+    return rngSeed / 4294967296;
+  };
+  const shopF1 = createShopPedestals('shop-f1', 0, detRng, undefined, undefined, 1);
+  const f1Costs = shopF1.map((p) => p.cost).sort((a, b) => a - b);
+  assert.deepEqual(f1Costs, [8, 9, 10, 14, 18, 20]);
+
+  // Floor 1 upgrades apply full non-diminished value even when stacked multiple times
+  let stats = createBasePlayerStats();
+  stats = applyUpgradeToStats(stats, 'multishot', 0, 1);
+  stats = applyUpgradeToStats(stats, 'multishot', 1, 1);
+  assert.equal(stats.projectileCount, 3);
+  stats = applyUpgradeToStats(stats, 'heavy', 0, 1);
+  stats = applyUpgradeToStats(stats, 'heavy', 1, 1);
+  assert.ok(stats.projectileDamage > 24);
+});
+
+test('Phase 2.5 scaling: diminishing returns from Floor 2+, enemy HP x1.8/x2.8, TTK targets, shop & healing', () => {
+  const base = createBasePlayerStats();
+  const stack0 = applyUpgradeToStats(base, 'heavy', 0, 2);
+  const stack1 = applyUpgradeToStats(stack0, 'heavy', 1, 2);
+  const stack2 = applyUpgradeToStats(stack1, 'heavy', 2, 2);
+
+  const gain1 = stack1.projectileDamage - stack0.projectileDamage;
+  const gain2 = stack2.projectileDamage - stack1.projectileDamage;
+  assert.ok(stack1.projectileDamage > stack0.projectileDamage, 'repeat copy still increases power');
+  assert.ok(gain1 > 0 && gain2 > 0 && gain2 < gain1 * 0.65, 'each repeat renders ~50% marginal gain');
+
+  const f1Multishot2 = applyUpgradeToStats(
+    applyUpgradeToStats(base, 'multishot', 0, 1),
+    'multishot',
+    1,
+    1
+  );
+  const f2Multishot2 = applyUpgradeToStats(f1Multishot2, 'multishot', 2, 2);
+  assert.ok(f2Multishot2.projectileCount >= f1Multishot2.projectileCount, 'never removes existing projectiles');
+
+  // Verify x1.8 on Floor 2 and x2.8 on Floor 3
+  const f1Rusher = createEnemy(1, 'rusher', 0, 0, 1);
+  const f2Rusher = createEnemy(2, 'rusher', 0, 0, 2);
+  const f3Rusher = createEnemy(3, 'rusher', 0, 0, 3);
+  assert.equal(f2Rusher.maxHp, Math.round(f1Rusher.maxHp * 1.8));
+  assert.equal(f3Rusher.maxHp, Math.round(f1Rusher.maxHp * 2.8));
+
+  // Verify measurable TTK target: Floor 2 = 1.5x..2.0x and Floor 3 = 2.0x..2.5x vs Floor 1 typical
+  const computeSustainedDps = (seq: Array<[UpgradeId, FloorNumber]>): number => {
+    let s = createBasePlayerStats();
+    const m = new Map<UpgradeId, number>();
+    for (const [uid, fl] of seq) {
+      const prev = m.get(uid) ?? 0;
+      s = applyUpgradeToStats(s, uid, prev, fl);
+      m.set(uid, prev + 1);
+    }
+    const def = WEAPON_CATALOG.pulse;
+    const dmgScale = s.projectileDamage / 16;
+    const dmgPerBullet = Math.round(def.damage * dmgScale);
+    const effProj = s.projectileCount + (s.extraProjectileChance ?? 0);
+    const homingFactor = effProj <= 1.1 ? 1 : s.homingStrength > 0 ? 0.95 : 0.78;
+    const magTime = def.magSize / s.fireRate;
+    return (dmgPerBullet * effProj * homingFactor * def.magSize) / (magTime + def.reloadTime);
+  };
+
+  const f1TypDps = computeSustainedDps([['overclock', 1]]);
+  const f1TypHp =
+    (createEnemy(10, 'rusher', 0, 0, 1).maxHp +
+      createEnemy(11, 'sniper', 0, 0, 1).maxHp +
+      createEnemy(12, 'shotgunner', 0, 0, 1).maxHp) /
+    3;
+  const f1TypTtk = f1TypHp / f1TypDps;
+
+  const f2AvgHp =
+    (createEnemy(20, 'chispa', 0, 0, 2).maxHp +
+      createEnemy(21, 'artillero', 0, 0, 2).maxHp +
+      createEnemy(22, 'blindado', 0, 0, 2).maxHp) /
+    3;
+  const f2TypDps = computeSustainedDps([
+    ['multishot', 1],
+    ['heavy', 1],
+    ['overclock', 1],
+    ['multishot', 2],
+    ['overclock', 2],
+    ['homing', 2],
+  ]);
+  const f2Ratio = (f2AvgHp / f2TypDps) / f1TypTtk;
+  assert.ok(f2Ratio >= 1.5 && f2Ratio <= 2.0, `Expected F2 TTK ratio 1.5..2.0, got ${f2Ratio.toFixed(2)}`);
+
+  const f3AvgHp =
+    (['chispa', 'artillero', 'blindado', 'sombra', 'devorador', 'eco'] as EnemyKind[]).reduce(
+      (sum, k, i) => sum + createEnemy(30 + i, k, 0, 0, 3).maxHp,
+      0
+    ) / 6;
+  const f3TypDps = computeSustainedDps([
+    ['multishot', 1],
+    ['heavy', 1],
+    ['overclock', 1],
+    ['multishot', 2],
+    ['heavy', 2],
+    ['overclock', 2],
+    ['piercing', 3],
+    ['homing', 3],
+  ]);
+  const f3Ratio = (f3AvgHp / f3TypDps) / f1TypTtk;
+  assert.ok(f3Ratio >= 2.0 && f3Ratio <= 2.5, `Expected F3 TTK ratio 2.0..2.5, got ${f3Ratio.toFixed(2)}`);
+
+  // Higher shop costs in Floors 2 and 3
+  const shopF2 = createShopPedestals('shop-f2', 0, () => 0.1, undefined, undefined, 2);
+  const shopF3 = createShopPedestals('shop-f3', 0, () => 0.1, undefined, undefined, 3);
+  assert.ok(Math.min(...shopF2.map((p) => p.cost)) > 9);
+  assert.ok(Math.min(...shopF3.map((p) => p.cost)) > Math.min(...shopF2.map((p) => p.cost)));
+
+  // Lower free healing from urns in Floors 2 & 3 vs Floor 1
+  const countUrnHearts = (fl: FloorNumber): number => {
+    let hearts = 0;
+    for (let i = 0; i < 400; i++) {
+      const h = createCombatHarness();
+      h.ctx.floorNumber = fl;
+      h.player.stats.hp = 2;
+      h.room.obstacles.push(createTestObstacle(`urn-${i}`, 'urn', 300, 300, 30, 30, 1));
+      destroyObstacle(h.ctx, 0, []);
+      hearts += h.room.pickups.filter((p) => p.kind === 'half_heart').length;
+    }
+    return hearts;
+  };
+  const f1Hearts = countUrnHearts(1);
+  const f3Hearts = countUrnHearts(3);
+  assert.ok(f3Hearts < f1Hearts, `Expected fewer free hearts on Floor 3 (${f3Hearts}) than Floor 1 (${f1Hearts})`);
+});
+
+test('Phase 2.5 enemies & elites: pools, distinct behaviors, Blindado shield, Sombra blink, Devorador vortex, Eco split', () => {
+  // Check pools across multiple seeds: elites appear & Floor 1 commons are scarce/absent
+  let eliteCount = 0;
+  const f3SawForbidden = new Set<EnemyKind>(['rusher', 'sniper', 'shotgunner']);
+  const f3SeenNew = new Set<EnemyKind>();
+  const f2SeenNew = new Set<EnemyKind>();
+  for (let seed = 100; seed < 115; seed++) {
+    const fl2 = generateDungeonFloor(seed, 2);
+    for (const room of fl2.rooms.values()) {
+      for (const s of room.spawns) {
+        if (s.kind === 'chispa' || s.kind === 'artillero' || s.kind === 'blindado') {
+          f2SeenNew.add(s.kind);
+        }
+        assert.equal(f3SawForbidden.has(s.kind), false, 'Floor 2 must exclude Floor 1 basic commons');
+        if (s.eliteModifier) eliteCount++;
+      }
+    }
+    const fl3 = generateDungeonFloor(seed + 50, 3);
+    for (const room of fl3.rooms.values()) {
+      for (const s of room.spawns) {
+        if (
+          s.kind === 'sombra' ||
+          s.kind === 'devorador' ||
+          s.kind === 'eco' ||
+          s.kind === 'chispa' ||
+          s.kind === 'artillero' ||
+          s.kind === 'blindado'
+        ) {
+          f3SeenNew.add(s.kind);
+        }
+        assert.equal(f3SawForbidden.has(s.kind), false, 'Floor 3 must exclude Floor 1 commons');
+        if (s.eliteModifier) eliteCount++;
+      }
+    }
+  }
+  assert.equal(f2SeenNew.size, 3, 'All 3 Floor 2 enemies should appear across seeded floors');
+  assert.equal(f3SeenNew.size, 6, 'All 6 Floor 2+3 enemies should appear on Floor 3');
+  assert.ok(eliteCount > 0, 'Occasional elites should spawn across Floors 2 and 3');
+
+  // Exercise AI behaviors
+  const h = createCombatHarness();
+  const zones: CombatZoneEffect[] = [];
+  h.room.combatZones = zones;
+  h.player.x = 260;
+  h.player.y = 330;
+
+  const baseCallbacks: EnemyUpdateCallbacks = {
+    spawnProjectile: (p) => h.projectiles.push({ ...p, id: h.ctx.nextId(), hitIds: null }),
+    spawnMinion: (kind, x, y, opts) => {
+      h.enemies.push(createEnemy(h.ctx.nextId(), kind, x, y, 3, undefined, opts));
+    },
+    spawnCombatZone: (z) => zones.push(z),
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossChargeImpact: () => {},
+    particles: h.ctx.particles,
+    floorNumber: 3,
+  };
+
+  // Chispa drops electric trail + fires after telegraph
+  const chispa = createEnemy(1, 'chispa', 520, 330, 2);
+  chispa.stateTimer = 0;
+  chispa.attackCooldown = 0.05;
+  for (let s = 0; s < 20; s++) updateEnemies([chispa], h.player, [], 0.05, baseCallbacks);
+  assert.ok(zones.some((z) => z.kind === 'electric_trail'), 'Chispa leaves electric trail');
+
+  // Artillero launches mortar strike zone
+  const artillero = createEnemy(2, 'artillero', 640, 330, 2);
+  artillero.attackCooldown = 0.02;
+  for (let s = 0; s < 16; s++) updateEnemies([artillero], h.player, [], 0.05, baseCallbacks);
+  assert.ok(zones.some((z) => z.kind === 'mortar_strike'), 'Artillero marks mortar strike zone');
+
+  // Blindado blocks frontal shot, takes rear bonus
+  const blindado = createEnemy(3, 'blindado', 520, 330, 2);
+  blindado.aimAngle = Math.PI; // facing left toward player at x=260
+  const hpBeforeFront = blindado.hp;
+  h.projectiles.push(createTestProjectile(50, true, 490, 330, 300, 0, { damage: 20 }));
+  updateProjectiles(h.ctx, 0.05);
+  assert.equal(blindado.hp, hpBeforeFront, 'Blindado frontal shield must block frontal hit');
+
+  blindado.aimAngle = Math.PI;
+  const hpBeforeRear = blindado.hp;
+  h.projectiles.push(createTestProjectile(51, true, 565, 330, -300, 0, { damage: 20 }));
+  h.enemies.push(blindado);
+  updateProjectiles(h.ctx, 0.06);
+  assert.equal(blindado.hp, hpBeforeRear - 25, 'Blindado rear hit deals 1.25x bonus damage');
+
+  // Sombra teleports after telegraph
+  const sombra = createEnemy(4, 'sombra', 620, 330, 3);
+  sombra.attackCooldown = 0.01;
+  updateEnemies([sombra], h.player, [], 0.05, baseCallbacks);
+  assert.ok(sombra.telegraphTargetX !== undefined, 'Sombra sets blink telegraph target');
+  const targetX = sombra.telegraphTargetX!;
+  let teleportedX: number | null = null;
+  for (let s = 0; s < 20; s++) {
+    updateEnemies([sombra], h.player, [], 0.05, baseCallbacks);
+    if (sombra.telegraphTargetX === undefined && teleportedX === null) {
+      teleportedX = sombra.x;
+    }
+  }
+  assert.ok(
+    teleportedX !== null && Math.abs(teleportedX - targetX) < 12,
+    'Sombra teleports to marked location after warning'
+  );
+
+  // Devorador spawns vortex_pull & Eco splits on kill
+  const devorador = createEnemy(5, 'devorador', 440, 330, 3);
+  devorador.attackCooldown = 0.01;
+  for (let s = 0; s < 18; s++) updateEnemies([devorador], h.player, [], 0.05, baseCallbacks);
+  assert.ok(zones.some((z) => z.kind === 'vortex_pull'), 'Devorador channels vortex_pull zone');
+
+  const ecoHarness = createCombatHarness();
+  ecoHarness.ctx.spawnMinion = (kind, x, y, opts) => {
+    ecoHarness.enemies.push(createEnemy(ecoHarness.ctx.nextId(), kind, x, y, 3, undefined, opts));
+  };
+  const eco = createEnemy(6, 'eco', 500, 330, 3);
+  ecoHarness.enemies.push(eco);
+  damageEnemy(ecoHarness.ctx, eco, 999, 1, 0);
+  const splitKids = ecoHarness.enemies.filter((en) => en.kind === 'eco' && en.isEchoSplit);
+  assert.equal(splitKids.length, 2, 'Primary Eco must split into 2 mini echoes on death');
+  assert.equal(splitKids[0].splitRemaining, 0, 'Split echoes must not split infinitely');
+
+  // Verify elite modifiers (swift, armored, explosive) apply visible stat / death zone effects
+  const eliteMods: readonly EliteModifier[] = ['swift', 'armored', 'explosive'];
+  for (const mod of eliteMods) {
+    const baseEnemy = createEnemy(60, 'chispa', 200, 200, 2);
+    const eliteEnemy = createEnemy(61, 'chispa', 200, 200, 2, mod);
+    assert.equal(eliteEnemy.eliteModifier, mod);
+    assert.ok(eliteEnemy.maxHp > baseEnemy.maxHp, `${mod} elite scales HP`);
+    if (mod === 'swift') assert.ok(eliteEnemy.speed > baseEnemy.speed);
+  }
+  const expZones: CombatZoneEffect[] = [];
+  const expHarness = createCombatHarness();
+  expHarness.ctx.spawnCombatZone = (z) => expZones.push(z);
+  const expElite = createEnemy(62, 'chispa', 400, 330, 2, 'explosive');
+  expHarness.enemies.push(expElite);
+  damageEnemy(expHarness.ctx, expElite, 9999, 1, 0);
+  assert.ok(expZones.some((z) => z.kind === 'explosive_elite'), 'Explosive elite leaves warning blast zone on death');
+});
+
+test('Phase 2.5 bosses: Ibera Lord (>= 45s) and Nameless (>= 75s) enforce multi-phase dodgeable mechanics', () => {
+  const simulateBossVsOverpoweredBuild = (floor: FloorNumber): {
+    elapsed: number;
+    maxPhaseReached: number;
+    sawWaterWave: boolean;
+    sawGapSafetyWorks: boolean;
+    sawVoidShrink: boolean;
+    sawClones: boolean;
+    sawPortalRift: boolean;
+  } => {
+    const h = createCombatHarness();
+    const zones: CombatZoneEffect[] = [];
+    h.room.combatZones = zones;
+    h.ctx.floorNumber = floor;
+    h.player.x = 220;
+    h.player.y = 330;
+
+    const boss = createEnemy(1, 'boss', 720, 330, floor);
+    h.enemies.push(boss);
+
+    const callbacks: EnemyUpdateCallbacks = {
+      spawnProjectile: (p) => h.projectiles.push({ ...p, id: h.ctx.nextId(), hitIds: null }),
+      spawnMinion: (kind, x, y, opts) => {
+        if (h.enemies.length < 8) {
+          h.enemies.push(createEnemy(h.ctx.nextId(), kind, x, y, floor, undefined, opts));
+        }
+      },
+      spawnCombatZone: (z) => zones.push(z),
+      onSniperTelegraph: () => {},
+      onBossPhaseTwo: () => {},
+      onBossPhaseChange: () => {},
+      onBossChargeImpact: () => {},
+      particles: h.ctx.particles,
+      floorNumber: floor,
+    };
+
+    const interCtx: InteractionContext = {
+      state: { floorSeed: 1, floorNumber: floor, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
+      room: h.room,
+      player: h.player,
+      enemies: h.enemies,
+      particles: h.ctx.particles,
+      audio: h.ctx.audio,
+      runStats: h.ctx.runStats,
+      openUpgradeModal: () => {},
+      equipSpecialWeapon: () => {},
+      applyNamedUpgrade: () => {},
+      spawnFloatingText: () => {},
+      showBanner: () => {},
+      emitHud: () => {},
+    };
+
+    let elapsed = 0;
+    let maxPhaseReached = 1;
+    let sawWaterWave = false;
+    let sawGapSafetyWorks = false;
+    let sawVoidShrink = false;
+    let sawClones = false;
+    let sawPortalRift = false;
+    const dt = 0.05;
+
+    while (!boss.dying && elapsed < 120) {
+      updateEnemies(h.enemies, h.player, [], dt, callbacks);
+
+      for (const z of zones) {
+        if (z.kind === 'water_wave') {
+          sawWaterWave = true;
+          if (!sawGapSafetyWorks && z.armDelay <= 0 && z.gapCenters && z.gapCenters.length > 0) {
+            let hitInGap = false;
+            h.player.x = z.orientation === 'vertical' ? z.x + 12 : z.gapCenters[0];
+            h.player.y = z.orientation === 'vertical' ? z.gapCenters[0] : z.y + 12;
+            updateCombatZones(interCtx, () => { hitInGap = true; }, () => {}, 0.01);
+            if (!hitInGap) sawGapSafetyWorks = true;
+            h.player.x = 220;
+            h.player.y = 330;
+          }
+        }
+        if (z.kind === 'void_shrink') sawVoidShrink = true;
+        if (z.kind === 'boss_portal_rift') sawPortalRift = true;
+      }
+      if ((boss.bossClones?.length ?? 0) > 0) sawClones = true;
+      maxPhaseReached = Math.max(maxPhaseReached, boss.bossPhase ?? 1);
+
+      // Apply extreme DPS every tick
+      damageEnemy(h.ctx, boss, 600, 1, 0);
+      for (let i = zones.length - 1; i >= 0; i--) {
+        zones[i].timer -= dt;
+        if (zones[i].armDelay > 0) zones[i].armDelay -= dt;
+        if (zones[i].timer <= 0) zones.splice(i, 1);
+      }
+      elapsed += dt;
+    }
+
+    return { elapsed, maxPhaseReached, sawWaterWave, sawGapSafetyWorks, sawVoidShrink, sawClones, sawPortalRift };
+  };
+
+  const ibera = simulateBossVsOverpoweredBuild(2);
+  assert.equal(ibera.maxPhaseReached, 3, 'Ibera Lord must reach Phase 3');
+  assert.ok(ibera.sawWaterWave && ibera.sawGapSafetyWorks, 'Ibera Lord water waves must have safe dodge gaps');
+  assert.ok(ibera.elapsed >= 45 && ibera.elapsed < 70, `Ibera Lord min duration >= 45s (got ${ibera.elapsed.toFixed(1)}s)`);
+
+  const nameless = simulateBossVsOverpoweredBuild(3);
+  assert.equal(nameless.maxPhaseReached, 4, 'Nameless must reach Phase 4');
+  assert.ok(nameless.sawClones, 'Nameless must spawn false clones');
+  assert.ok(nameless.sawVoidShrink, 'Nameless must spawn shrinking void arena zones');
+  assert.ok(nameless.sawPortalRift, 'Nameless must open portal rifts');
+  assert.ok(nameless.elapsed >= 75 && nameless.elapsed < 100, `Nameless min duration >= 75s (got ${nameless.elapsed.toFixed(1)}s)`);
+});
+
+test('Phase 2.5 floor portal & records: [F] portal activation, Floor 3 victory rule, and legacy record preservation', () => {
+  const h = createCombatHarness();
+  h.room.floorExitPortal = {
+    x: 540,
+    y: 330,
+    radius: 30,
+    targetFloor: 2,
+    active: false,
+    spawnDelay: 0.75,
+    pulse: 0,
+  };
+
+  const state = {
+    floorSeed: 1,
+    floorNumber: 1 as FloorNumber,
+    combatRoomsClearedCount: 0,
+    shopFeedbackCooldown: 0,
+    interactPressed: false,
+  };
+  const interCtx: InteractionContext = {
+    state,
+    room: h.room,
+    player: h.player,
+    enemies: h.enemies,
+    particles: h.ctx.particles,
+    audio: h.ctx.audio,
+    runStats: h.ctx.runStats,
+    openUpgradeModal: () => {},
+    equipSpecialWeapon: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+
+  let descendedFloor: FloorNumber | null = null;
+  updateFloorExitPortal(interCtx, 0.4, (f) => {
+    descendedFloor = f;
+  });
+  assert.equal(h.room.floorExitPortal.active, false, 'Portal waits spawnDelay after reward drop');
+
+  updateFloorExitPortal(interCtx, 0.5, (f) => {
+    descendedFloor = f;
+  });
+  assert.equal(h.room.floorExitPortal.active, true, 'Portal activates after reward beat');
+
+  // Far away + pressing F must NOT trigger descent
+  h.player.x = 120;
+  h.player.y = 120;
+  state.interactPressed = true;
+  assert.equal(
+    updateFloorExitPortal(interCtx, 0.05, (f) => {
+      descendedFloor = f;
+    }),
+    false
+  );
+
+  // Near portal + pressing F triggers descent cleanly
+  h.player.x = 540;
+  h.player.y = 330;
+  state.interactPressed = true;
+  assert.equal(
+    updateFloorExitPortal(interCtx, 0.05, (f) => {
+      descendedFloor = f;
+    }),
+    true
+  );
+  assert.equal(descendedFloor, 2);
+
+  // Records & victory rules + legacy preservation
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+
+  // Seed legacy pre-Phase-2.5 saved record
+  mockStorage.setItem(
+    'neon_crypt_records_v1',
+    JSON.stringify({ bestFloor: 2, bestRoomsCleared: 14, bestEnemiesDefeated: 95, victories: 1 })
+  );
+  const loadedLegacy = loadPlayerRecords(mockStorage);
+  assert.equal(loadedLegacy.bestFloor, 2);
+  assert.equal(loadedLegacy.bestRoomsCleared, 14);
+  assert.equal(loadedLegacy.victories, 1);
+  assert.equal(loadedLegacy.completed, false);
+
+  // Defeating Floor 2 does not count as victory or completion
+  const afterF2 = recordRunResult(10, 60, true, mockStorage, 2);
+  assert.equal(afterF2.victories, 1, 'Floor 2 win must not count as run victory');
+  assert.equal(afterF2.completed, false);
+
+  // Reaching Floor 3 and losing updates bestFloor to 3 without marking completed
+  const afterF3Loss = recordRunResult(16, 120, false, mockStorage, 3);
+  assert.equal(afterF3Loss.bestFloor, 3);
+  assert.equal(afterF3Loss.bestRoomsCleared, 16);
+  assert.equal(afterF3Loss.bestEnemiesDefeated, 120);
+  assert.equal(afterF3Loss.victories, 1);
+  assert.equal(afterF3Loss.completed, false);
+
+  // Completing Floor 3 (defeating Nameless) increments victory & sets completed
+  const afterF3Win = recordRunResult(18, 130, true, mockStorage, 3);
+  assert.equal(afterF3Win.bestFloor, 3);
+  assert.equal(afterF3Win.victories, 2);
+  assert.equal(afterF3Win.completed, true);
+});
+
 

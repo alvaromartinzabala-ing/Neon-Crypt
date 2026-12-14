@@ -1,6 +1,9 @@
 import {
+  BossId,
   COLORS,
+  CombatZoneEffect,
   Direction,
+  EliteModifier,
   EnemyEntity,
   EnemyKind,
   FloorNumber,
@@ -10,6 +13,11 @@ import {
   ProjectileEntity,
   WORLD,
 } from './types';
+import {
+  EnemyAIFrameContext,
+  updateFloorBossAI,
+  updateFloorEnemyAI,
+} from './floorEnemies';
 import {
   checkDoorTransition,
   circleIntersectsRect,
@@ -396,13 +404,18 @@ export function updatePlayer(
   }
 }
 
+let nextZoneSeq = 1;
+
 export function createEnemy(
   id: number,
   kind: EnemyKind,
   x: number,
   y: number,
-  floorNumber: FloorNumber = 1
+  floorNumber: FloorNumber = 1,
+  eliteModifier?: EliteModifier,
+  options?: { isEchoSplit?: boolean }
 ): EnemyEntity {
+  const isEchoSplit = Boolean(options?.isEchoSplit);
   const base: EnemyEntity = {
     id,
     kind,
@@ -429,13 +442,22 @@ export function createEnemy(
     avoidTimer: 0,
     avoidDir: id % 2 === 0 ? 1 : -1,
     stunTimer: 0,
-    shieldArc: kind === 'shieldbearer' ? Math.PI * 0.42 : 0,
+    shieldArc:
+      kind === 'blindado'
+        ? Math.PI * 0.52
+        : kind === 'shieldbearer'
+          ? Math.PI * 0.42
+          : 0,
     bossPattern: 'spiral',
     bossPatternStep: 0,
     bossSpiralAngle: 0,
     bossChargeDirX: 1,
     bossChargeDirY: 0,
     bossEnraged: false,
+    floorNumber,
+    eliteModifier,
+    splitRemaining: kind === 'eco' && !isEchoSplit ? 1 : 0,
+    isEchoSplit,
     dying: false,
     deathTimer: 0,
     deathDuration: 0.28,
@@ -499,24 +521,108 @@ export function createEnemy(
       base.attackCooldown = 2.2;
       base.telegraphDuration = 0.52;
       break;
+    case 'chispa':
+      base.radius = 16;
+      base.hp = 105;
+      base.maxHp = 105;
+      base.speed = 195;
+      base.stateTimer = 0;
+      base.attackCooldown = 1.15 + Math.random() * 0.45;
+      base.telegraphDuration = 0.5;
+      break;
+    case 'artillero':
+      base.radius = 20;
+      base.hp = 125;
+      base.maxHp = 125;
+      base.speed = 86;
+      base.attackCooldown = 1.65 + Math.random() * 0.5;
+      base.telegraphDuration = 0.48;
+      break;
+    case 'blindado':
+      base.radius = 23;
+      base.hp = 150;
+      base.maxHp = 150;
+      base.speed = 96;
+      base.attackCooldown = 1.5 + Math.random() * 0.4;
+      base.telegraphDuration = 0.58;
+      break;
+    case 'sombra':
+      base.radius = 17;
+      base.hp = 120;
+      base.maxHp = 120;
+      base.speed = 138;
+      base.attackCooldown = 1.65 + Math.random() * 0.45;
+      base.telegraphDuration = 0.65;
+      break;
+    case 'devorador':
+      base.radius = 25;
+      base.hp = 155;
+      base.maxHp = 155;
+      base.speed = 80;
+      base.attackCooldown = 2.1 + Math.random() * 0.5;
+      base.telegraphDuration = 0.65;
+      base.vortexTimer = 0;
+      break;
+    case 'eco':
+      base.radius = isEchoSplit ? 13 : 21;
+      base.hp = isEchoSplit ? 35 : 115;
+      base.maxHp = base.hp;
+      base.speed = isEchoSplit ? 152 : 116;
+      base.attackCooldown = isEchoSplit ? 1.1 : 1.55;
+      base.telegraphDuration = isEchoSplit ? 0.36 : 0.45;
+      break;
     case 'boss':
-      base.radius = 44;
-      base.hp = 540;
-      base.maxHp = 540;
-      base.speed = 110;
-      base.attackCooldown = 1.1;
-      base.telegraphDuration = 0.72;
-      base.deathDuration = 0.75;
+      if (floorNumber === 2) {
+        base.bossId = 'ibera_lord';
+        base.radius = 48;
+        base.hp = 2400;
+        base.maxHp = 2400;
+        base.speed = 114;
+        base.attackCooldown = 0.85;
+        base.telegraphDuration = 0.72;
+        base.deathDuration = 0.85;
+        base.bossPhase = 1;
+        base.bossMaxPhases = 3;
+        base.bossInvulnTimer = 2.0;
+        base.bossGateIndex = 0;
+        base.bossGateHpFloor = Math.round((2400 * 8) / 9);
+      } else if (floorNumber === 3) {
+        base.bossId = 'nameless';
+        base.radius = 50;
+        base.hp = 3600;
+        base.maxHp = 3600;
+        base.speed = 120;
+        base.attackCooldown = 0.8;
+        base.telegraphDuration = 0.75;
+        base.deathDuration = 0.95;
+        base.bossPhase = 1;
+        base.bossMaxPhases = 4;
+        base.bossInvulnTimer = 2.5;
+        base.bossGateIndex = 0;
+        base.bossGateHpFloor = Math.round((3600 * 11) / 12);
+        base.bossClones = [];
+      } else {
+        base.bossId = 'warden';
+        base.radius = 44;
+        base.hp = 540;
+        base.maxHp = 540;
+        base.speed = 110;
+        base.attackCooldown = 1.1;
+        base.telegraphDuration = 0.72;
+        base.deathDuration = 0.75;
+        base.bossPhase = 1;
+        base.bossMaxPhases = 2;
+      }
       break;
   }
 
   let hpMult = 1;
   let speedMult = 1;
   if (floorNumber === 2) {
-    hpMult = kind === 'boss' ? 1.333 : 1.25;
+    hpMult = kind === 'boss' ? 1 : 1.8;
     speedMult = 1.07;
   } else if (floorNumber === 3) {
-    hpMult = kind === 'boss' ? 1.7 : 1.55;
+    hpMult = kind === 'boss' ? 1 : 2.8;
     speedMult = 1.14;
   }
 
@@ -524,14 +630,39 @@ export function createEnemy(
   base.hp = Math.round(base.hp * hpMult);
   base.speed *= speedMult;
 
+  if (eliteModifier && kind !== 'boss') {
+    if (eliteModifier === 'swift') {
+      base.maxHp = Math.round(base.maxHp * 1.35);
+      base.hp = base.maxHp;
+      base.speed *= 1.35;
+      base.attackCooldown *= 0.78;
+      base.radius += 2;
+    } else if (eliteModifier === 'armored') {
+      base.maxHp = Math.round(base.maxHp * 1.65);
+      base.hp = base.maxHp;
+      base.radius += 3;
+    } else if (eliteModifier === 'explosive') {
+      base.maxHp = Math.round(base.maxHp * 1.4);
+      base.hp = base.maxHp;
+      base.radius += 2;
+    }
+  }
+
   return base;
 }
 
 export interface EnemyUpdateCallbacks {
   spawnProjectile: (p: Omit<ProjectileEntity, 'id' | 'hitIds'>) => void;
-  spawnMinion: (kind: EnemyKind, x: number, y: number) => void;
+  spawnMinion: (
+    kind: EnemyKind,
+    x: number,
+    y: number,
+    opts?: { isEchoSplit?: boolean }
+  ) => void;
+  spawnCombatZone?: (zone: CombatZoneEffect) => void;
   onSniperTelegraph: () => void;
   onBossPhaseTwo: () => void;
+  onBossPhaseChange?: (bossId: BossId, phase: number, maxPhases: number) => void;
   onBossChargeImpact: (x: number, y: number) => void;
   onBossHazardPulse?: (bossX: number, bossY: number) => void;
   particles: ParticlePool;
@@ -817,7 +948,17 @@ function getEnemyRange(kind: EnemyKind): { min: number; max: number } {
     case 'orbiter':
       return { min: 165, max: 255 };
     case 'rusher':
+    case 'chispa':
+    case 'sombra':
       return { min: 0, max: 120 };
+    case 'artillero':
+      return { min: 210, max: 390 };
+    case 'blindado':
+      return { min: 110, max: 190 };
+    case 'devorador':
+      return { min: 130, max: 240 };
+    case 'eco':
+      return { min: 145, max: 265 };
     case 'boss':
       return { min: 160, max: 320 };
   }
@@ -1444,6 +1585,59 @@ export function updateEnemies(
             e.telegraphTimer = e.telegraphDuration;
           }
         }
+      } else if (
+        e.kind === 'chispa' ||
+        e.kind === 'artillero' ||
+        e.kind === 'blindado' ||
+        e.kind === 'sombra' ||
+        e.kind === 'devorador' ||
+        e.kind === 'eco'
+      ) {
+        const aiCtx: EnemyAIFrameContext = {
+          enemies,
+          player,
+          obstacles,
+          dt,
+          dx,
+          dy,
+          distanceToPlayer,
+          dirToPlayerX,
+          dirToPlayerY,
+          angleToPlayer,
+          hasLOS,
+          dodgeX,
+          dodgeY,
+          flankAngle,
+          activeEnemyCount,
+          callbacks,
+          steerAround: steerVelocityAroundObstacles,
+          findMinionSpot: findClearMinionSpot,
+          nextZoneId: () => `zone-${nextZoneSeq++}`,
+        };
+        updateFloorEnemyAI(e, aiCtx);
+      } else if (e.kind === 'boss' && (e.bossId === 'ibera_lord' || e.bossId === 'nameless')) {
+        const aiCtx: EnemyAIFrameContext = {
+          enemies,
+          player,
+          obstacles,
+          dt,
+          dx,
+          dy,
+          distanceToPlayer,
+          dirToPlayerX,
+          dirToPlayerY,
+          angleToPlayer,
+          hasLOS,
+          dodgeX,
+          dodgeY,
+          flankAngle,
+          activeEnemyCount,
+          callbacks,
+          steerAround: steerVelocityAroundObstacles,
+          findMinionSpot: findClearMinionSpot,
+          nextZoneId: () => `zone-${nextZoneSeq++}`,
+        };
+        updateFloorBossAI(e, aiCtx);
       } else if (e.kind === 'boss') {
       if (!e.bossEnraged && e.hp <= e.maxHp * 0.5) {
         e.bossEnraged = true;

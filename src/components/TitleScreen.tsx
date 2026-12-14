@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import { GameSettings, PlayerRecords } from '../game/settings';
 import { getStrings } from '../game/i18n';
+import type { FloorNumber } from '../game/types';
 
 export interface TitleScreenProps {
   onStartRun: () => void;
+  onStartDevFloor?: (floor: FloorNumber) => void;
   onOpenSettings: () => void;
   onOpenArmory: () => void;
   settings: GameSettings;
@@ -16,6 +18,7 @@ export interface TitleScreenProps {
 
 export function TitleScreen({
   onStartRun,
+  onStartDevFloor,
   onOpenSettings,
   onOpenArmory,
   settings,
@@ -75,7 +78,19 @@ export function TitleScreen({
 
   const buttonLabels = [strings.play, strings.settings, strings.armory];
 
-  const totalRuns = records.bestRoomsCleared > 0 || records.victories > 0 || records.bestEnemiesDefeated > 0;
+  const totalRuns =
+    records.bestFloor > 0 ||
+    records.bestRoomsCleared > 0 ||
+    records.victories > 0 ||
+    records.bestEnemiesDefeated > 0 ||
+    Boolean(records.completed);
+
+  const bestFloorDisplay =
+    records.completed || (records.bestFloor >= 3 && records.victories > 0)
+      ? strings.completed
+      : records.bestFloor > 0
+        ? String(records.bestFloor)
+        : '—';
 
   return (
     <div className="h-full w-full flex flex-col items-center justify-center absolute inset-0 z-20 select-none text-slate-100 overflow-y-auto px-4 py-14">
@@ -151,6 +166,24 @@ export function TitleScreen({
               </button>
             );
           })}
+          {import.meta.env.DEV && onStartDevFloor && (
+            <div className="flex items-center gap-2 w-full pt-2">
+              {([2, 3] as FloorNumber[]).map((devFloor) => (
+                <button
+                  key={devFloor}
+                  type="button"
+                  data-dev-floor={devFloor}
+                  onClick={() => {
+                    onPlayClick();
+                    onStartDevFloor(devFloor);
+                  }}
+                  className="flex-1 py-2 px-3 rounded border border-amber-500/45 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 text-xs font-mono font-bold tracking-wide transition-colors cursor-pointer"
+                >
+                  {strings.devStartFloor} {devFloor}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -161,15 +194,19 @@ export function TitleScreen({
             <span className="text-slate-400 italic">{strings.noRecord}</span>
           ) : (
             <>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" data-testid="record-best-floor">
                 <span className="text-slate-500">{strings.bestFloor}:</span>
-                <span className="text-cyan-300 font-bold">{records.bestRoomsCleared}</span>
+                <span className="text-cyan-300 font-bold">{bestFloorDisplay}</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" data-testid="record-best-rooms">
+                <span className="text-slate-500">{strings.bestRoomsCleared}:</span>
+                <span className="text-sky-300 font-bold">{records.bestRoomsCleared}</span>
+              </div>
+              <div className="flex items-center gap-2" data-testid="record-best-kills">
                 <span className="text-slate-500">{strings.enemiesDefeated}:</span>
                 <span className="text-teal-300 font-bold">{records.bestEnemiesDefeated}</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" data-testid="record-victories">
                 <span className="text-slate-500">{strings.victories}:</span>
                 <span className="text-emerald-300 font-bold">{records.victories}</span>
               </div>

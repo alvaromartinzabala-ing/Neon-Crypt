@@ -28,6 +28,7 @@ export interface PlayerRecords {
   bestRoomsCleared: number;
   bestEnemiesDefeated: number;
   victories: number;
+  completed?: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'neon_crypt_settings_v1';
@@ -65,6 +66,7 @@ export const DEFAULT_RECORDS: PlayerRecords = {
   bestRoomsCleared: 0,
   bestEnemiesDefeated: 0,
   victories: 0,
+  completed: false,
 };
 
 export function clampUnit(n: number): number {
@@ -202,6 +204,13 @@ export function loadPlayerRecords(storage?: Storage): PlayerRecords {
       bestRoomsCleared: typeof parsed.bestRoomsCleared === 'number' ? parsed.bestRoomsCleared : 0,
       bestEnemiesDefeated: typeof parsed.bestEnemiesDefeated === 'number' ? parsed.bestEnemiesDefeated : 0,
       victories: typeof parsed.victories === 'number' ? parsed.victories : 0,
+      completed:
+        typeof parsed.completed === 'boolean'
+          ? parsed.completed
+          : typeof parsed.bestFloor === 'number' &&
+            parsed.bestFloor >= 3 &&
+            typeof parsed.victories === 'number' &&
+            parsed.victories > 0,
     };
   } catch {
     return { ...DEFAULT_RECORDS };
@@ -217,14 +226,16 @@ export function recordRunResult(
 ): PlayerRecords {
   const current = loadPlayerRecords(storage);
 
-  // Floor logic: 0 = no rooms, 1 = some rooms, 2 = victory (legacy fallback)
-  const floorResult = floorReached !== undefined ? floorReached : victory ? 2 : roomsCleared > 0 ? 1 : 0;
+  const countsAsVictory = victory && (floorReached === undefined || floorReached >= 3);
+  const floorResult =
+    floorReached !== undefined ? floorReached : countsAsVictory ? 2 : roomsCleared > 0 ? 1 : 0;
 
   const next: PlayerRecords = {
     bestFloor: Math.max(current.bestFloor, floorResult),
     bestRoomsCleared: Math.max(current.bestRoomsCleared, roomsCleared),
     bestEnemiesDefeated: Math.max(current.bestEnemiesDefeated, enemiesDefeated),
-    victories: current.victories + (victory ? 1 : 0),
+    victories: current.victories + (countsAsVictory ? 1 : 0),
+    completed: Boolean(current.completed) || (countsAsVictory && floorResult >= 3),
   };
 
   const s = getSafeStorage(storage);

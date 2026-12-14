@@ -2,6 +2,7 @@ import {
   DarkZone,
   Direction,
   DungeonFloor,
+  EliteModifier,
   EnemyKind,
   EnemySpawnSpec,
   FloorHazard,
@@ -275,6 +276,8 @@ function createEmptyRoom(gx: number, gy: number): RoomData {
     layoutId: 'open',
     portals: [],
     darkZones: [],
+    floorExitPortal: null,
+    combatZones: [],
   };
 }
 
@@ -467,7 +470,8 @@ export function createShopPedestals(
   rerollCount: number,
   rng: () => number = Math.random,
   excludeUpgradeId?: UpgradeId,
-  excludeWeaponId?: WeaponId
+  excludeWeaponId?: WeaponId,
+  floorNumber: FloorNumber = 1
 ): Pedestal[] {
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
@@ -481,7 +485,28 @@ export function createShopPedestals(
   const weaponId = rollSpecialWeaponId(excludeWeaponId, rng);
   const weaponDef = WEAPON_CATALOG[weaponId];
 
-  const rerollCost = 8 + rerollCount * 4;
+  let healCost = 10;
+  let shieldCost = 14;
+  let upgradeCost = 18;
+  let weaponCost = 20;
+  let ammoCost = 9;
+  let rerollCost = 8 + rerollCount * 4;
+
+  if (floorNumber === 2) {
+    healCost = 14;
+    shieldCost = 19;
+    upgradeCost = 24;
+    weaponCost = 27;
+    ammoCost = 12;
+    rerollCost = Math.round(11 + rerollCount * 6);
+  } else if (floorNumber === 3) {
+    healCost = 18;
+    shieldCost = 25;
+    upgradeCost = 32;
+    weaponCost = 35;
+    ammoCost = 16;
+    rerollCost = Math.round(14 + rerollCount * 8);
+  }
 
   return [
     {
@@ -493,7 +518,7 @@ export function createShopPedestals(
       collected: false,
       label: 'CURAR +1♥',
       sublabel: '+1 Corazón',
-      cost: 10,
+      cost: healCost,
       pulse: 0,
       chargeProgress: 0,
     },
@@ -506,7 +531,7 @@ export function createShopPedestals(
       collected: false,
       label: 'ESCUDO',
       sublabel: 'Bloquea 1 golpe',
-      cost: 14,
+      cost: shieldCost,
       pulse: 1.2,
       chargeProgress: 0,
     },
@@ -519,7 +544,7 @@ export function createShopPedestals(
       collected: false,
       label: upgradeDef.shortLabel.toUpperCase(),
       sublabel: upgradeDef.name,
-      cost: 18,
+      cost: upgradeCost,
       upgradeId,
       pulse: 2.4,
       chargeProgress: 0,
@@ -533,7 +558,7 @@ export function createShopPedestals(
       collected: false,
       label: weaponDef.name.toUpperCase(),
       sublabel: 'Arma especial',
-      cost: 20,
+      cost: weaponCost,
       weaponId,
       pulse: 3.1,
       chargeProgress: 0,
@@ -560,7 +585,7 @@ export function createShopPedestals(
       collected: false,
       label: 'MUNICIÓN',
       sublabel: 'Recarga armas',
-      cost: 9,
+      cost: ammoCost,
       pulse: 4.2,
       chargeProgress: 0,
     },
@@ -907,34 +932,28 @@ function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, bool
 function buildEnemyPool(floorNumber: FloorNumber, distance: number): EnemyKind[] {
   if (floorNumber === 3) {
     const pool: EnemyKind[] = [
-      'rusher',
-      'rusher',
-      'sniper',
-      'shotgunner',
-      'orbiter',
-      'shieldbearer',
-      'predictor',
-      'predictor',
-      'hex_caster',
-      'hex_caster',
+      'chispa',
+      'artillero',
+      'blindado',
+      'sombra',
+      'sombra',
+      'devorador',
+      'eco',
+      'eco',
     ];
-    if (distance >= 4) pool.push('shieldbearer', 'predictor');
+    if (distance >= 4) pool.push('sombra', 'devorador', 'eco');
     return pool;
   }
   if (floorNumber === 2) {
     const pool: EnemyKind[] = [
-      'rusher',
-      'sniper',
-      'shotgunner',
-      'orbiter',
-      'orbiter',
-      'shieldbearer',
-      'shieldbearer',
-      'predictor',
-      'predictor',
-      'hex_caster',
+      'chispa',
+      'chispa',
+      'artillero',
+      'artillero',
+      'blindado',
+      'blindado',
     ];
-    if (distance >= 4) pool.push('orbiter', 'shieldbearer');
+    if (distance >= 4) pool.push('predictor', 'chispa');
     return pool;
   }
   const pool: EnemyKind[] = ['rusher', 'rusher', 'sniper', 'shotgunner'];
@@ -1017,12 +1036,22 @@ export function generateCombatSpawns(
   }
 
   const spawns: EnemySpawnSpec[] = [];
+  let eliteCount = 0;
+  const maxElites = floorNumber === 3 ? 2 : 1;
+  const eliteChance = floorNumber === 3 ? 0.22 : 0.16;
   const addSpawn = (sx: number, sy: number): void => {
     for (let i = 0; i < spawns.length; i++) {
       if (Math.hypot(spawns[i].x - sx, spawns[i].y - sy) < 34) return;
     }
     const kind = pool[Math.floor(rng() * pool.length)] ?? 'rusher';
-    spawns.push({ kind, x: sx, y: sy });
+    if (floorNumber >= 2 && spawns.length > 0 && eliteCount < maxElites && rng() < eliteChance) {
+      const mods: readonly EliteModifier[] = ['swift', 'armored', 'explosive'];
+      const eliteModifier = mods[Math.floor(rng() * mods.length)] ?? 'swift';
+      eliteCount++;
+      spawns.push({ kind, x: sx, y: sy, eliteModifier });
+    } else {
+      spawns.push({ kind, x: sx, y: sy });
+    }
   };
 
   for (let i = 0; i < anchors.length && spawns.length < count; i++) {
@@ -1425,7 +1454,7 @@ export function generateDungeonFloor(
   const shopRoom = shopCandidates[0] ?? startRoom;
   shopRoom.type = 'shop';
   shopRoom.cleared = true;
-  shopRoom.pedestals = createShopPedestals(shopRoom.key, 0, rng);
+  shopRoom.pedestals = createShopPedestals(shopRoom.key, 0, rng, undefined, undefined, floorNumber);
   const shopKey = shopRoom.key;
 
   // 3. Two treasure rooms when the floor is large enough.

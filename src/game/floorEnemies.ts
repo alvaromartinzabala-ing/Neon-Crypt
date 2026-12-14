@@ -1,0 +1,1197 @@
+import type { EnemyUpdateCallbacks } from './entities';
+import { clamp, dist, normalizeAngle } from './physics';
+import {
+  BossId,
+  COLORS,
+  EnemyEntity,
+  Obstacle,
+  PlayerEntity,
+  WORLD,
+} from './types';
+
+export interface EnemyAIFrameContext {
+  enemies: EnemyEntity[];
+  player: PlayerEntity;
+  obstacles: Obstacle[];
+  dt: number;
+  dx: number;
+  dy: number;
+  distanceToPlayer: number;
+  dirToPlayerX: number;
+  dirToPlayerY: number;
+  angleToPlayer: number;
+  hasLOS: boolean;
+  dodgeX: number;
+  dodgeY: number;
+  flankAngle: number;
+  activeEnemyCount: number;
+  callbacks: EnemyUpdateCallbacks;
+  steerAround: (
+    e: EnemyEntity,
+    desiredVx: number,
+    desiredVy: number,
+    obstacles: Obstacle[],
+    dt: number
+  ) => { vx: number; vy: number };
+  findMinionSpot: (
+    x: number,
+    y: number,
+    radius: number,
+    obstacles: Obstacle[]
+  ) => { x: number; y: number };
+  nextZoneId: () => string;
+}
+
+interface BossRiftPairState {
+  rifts: { x: number; y: number; fireTimer: number; life: number; armed: boolean; armTimer: number }[];
+  pendingShrinkPhase: number;
+  vortexZoneTimer: number;
+}
+
+const bossStateMap = new WeakMap<EnemyEntity, BossRiftPairState>();
+
+function getBossAuxState(e: EnemyEntity): BossRiftPairState {
+  let state = bossStateMap.get(e);
+  if (!state) {
+    state = { rifts: [], pendingShrinkPhase: 1, vortexZoneTimer: 0 };
+    bossStateMap.set(e, state);
+  }
+  return state;
+}
+
+function clampArena(val: number, radius: number, maxSpan: number): number {
+  const wt = WORLD.WALL_THICKNESS;
+  return clamp(val, wt + radius + 6, maxSpan - wt - radius - 6);
+}
+
+function rotateAngleToward(current: number, target: number, maxStep: number): number {
+  const diff = normalizeAngle(target - current);
+  if (Math.abs(diff) <= maxStep) return target;
+  return normalizeAngle(current + Math.sign(diff) * maxStep);
+}
+
+export function updateFloorEnemyAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
+  const {
+    player,
+    obstacles,
+    dt,
+    distanceToPlayer,
+    dirToPlayerX,
+    dirToPlayerY,
+    angleToPlayer,
+    hasLOS,
+    dodgeX,
+    dodgeY,
+    callbacks,
+    steerAround,
+    findMinionSpot,
+    nextZoneId,
+  } = ctx;
+
+  const isEmpoweredVoid = (e.floorNumber ?? 2) >= 3;
+
+  if (e.kind === 'chispa') {
+    e.strafeTimer -= dt;
+    if (e.strafeTimer <= 0) {
+      e.strafeDir = -e.strafeDir;
+      e.strafeTimer = 0.7 + Math.random() * 0.6;
+    }
+
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-8 * dt);
+      e.vy *= Math.exp(-8 * dt);
+      e.aimAngle = angleToPlayer;
+      e.angle = e.aimAngle;
+      e.aiState = 'telegraph';
+
+      if (e.telegraphTimer <= 0) {
+        const boltCount = isEmpoweredVoid ? 5 : 3;
+        const spreadStep = isEmpoweredVoid ? 0.2 : 0.24;
+        const mid = (boltCount - 1) * 0.5;
+        const speed = isEmpoweredVoid ? 330 : 295;
+        for (let k = 0; k < boltCount; k++) {
+          const ang = e.aimAngle + (k - mid) * spreadStep;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: e.x + Math.cos(ang) * (e.radius + 4),
+            y: e.y + Math.sin(ang) * (e.radius + 4),
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            radius: 4.5,
+            damage: 1,
+            color: COLORS.CHISPA,
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 1.75,
+            maxLife: 1.75,
+            trailX: e.x,
+            trailY: e.y,
+          });
+        }
+        e.vx = Math.cos(e.aimAngle) * e.speed * 1.45;
+        e.vy = Math.sin(e.aimAngle) * e.speed * 1.45;
+        callbacks.particles.ring(e.x, e.y, COLORS.CHISPA, e.radius + 8, 0.26);
+        e.attackCooldown = isEmpoweredVoid ? 1.05 : 1.3;
+      }
+      return;
+    }
+
+    const zigX = -dirToPlayerY * e.strafeDir * 0.68;
+    const zigY = dirToPlayerX * e.strafeDir * 0.68;
+    const speed = distanceToPlayer < 120 ? e.speed * 0.85 : e.speed;
+    const desiredVx = (dirToPlayerX * 0.82 + zigX) * speed + dodgeX * 95;
+    const desiredVy = (dirToPlayerY * 0.82 + zigY) * speed + dodgeY * 95;
+    const steered = steerAround(e, desiredVx, desiredVy, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 7.5 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 7.5 * dt);
+    e.angle = Math.atan2(e.vy, e.vx);
+    e.aimAngle = angleToPlayer;
+    e.aiState = 'flank';
+
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0 && Math.hypot(e.vx, e.vy) > 95 && callbacks.spawnCombatZone) {
+      e.stateTimer = isEmpoweredVoid ? 0.22 : 0.28;
+      callbacks.spawnCombatZone({
+        id: nextZoneId(),
+        kind: 'electric_trail',
+        x: e.x,
+        y: e.y,
+        radius: 17,
+        timer: isEmpoweredVoid ? 1.55 : 1.25,
+        maxTimer: isEmpoweredVoid ? 1.55 : 1.25,
+        armDelay: 0.16,
+        damage: 1,
+        color: COLORS.CHISPA,
+        hitPlayerCooldown: 0,
+      });
+    }
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && hasLOS && distanceToPlayer < 350) {
+      e.telegraphTimer = e.telegraphDuration;
+      e.aimAngle = angleToPlayer;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  if (e.kind === 'artillero') {
+    e.strafeTimer -= dt;
+    if (e.strafeTimer <= 0) {
+      e.strafeDir = -e.strafeDir;
+      e.strafeTimer = 1.4 + Math.random() * 0.8;
+    }
+
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-9 * dt);
+      e.vy *= Math.exp(-9 * dt);
+      e.angle = e.aimAngle;
+      e.aiState = 'telegraph';
+
+      if (e.telegraphTimer <= 0) {
+        const tx = e.telegraphTargetX ?? player.x;
+        const ty = e.telegraphTargetY ?? player.y;
+        const strikes = isEmpoweredVoid ? 2 : 1;
+        for (let s = 0; s < strikes; s++) {
+          const offsetAngle = s === 0 ? 0 : angleToPlayer + Math.PI * 0.5;
+          const offsetDist = s === 0 ? 0 : 78;
+          const zx = clampArena(tx + Math.cos(offsetAngle) * offsetDist, 48, WORLD.ROOM_WIDTH);
+          const zy = clampArena(ty + Math.sin(offsetAngle) * offsetDist, 48, WORLD.ROOM_HEIGHT);
+          const armDelay = isEmpoweredVoid ? 0.96 + s * 0.18 : 1.08;
+          callbacks.spawnCombatZone?.({
+            id: nextZoneId(),
+            kind: 'mortar_strike',
+            x: zx,
+            y: zy,
+            w: e.x,
+            h: e.y,
+            radius: isEmpoweredVoid ? 66 : 58,
+            timer: armDelay + 0.25,
+            maxTimer: armDelay + 0.25,
+            armDelay,
+            damage: 1,
+            color: COLORS.ARTILLERO,
+            hitPlayerCooldown: 0,
+          });
+        }
+        callbacks.particles.ring(e.x, e.y, COLORS.ARTILLERO, e.radius + 8, 0.28);
+        e.telegraphTargetX = undefined;
+        e.telegraphTargetY = undefined;
+        e.attackCooldown = isEmpoweredVoid ? 1.65 : 1.95;
+      }
+      return;
+    }
+
+    let desiredVx = 0;
+    let desiredVy = 0;
+    if (distanceToPlayer < 210) {
+      desiredVx = -dirToPlayerX * e.speed * 0.9;
+      desiredVy = -dirToPlayerY * e.speed * 0.9;
+      e.aiState = 'retreat';
+    } else if (distanceToPlayer > 390) {
+      desiredVx = dirToPlayerX * e.speed;
+      desiredVy = dirToPlayerY * e.speed;
+      e.aiState = 'advance';
+    } else {
+      desiredVx = -dirToPlayerY * e.strafeDir * e.speed * 0.78 + dodgeX * 70;
+      desiredVy = dirToPlayerX * e.strafeDir * e.speed * 0.78 + dodgeY * 70;
+      e.aiState = 'strafe';
+    }
+    const steered = steerAround(e, desiredVx, desiredVy, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 5.5 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 5.5 * dt);
+    e.aimAngle = angleToPlayer;
+    e.angle = angleToPlayer;
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && distanceToPlayer < 620) {
+      e.telegraphTargetX = clampArena(player.x + player.vx * 0.25, 52, WORLD.ROOM_WIDTH);
+      e.telegraphTargetY = clampArena(player.y + player.vy * 0.25, 52, WORLD.ROOM_HEIGHT);
+      e.telegraphTimer = e.telegraphDuration;
+      e.aimAngle = Math.atan2(e.telegraphTargetY - e.y, e.telegraphTargetX - e.x);
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  if (e.kind === 'blindado') {
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-8 * dt);
+      e.vy *= Math.exp(-8 * dt);
+      // Turn very slowly during telegraph so flanking behind its shield is rewarded.
+      e.aimAngle = rotateAngleToward(e.aimAngle, angleToPlayer, 0.35 * dt);
+      e.angle = e.aimAngle;
+      e.aiState = 'telegraph';
+
+      if (e.telegraphTimer <= 0) {
+        const count = isEmpoweredVoid ? 5 : 3;
+        const mid = (count - 1) * 0.5;
+        const speed = isEmpoweredVoid ? 290 : 255;
+        for (let k = 0; k < count; k++) {
+          const ang = e.aimAngle + (k - mid) * 0.22;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: e.x + Math.cos(ang) * (e.radius + 6),
+            y: e.y + Math.sin(ang) * (e.radius + 6),
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            radius: 6,
+            damage: 1,
+            color: COLORS.BLINDADO,
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 2.2,
+            maxLife: 2.2,
+            trailX: e.x,
+            trailY: e.y,
+          });
+        }
+        callbacks.particles.ring(e.x, e.y, '#38bdf8', e.radius + 8, 0.28);
+        e.attackCooldown = isEmpoweredVoid ? 1.4 : 1.7;
+      }
+      return;
+    }
+
+    e.aimAngle = rotateAngleToward(e.aimAngle, angleToPlayer, 1.55 * dt);
+    e.angle = e.aimAngle;
+    const approachScale = distanceToPlayer < 110 ? 0.25 : 1;
+    const desiredVx = dirToPlayerX * e.speed * approachScale;
+    const desiredVy = dirToPlayerY * e.speed * approachScale;
+    const steered = steerAround(e, desiredVx, desiredVy, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 5.2 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 5.2 * dt);
+    e.aiState = 'advance';
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && hasLOS && distanceToPlayer < 380) {
+      e.telegraphTimer = e.telegraphDuration;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  if (e.kind === 'sombra') {
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-10 * dt);
+      e.vy *= Math.exp(-10 * dt);
+      e.aimAngle = angleToPlayer;
+      e.angle = angleToPlayer;
+      e.aiState = 'telegraph';
+
+      if (e.telegraphTimer <= 0) {
+        const tx = e.telegraphTargetX ?? e.x;
+        const ty = e.telegraphTargetY ?? e.y;
+        callbacks.particles.burst(e.x, e.y, COLORS.SOMBRA, 12, 50, 180, 3, 5.5, 0.16, 0.35, 'diamond');
+        e.x = tx;
+        e.y = ty;
+        e.telegraphTargetX = undefined;
+        e.telegraphTargetY = undefined;
+        const postAngle = Math.atan2(player.y - e.y, player.x - e.x);
+        e.aimAngle = postAngle;
+        e.angle = postAngle;
+        callbacks.particles.ring(e.x, e.y, COLORS.SOMBRA, e.radius + 10, 0.32);
+
+        for (let k = -1; k <= 1; k++) {
+          const ang = postAngle + k * 0.22;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: e.x + Math.cos(ang) * (e.radius + 5),
+            y: e.y + Math.sin(ang) * (e.radius + 5),
+            vx: Math.cos(ang) * 320,
+            vy: Math.sin(ang) * 320,
+            radius: 5,
+            damage: 1,
+            color: COLORS.SOMBRA,
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 2.0,
+            maxLife: 2.0,
+            trailX: e.x,
+            trailY: e.y,
+          });
+        }
+        e.attackCooldown = 1.85;
+      }
+      return;
+    }
+
+    e.strafeTimer -= dt;
+    if (e.strafeTimer <= 0) {
+      e.strafeDir = -e.strafeDir;
+      e.strafeTimer = 1.0 + Math.random() * 0.7;
+    }
+    const desiredVx =
+      (dirToPlayerX * 0.65 - dirToPlayerY * e.strafeDir * 0.65) * e.speed + dodgeX * 85;
+    const desiredVy =
+      (dirToPlayerY * 0.65 + dirToPlayerX * e.strafeDir * 0.65) * e.speed + dodgeY * 85;
+    const steered = steerAround(e, desiredVx, desiredVy, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 6.2 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 6.2 * dt);
+    e.aimAngle = angleToPlayer;
+    e.angle = angleToPlayer;
+    e.aiState = 'flank';
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && distanceToPlayer < 460) {
+      const behindX = player.x - dirToPlayerX * 112 - dirToPlayerY * e.strafeDir * 36;
+      const behindY = player.y - dirToPlayerY * 112 + dirToPlayerX * e.strafeDir * 36;
+      const spot = findMinionSpot(behindX, behindY, e.radius + 4, obstacles);
+      e.telegraphTargetX = spot.x;
+      e.telegraphTargetY = spot.y;
+      e.telegraphTimer = e.telegraphDuration;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  if (e.kind === 'devorador') {
+    const aux = getBossAuxState(e);
+    if ((e.vortexTimer ?? 0) > 0) {
+      e.vortexTimer = Math.max(0, (e.vortexTimer ?? 0) - dt);
+      e.vx *= Math.exp(-8 * dt);
+      e.vy *= Math.exp(-8 * dt);
+      e.angle += dt * 4.5;
+      e.aimAngle = angleToPlayer;
+      e.aiState = 'telegraph';
+
+      aux.vortexZoneTimer -= dt;
+      if (aux.vortexZoneTimer <= 0 && callbacks.spawnCombatZone) {
+        aux.vortexZoneTimer = 0.14;
+        callbacks.spawnCombatZone({
+          id: nextZoneId(),
+          kind: 'vortex_pull',
+          x: e.x,
+          y: e.y,
+          radius: 235,
+          timer: 0.2,
+          maxTimer: 0.2,
+          armDelay: 0,
+          damage: 0,
+          color: COLORS.DEVORADOR,
+          hitPlayerCooldown: 0,
+        });
+      }
+
+      if ((e.vortexTimer ?? 0) <= 0) {
+        for (let k = 0; k < 6; k++) {
+          const ang = (k / 6) * Math.PI * 2 + e.angle;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: e.x + Math.cos(ang) * (e.radius + 4),
+            y: e.y + Math.sin(ang) * (e.radius + 4),
+            vx: Math.cos(ang) * 215,
+            vy: Math.sin(ang) * 215,
+            radius: 5.5,
+            damage: 1,
+            color: COLORS.DEVORADOR,
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 2.5,
+            maxLife: 2.5,
+            trailX: e.x,
+            trailY: e.y,
+          });
+        }
+        callbacks.particles.ring(e.x, e.y, COLORS.DEVORADOR, e.radius + 12, 0.34);
+        e.attackCooldown = 2.4;
+      }
+      return;
+    }
+
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-8 * dt);
+      e.vy *= Math.exp(-8 * dt);
+      e.aimAngle = angleToPlayer;
+      e.angle = angleToPlayer;
+      e.aiState = 'telegraph';
+
+      if (e.telegraphTimer <= 0) {
+        e.vortexTimer = 1.45;
+        aux.vortexZoneTimer = 0;
+        callbacks.particles.ring(e.x, e.y, COLORS.DEVORADOR, 28, 0.45);
+      }
+      return;
+    }
+
+    const desiredVx =
+      distanceToPlayer < 130
+        ? -dirToPlayerX * e.speed * 0.7
+        : distanceToPlayer > 240
+          ? dirToPlayerX * e.speed
+          : -dirToPlayerY * e.strafeDir * e.speed * 0.65;
+    const desiredVy =
+      distanceToPlayer < 130
+        ? -dirToPlayerY * e.speed * 0.7
+        : distanceToPlayer > 240
+          ? dirToPlayerY * e.speed
+          : dirToPlayerX * e.strafeDir * e.speed * 0.65;
+    const steered = steerAround(e, desiredVx, desiredVy, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 4.5 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 4.5 * dt);
+    e.aimAngle = angleToPlayer;
+    e.angle = angleToPlayer;
+    e.aiState = 'advance';
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && distanceToPlayer < 310) {
+      e.telegraphTimer = e.telegraphDuration;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  // e.kind === 'eco'
+  e.strafeTimer -= dt;
+  if (e.strafeTimer <= 0) {
+    e.strafeDir = -e.strafeDir;
+    e.strafeTimer = 1.1 + Math.random() * 0.6;
+  }
+
+  if (e.telegraphTimer > 0) {
+    e.telegraphTimer -= dt;
+    e.vx *= Math.exp(-7 * dt);
+    e.vy *= Math.exp(-7 * dt);
+    e.aimAngle = angleToPlayer;
+    e.angle += dt * 4.5;
+    e.aiState = 'telegraph';
+
+    if (e.telegraphTimer <= 0) {
+      if (e.isEchoSplit) {
+        callbacks.spawnProjectile({
+          fromPlayer: false,
+          x: e.x + dirToPlayerX * (e.radius + 4),
+          y: e.y + dirToPlayerY * (e.radius + 4),
+          vx: dirToPlayerX * 285,
+          vy: dirToPlayerY * 285,
+          radius: 4.5,
+          damage: 1,
+          color: COLORS.ECO,
+          bouncesLeft: 0,
+          pierceLeft: 0,
+          homingStrength: 0,
+          life: 2.0,
+          maxLife: 2.0,
+          trailX: e.x,
+          trailY: e.y,
+        });
+      } else {
+        for (const offset of [-0.18, 0.18]) {
+          const ang = angleToPlayer + offset;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: e.x + Math.cos(ang) * (e.radius + 4),
+            y: e.y + Math.sin(ang) * (e.radius + 4),
+            vx: Math.cos(ang) * 265,
+            vy: Math.sin(ang) * 265,
+            radius: 5,
+            damage: 1,
+            color: COLORS.ECO,
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 2.3,
+            maxLife: 2.3,
+            trailX: e.x,
+            trailY: e.y,
+          });
+        }
+      }
+      e.attackCooldown = e.isEchoSplit ? 1.25 : 1.65;
+    }
+    return;
+  }
+
+  const minRange = e.isEchoSplit ? 95 : 145;
+  const maxRange = e.isEchoSplit ? 195 : 265;
+  const desiredVx =
+    distanceToPlayer < minRange
+      ? -dirToPlayerX * e.speed * 0.85
+      : distanceToPlayer > maxRange
+        ? dirToPlayerX * e.speed
+        : -dirToPlayerY * e.strafeDir * e.speed * 0.85 + dodgeX * 80;
+  const desiredVy =
+    distanceToPlayer < minRange
+      ? -dirToPlayerY * e.speed * 0.85
+      : distanceToPlayer > maxRange
+        ? dirToPlayerY * e.speed
+        : dirToPlayerX * e.strafeDir * e.speed * 0.85 + dodgeY * 80;
+  const steered = steerAround(e, desiredVx, desiredVy, obstacles, dt);
+  e.vx += (steered.vx - e.vx) * Math.min(1, 5.5 * dt);
+  e.vy += (steered.vy - e.vy) * Math.min(1, 5.5 * dt);
+  e.aimAngle = angleToPlayer;
+  e.angle += dt * (e.isEchoSplit ? 3.2 : 1.8);
+  e.aiState = 'strafe';
+
+  e.attackCooldown -= dt;
+  if (e.attackCooldown <= 0 && hasLOS && distanceToPlayer < 410) {
+    e.telegraphTimer = e.telegraphDuration;
+    callbacks.onSniperTelegraph();
+  }
+}
+
+function advanceBossPhaseGates(
+  e: EnemyEntity,
+  bossId: BossId,
+  totalSegments: number,
+  gateDuration: number,
+  callbacks: EnemyUpdateCallbacks,
+  dt: number
+): boolean {
+  if ((e.bossInvulnTimer ?? 0) > 0) {
+    e.bossInvulnTimer = Math.max(0, (e.bossInvulnTimer ?? 0) - dt);
+  }
+
+  if (
+    (e.bossInvulnTimer ?? 0) <= 0 &&
+    e.bossGateHpFloor &&
+    e.bossGateHpFloor > 0 &&
+    e.hp <= e.bossGateHpFloor
+  ) {
+    const nextGateIndex = (e.bossGateIndex ?? 0) + 1;
+    e.bossGateIndex = nextGateIndex;
+    e.bossInvulnTimer = gateDuration;
+
+    const totalGates = totalSegments - 1;
+    if (nextGateIndex >= totalGates) {
+      e.bossGateHpFloor = 0;
+    } else {
+      e.bossGateHpFloor = Math.round((e.maxHp * (totalGates - nextGateIndex)) / totalSegments);
+    }
+
+    const maxPhases = e.bossMaxPhases ?? (bossId === 'ibera_lord' ? 3 : 4);
+    const nextPhase = Math.min(maxPhases, 1 + Math.floor(nextGateIndex / 3));
+    if (nextPhase > (e.bossPhase ?? 1)) {
+      e.bossPhase = nextPhase;
+      if (nextPhase >= maxPhases) {
+        e.bossEnraged = true;
+      }
+      if (nextPhase === 2) {
+        callbacks.onBossPhaseTwo();
+      }
+      callbacks.onBossPhaseChange?.(bossId, nextPhase, maxPhases);
+      callbacks.particles.burst(e.x, e.y, COLORS.BOSS_ACCENT, 24, 90, 320, 4, 7, 0.28, 0.62, 'diamond');
+    }
+
+    callbacks.particles.ring(e.x, e.y, '#38bdf8', e.radius + 16, 0.55);
+    callbacks.onBossHazardPulse?.(e.x, e.y);
+    return true;
+  }
+
+  return false;
+}
+
+function spawnWaterWave(
+  e: EnemyEntity,
+  phase: number,
+  verticalSweep: boolean,
+  ctx: EnemyAIFrameContext
+): void {
+  const { callbacks, nextZoneId } = ctx;
+  const wt = WORLD.WALL_THICKNESS;
+  const innerW = WORLD.ROOM_WIDTH - wt * 2;
+  const innerH = WORLD.ROOM_HEIGHT - wt * 2;
+  const armDelay = 0.78;
+  const speedBase = phase >= 3 ? 255 : phase === 2 ? 230 : 205;
+
+  if (verticalSweep) {
+    // Tall wave moving horizontally (left -> right or right -> left), safe gaps along Y
+    const fromLeft = (e.bossPatternStep % 2) === 0;
+    const midY = WORLD.ROOM_HEIGHT * 0.5;
+    const offset = ((e.bossPatternStep % 3) - 1) * 42;
+    const gap1 = clamp(midY - 125 + offset, wt + 88, WORLD.ROOM_HEIGHT - wt - 88);
+    const gap2 = clamp(midY + 125 - offset, wt + 88, WORLD.ROOM_HEIGHT - wt - 88);
+    callbacks.spawnCombatZone?.({
+      id: nextZoneId(),
+      kind: 'water_wave',
+      x: fromLeft ? wt + 4 : WORLD.ROOM_WIDTH - wt - 38,
+      y: wt,
+      w: 34,
+      h: innerH,
+      radius: 17,
+      vx: fromLeft ? speedBase : -speedBase,
+      vy: 0,
+      orientation: 'vertical',
+      gapCenters: [gap1, gap2],
+      gapWidth: 118,
+      timer: armDelay + 5.2,
+      maxTimer: armDelay + 5.2,
+      armDelay,
+      damage: 1,
+      color: COLORS.IBERA_LORD,
+      hitPlayerCooldown: 0,
+    });
+  } else {
+    // Wide wave moving vertically (top -> bottom or bottom -> top), safe gaps along X
+    const fromTop = (e.bossPatternStep % 2) === 0;
+    const midX = WORLD.ROOM_WIDTH * 0.5;
+    const offset = ((e.bossPatternStep % 3) - 1) * 60;
+    const gap1 = clamp(midX - 185 + offset, wt + 100, WORLD.ROOM_WIDTH - wt - 100);
+    const gap2 = clamp(midX + 185 - offset, wt + 100, WORLD.ROOM_WIDTH - wt - 100);
+    callbacks.spawnCombatZone?.({
+      id: nextZoneId(),
+      kind: 'water_wave',
+      x: wt,
+      y: fromTop ? wt + 4 : WORLD.ROOM_HEIGHT - wt - 38,
+      w: innerW,
+      h: 34,
+      radius: 17,
+      vx: 0,
+      vy: fromTop ? speedBase * 0.82 : -speedBase * 0.82,
+      orientation: 'horizontal',
+      gapCenters: [gap1, gap2],
+      gapWidth: 122,
+      timer: armDelay + 4.4,
+      maxTimer: armDelay + 4.4,
+      armDelay,
+      damage: 1,
+      color: COLORS.IBERA_LORD,
+      hitPlayerCooldown: 0,
+    });
+  }
+}
+
+function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
+  const { enemies, obstacles, dt, dirToPlayerX, dirToPlayerY, angleToPlayer, callbacks, nextZoneId } = ctx;
+  const wt = WORLD.WALL_THICKNESS;
+  const phase = e.bossPhase ?? 1;
+
+  const gateTriggered = advanceBossPhaseGates(e, 'ibera_lord', 9, 5.6, callbacks, dt);
+  if (gateTriggered) {
+    spawnWaterWave(e, e.bossPhase ?? phase, (e.bossGateIndex ?? 0) % 2 === 0, ctx);
+  }
+
+  e.angle += dt * (1.2 + phase * 0.55);
+
+  if (e.bossPattern === 'spiral') {
+    const centerX = WORLD.ROOM_WIDTH / 2 + Math.cos(e.bossSpiralAngle * 0.6) * 150;
+    const centerY = WORLD.ROOM_HEIGHT / 2 + Math.sin(e.bossSpiralAngle * 0.6) * 85;
+    e.vx += ((centerX - e.x) * 1.6 - e.vx) * Math.min(1, 3.2 * dt);
+    e.vy += ((centerY - e.y) * 1.6 - e.vy) * Math.min(1, 3.2 * dt);
+    e.bossSpiralAngle += dt * (1.6 + phase * 0.4);
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0) {
+      const arms = phase >= 3 ? 6 : phase === 2 ? 4 : 3;
+      const spd = phase >= 3 ? 255 : 225;
+      for (let arm = 0; arm < arms; arm++) {
+        const ang = e.bossSpiralAngle + (arm * Math.PI * 2) / arms;
+        callbacks.spawnProjectile({
+          fromPlayer: false,
+          x: e.x + Math.cos(ang) * (e.radius + 5),
+          y: e.y + Math.sin(ang) * (e.radius + 5),
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          radius: 5.5,
+          damage: 1,
+          color: COLORS.IBERA_LORD,
+          bouncesLeft: 0,
+          pierceLeft: 0,
+          homingStrength: 0,
+          life: 2.9,
+          maxLife: 2.9,
+          trailX: e.x,
+          trailY: e.y,
+        });
+      }
+      e.attackCooldown = phase >= 3 ? 0.34 : 0.44;
+    }
+
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0) {
+      spawnWaterWave(e, phase, e.bossPatternStep % 2 === 0, ctx);
+      e.bossPatternStep++;
+      if (e.bossPatternStep >= (phase >= 2 ? 3 : 2)) {
+        e.bossPattern = 'charge';
+        e.bossPatternStep = 0;
+        e.telegraphDuration = phase >= 3 ? 0.56 : 0.72;
+        e.telegraphTimer = e.telegraphDuration;
+        e.aimAngle = angleToPlayer;
+        e.bossChargeDirX = dirToPlayerX;
+        e.bossChargeDirY = dirToPlayerY;
+        callbacks.onSniperTelegraph();
+      } else {
+        e.stateTimer = phase >= 3 ? 1.5 : 1.9;
+      }
+    }
+    return;
+  }
+
+  if (e.bossPattern === 'charge') {
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-9 * dt);
+      e.vy *= Math.exp(-9 * dt);
+      if (e.telegraphTimer > 0.14) {
+        e.aimAngle = angleToPlayer;
+        e.bossChargeDirX = dirToPlayerX;
+        e.bossChargeDirY = dirToPlayerY;
+      }
+      if (e.telegraphTimer <= 0) {
+        e.stateTimer = 0.55;
+        const dashSpeed = 520 + phase * 48;
+        e.vx = e.bossChargeDirX * dashSpeed;
+        e.vy = e.bossChargeDirY * dashSpeed;
+        callbacks.particles.ring(e.x, e.y, COLORS.IBERA_LORD, e.radius + 10, 0.32);
+      }
+      return;
+    }
+
+    e.stateTimer -= dt;
+    if (Math.random() < dt * 16 && callbacks.spawnCombatZone) {
+      callbacks.spawnCombatZone({
+        id: nextZoneId(),
+        kind: 'electric_trail',
+        x: e.x,
+        y: e.y,
+        radius: 20,
+        timer: 1.35,
+        maxTimer: 1.35,
+        armDelay: 0.16,
+        damage: 1,
+        color: COLORS.IBERA_LORD,
+        hitPlayerCooldown: 0,
+      });
+    }
+
+    const hitWall =
+      e.x - e.radius <= wt + 4 ||
+      e.x + e.radius >= WORLD.ROOM_WIDTH - wt - 4 ||
+      e.y - e.radius <= wt + 4 ||
+      e.y + e.radius >= WORLD.ROOM_HEIGHT - wt - 4;
+
+    if (hitWall || e.stateTimer <= 0) {
+      const bolts = phase >= 3 ? 10 : 8;
+      for (let k = 0; k < bolts; k++) {
+        const ang = (k / bolts) * Math.PI * 2;
+        callbacks.spawnProjectile({
+          fromPlayer: false,
+          x: e.x + Math.cos(ang) * (e.radius + 5),
+          y: e.y + Math.sin(ang) * (e.radius + 5),
+          vx: Math.cos(ang) * 235,
+          vy: Math.sin(ang) * 235,
+          radius: 5.5,
+          damage: 1,
+          color: '#38bdf8',
+          bouncesLeft: 0,
+          pierceLeft: 0,
+          homingStrength: 0,
+          life: 2.6,
+          maxLife: 2.6,
+          trailX: e.x,
+          trailY: e.y,
+        });
+      }
+      callbacks.onBossChargeImpact(e.x, e.y);
+      e.vx *= 0.2;
+      e.vy *= 0.2;
+      e.bossPatternStep++;
+
+      const maxCharges = phase >= 3 ? 3 : 2;
+      if (e.bossPatternStep < maxCharges) {
+        e.telegraphDuration = phase >= 3 ? 0.54 : 0.68;
+        e.telegraphTimer = e.telegraphDuration;
+        e.aimAngle = angleToPlayer;
+        e.bossChargeDirX = dirToPlayerX;
+        e.bossChargeDirY = dirToPlayerY;
+        callbacks.onSniperTelegraph();
+      } else {
+        e.bossPattern = 'summon';
+        e.bossPatternStep = 0;
+        e.telegraphDuration = 0.65;
+        e.telegraphTimer = 0.65;
+      }
+    }
+    return;
+  }
+
+  // bossPattern === 'summon' (limited Chispas)
+  e.vx *= Math.exp(-6 * dt);
+  e.vy *= Math.exp(-6 * dt);
+  if (e.telegraphTimer > 0) {
+    e.telegraphTimer -= dt;
+    if (e.telegraphTimer <= 0) {
+      let activeChispas = 0;
+      for (let k = 0; k < enemies.length; k++) {
+        if (!enemies[k].dying && enemies[k].kind === 'chispa') {
+          activeChispas++;
+        }
+      }
+      const maxAllowed = phase >= 2 ? 3 : 2;
+      const toSpawn = Math.max(0, Math.min(2, maxAllowed - activeChispas));
+      for (let s = 0; s < toSpawn; s++) {
+        const side = s === 0 ? -1 : 1;
+        const spot = ctx.findMinionSpot(e.x + side * 95, e.y + 40, 18, obstacles);
+        callbacks.spawnMinion('chispa', spot.x, spot.y);
+        callbacks.particles.ring(spot.x, spot.y, COLORS.CHISPA, 16, 0.35);
+      }
+      spawnWaterWave(e, phase, phase >= 2, ctx);
+      e.bossPattern = 'spiral';
+      e.bossPatternStep = 0;
+      e.stateTimer = 1.85;
+      e.attackCooldown = 0.45;
+    }
+  } else {
+    e.bossPattern = 'spiral';
+    e.stateTimer = 1.8;
+  }
+}
+
+function spawnVoidShrinkRing(phase: number, ctx: EnemyAIFrameContext): void {
+  if (!ctx.callbacks.spawnCombatZone) return;
+  const wt = WORLD.WALL_THICKNESS;
+  const band = phase >= 4 ? 124 : phase === 3 ? 96 : 66;
+  const innerW = WORLD.ROOM_WIDTH - wt * 2;
+  const innerH = WORLD.ROOM_HEIGHT - wt * 2;
+  const duration = 12.5;
+  const armDelay = 1.15;
+
+  const strips = [
+    { x: wt, y: wt, w: innerW, h: band },
+    { x: wt, y: WORLD.ROOM_HEIGHT - wt - band, w: innerW, h: band },
+    { x: wt, y: wt + band, w: band, h: innerH - band * 2 },
+    { x: WORLD.ROOM_WIDTH - wt - band, y: wt + band, w: band, h: innerH - band * 2 },
+  ];
+
+  for (let i = 0; i < strips.length; i++) {
+    const s = strips[i];
+    ctx.callbacks.spawnCombatZone({
+      id: ctx.nextZoneId(),
+      kind: 'void_shrink',
+      x: s.x,
+      y: s.y,
+      w: s.w,
+      h: s.h,
+      radius: band,
+      timer: duration,
+      maxTimer: duration,
+      armDelay,
+      damage: 1,
+      color: COLORS.NAMELESS,
+      hitPlayerCooldown: 0,
+    });
+  }
+}
+
+function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
+  const { player, obstacles, dt, callbacks, nextZoneId } = ctx;
+  const phase = e.bossPhase ?? 1;
+  const aux = getBossAuxState(e);
+
+  const gateTriggered = advanceBossPhaseGates(e, 'nameless', 12, 6.8, callbacks, dt);
+  if (gateTriggered && phase !== aux.pendingShrinkPhase) {
+    aux.pendingShrinkPhase = phase;
+    if (phase >= 2) {
+      spawnVoidShrinkRing(phase, ctx);
+    }
+  }
+
+  e.angle += dt * (1.4 + phase * 0.45);
+
+  // Update active false clones
+  if (!e.bossClones) e.bossClones = [];
+  for (let i = e.bossClones.length - 1; i >= 0; i--) {
+    const c = e.bossClones[i];
+    c.life -= dt;
+    c.hitFlash = Math.max(0, c.hitFlash - dt);
+    c.angle += dt * 1.8;
+    c.attackCooldown -= dt;
+    if (c.attackCooldown <= 0) {
+      const aim = Math.atan2(player.y - c.y, player.x - c.x);
+      callbacks.spawnProjectile({
+        fromPlayer: false,
+        x: c.x + Math.cos(aim) * (c.radius + 4),
+        y: c.y + Math.sin(aim) * (c.radius + 4),
+        vx: Math.cos(aim) * 235,
+        vy: Math.sin(aim) * 235,
+        radius: 5,
+        damage: 1,
+        color: COLORS.NAMELESS,
+        bouncesLeft: 0,
+        pierceLeft: 0,
+        homingStrength: 0,
+        life: 2.5,
+        maxLife: 2.5,
+        trailX: c.x,
+        trailY: c.y,
+      });
+      c.attackCooldown = phase >= 3 ? 1.35 : 1.75;
+    }
+    if (c.life <= 0) {
+      e.bossClones.splice(i, 1);
+    }
+  }
+
+  // Update Nameless's own portal rifts
+  for (let r = aux.rifts.length - 1; r >= 0; r--) {
+    const rift = aux.rifts[r];
+    rift.life -= dt;
+    if (!rift.armed) {
+      rift.armTimer -= dt;
+      if (rift.armTimer <= 0) rift.armed = true;
+    } else {
+      rift.fireTimer -= dt;
+      if (rift.fireTimer <= 0) {
+        const toPlayer = Math.atan2(player.y - rift.y, player.x - rift.x);
+        for (const spread of [-0.26, 0.26]) {
+          const ang = toPlayer + spread;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: rift.x,
+            y: rift.y,
+            vx: Math.cos(ang) * 215,
+            vy: Math.sin(ang) * 215,
+            radius: 5,
+            damage: 1,
+            color: '#c084fc',
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 2.3,
+            maxLife: 2.3,
+            trailX: rift.x,
+            trailY: rift.y,
+          });
+        }
+        rift.fireTimer = 1.45;
+      }
+    }
+    if (rift.life <= 0) {
+      aux.rifts.splice(r, 1);
+    }
+  }
+
+  if (e.bossPattern === 'spiral') {
+    const cx = WORLD.ROOM_WIDTH / 2 + Math.cos(e.bossSpiralAngle * 0.5) * 145;
+    const cy = WORLD.ROOM_HEIGHT / 2 + Math.sin(e.bossSpiralAngle * 0.5) * 80;
+    e.vx += ((cx - e.x) * 1.5 - e.vx) * Math.min(1, 3 * dt);
+    e.vy += ((cy - e.y) * 1.5 - e.vy) * Math.min(1, 3 * dt);
+    e.bossSpiralAngle += dt * (1.7 + phase * 0.35);
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0) {
+      const arms = phase >= 3 ? 6 : phase === 2 ? 5 : 4;
+      const spd = 215 + phase * 14;
+      for (let arm = 0; arm < arms; arm++) {
+        const ang = e.bossSpiralAngle + (arm * Math.PI * 2) / arms;
+        callbacks.spawnProjectile({
+          fromPlayer: false,
+          x: e.x + Math.cos(ang) * (e.radius + 6),
+          y: e.y + Math.sin(ang) * (e.radius + 6),
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          radius: 5.5,
+          damage: 1,
+          color: COLORS.NAMELESS,
+          bouncesLeft: 0,
+          pierceLeft: 0,
+          homingStrength: 0,
+          life: 3.1,
+          maxLife: 3.1,
+          trailX: e.x,
+          trailY: e.y,
+        });
+      }
+      e.attackCooldown = phase >= 4 ? 0.3 : 0.38;
+    }
+
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0) {
+      e.bossPattern = 'fan_sweep';
+      e.bossPatternStep = 0;
+      e.telegraphDuration = 0.68;
+      e.telegraphTimer = 0.68;
+      // Open a pair of portals and lock one as teleport destination
+      aux.rifts = [];
+      for (const side of [-1, 1]) {
+        const spot = ctx.findMinionSpot(
+          WORLD.ROOM_WIDTH * 0.5 + side * 220,
+          WORLD.ROOM_HEIGHT * 0.5 - side * 95,
+          30,
+          obstacles
+        );
+        aux.rifts.push({ x: spot.x, y: spot.y, fireTimer: 0.9, life: 5.4, armed: false, armTimer: 0.72 });
+        callbacks.spawnCombatZone?.({
+          id: nextZoneId(),
+          kind: 'boss_portal_rift',
+          x: spot.x,
+          y: spot.y,
+          radius: 28,
+          timer: 5.4,
+          maxTimer: 5.4,
+          armDelay: 0.72,
+          damage: 0,
+          color: COLORS.NAMELESS,
+          hitPlayerCooldown: 0,
+        });
+      }
+      if (aux.rifts.length > 0) {
+        e.telegraphTargetX = aux.rifts[0].x;
+        e.telegraphTargetY = aux.rifts[0].y;
+      }
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  if (e.bossPattern === 'fan_sweep') {
+    e.vx *= Math.exp(-8 * dt);
+    e.vy *= Math.exp(-8 * dt);
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      if (e.telegraphTimer <= 0) {
+        if (e.telegraphTargetX !== undefined && e.telegraphTargetY !== undefined) {
+          callbacks.particles.burst(e.x, e.y, COLORS.NAMELESS, 14, 70, 220, 3, 6, 0.2, 0.4, 'diamond');
+          e.x = e.telegraphTargetX;
+          e.y = e.telegraphTargetY;
+          e.telegraphTargetX = undefined;
+          e.telegraphTargetY = undefined;
+          callbacks.particles.ring(e.x, e.y, COLORS.NAMELESS, e.radius + 14, 0.4);
+        }
+        const fanCount = phase >= 3 ? 9 : 7;
+        const mid = (fanCount - 1) * 0.5;
+        const baseAim = Math.atan2(player.y - e.y, player.x - e.x);
+        for (let f = 0; f < fanCount; f++) {
+          const ang = baseAim + (f - mid) * 0.16;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: e.x + Math.cos(ang) * (e.radius + 6),
+            y: e.y + Math.sin(ang) * (e.radius + 6),
+            vx: Math.cos(ang) * 265,
+            vy: Math.sin(ang) * 265,
+            radius: 5.5,
+            damage: 1,
+            color: '#f472b6',
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 2.7,
+            maxLife: 2.7,
+            trailX: e.x,
+            trailY: e.y,
+          });
+        }
+        e.bossPatternStep++;
+        if (e.bossPatternStep < 2 && aux.rifts.length > 1) {
+          e.telegraphDuration = 0.62;
+          e.telegraphTimer = 0.62;
+          e.telegraphTargetX = aux.rifts[1].x;
+          e.telegraphTargetY = aux.rifts[1].y;
+          callbacks.onSniperTelegraph();
+        } else {
+          e.bossPattern = 'summon';
+          e.bossPatternStep = 0;
+          e.telegraphDuration = 0.65;
+          e.telegraphTimer = 0.65;
+        }
+      }
+      return;
+    }
+    e.bossPattern = 'summon';
+    e.telegraphTimer = 0.65;
+    return;
+  }
+
+  // bossPattern === 'summon' (False clones + optional void shrink reinforcement)
+  e.vx *= Math.exp(-7 * dt);
+  e.vy *= Math.exp(-7 * dt);
+  if (e.telegraphTimer > 0) {
+    e.telegraphTimer -= dt;
+    if (e.telegraphTimer <= 0) {
+      const targetClones = phase >= 4 ? 3 : phase >= 3 ? 2 : 1;
+      while (e.bossClones.length < targetClones) {
+        const idx = e.bossClones.length + 1;
+        const ang = (idx / (targetClones + 1)) * Math.PI * 2 + e.angle;
+        const spot = ctx.findMinionSpot(
+          WORLD.ROOM_WIDTH * 0.5 + Math.cos(ang) * 190,
+          WORLD.ROOM_HEIGHT * 0.5 + Math.sin(ang) * 125,
+          36,
+          obstacles
+        );
+        e.bossClones.push({
+          id: e.id * 100 + idx + e.bossPatternStep,
+          x: spot.x,
+          y: spot.y,
+          radius: 34,
+          hp: 95 + phase * 15,
+          maxHp: 95 + phase * 15,
+          angle: ang,
+          attackCooldown: 1.15 + idx * 0.25,
+          life: 9.5,
+          hitFlash: 0,
+        });
+        callbacks.particles.ring(spot.x, spot.y, COLORS.NAMELESS, 24, 0.42);
+      }
+
+      if (phase >= 2 && dist(player.x, player.y, WORLD.ROOM_WIDTH * 0.5, WORLD.ROOM_HEIGHT * 0.5) < 380) {
+        spawnVoidShrinkRing(phase, ctx);
+      }
+
+      e.bossPattern = 'spiral';
+      e.bossPatternStep = 0;
+      e.stateTimer = 2.6;
+      e.attackCooldown = 0.4;
+    }
+  } else {
+    e.bossPattern = 'spiral';
+    e.stateTimer = 2.4;
+  }
+}
+
+export function updateFloorBossAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
+  if (e.bossId === 'ibera_lord') {
+    updateIberaLordAI(e, ctx);
+    return;
+  }
+  if (e.bossId === 'nameless') {
+    updateNamelessAI(e, ctx);
+  }
+}

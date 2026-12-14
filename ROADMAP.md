@@ -49,6 +49,27 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 ---
 
+## Fase 2.5 — Progresión y jefes
+
+- **Protección del Piso 1:** Conservar intactos sus enemigos, jefe (`Warden`), salas, daño, vida, recompensas y tacto de mejoras, respaldado por un test comparativo contra los valores de `main`.
+- **Curva de poder (desde el Piso 2):**
+  - Rendimientos decrecientes del 50% por copia repetida de mejoras adquiridas a partir del Piso 2 (sin reducir stats ya obtenidos).
+  - Escalado de vida enemiga cercano a `x1.8` en Piso 2 y `x2.8` en Piso 3 respecto al Piso 1, ajustado para lograr TTK `1.5x–2.0x` en Piso 2 y `2.0x–2.5x` en Piso 3 con combinaciones típicas.
+  - Menos curación gratuita en props destructibles y precios de tienda más altos en Pisos 2 y 3.
+- **Nuevos enemigos y élites:**
+  - Piso 2 (Reactor): `Chispa`, `Artillero` y `Blindado`.
+  - Piso 3 (Vacío): versiones potenciadas de los del Piso 2 más `Sombra`, `Devorador` y `Eco` (con división al morir).
+  - Reducción o eliminación de enemigos comunes del Piso 1 en Pisos 2 y 3, más élites ocasionales con modificadores visibles (`veloz`, `blindado`, `explosivo`).
+- **Jefes por piso:**
+  - Piso 2 — `Ibera Lord` (3 fases: oleadas de agua electrificada con huecos, embestidas con aviso, invocación limitada de Chispas; mínimo 45 s mediante fases con invulnerabilidad breve).
+  - Piso 3 — `Nameless` (4 fases: copias falsas, zonas de vacío que achican la arena, ráfagas en espiral y portales propios; mínimo 75 s mediante fases con invulnerabilidad breve).
+- **Portal entre pisos y récords:**
+  - Al derrotar al jefe aparece primero la recompensa y luego un portal central activable con `F` con transición suave (fundido, nombre del piso, fundido sin ataques).
+  - Corrección de récords en `TitleScreen.tsx` y `recordRunResult` (mejor piso `1/2/3/Completado`, salas completadas, bajas y victorias solo al completar los 3 pisos).
+  - Acceso exclusivo de desarrollo (`npm run dev`) para iniciar en Piso 2 o 3, ausente en builds publicados.
+
+---
+
 ## Fase 3 — Menús
 
 - **Bestiario (`src/components/ArmoryModal.tsx`):** Dibujar cada enemigo animado en un `<canvas>` reutilizando su función de dibujo de `src/game/renderer.ts`, mostrando vida, daño y comportamiento.
