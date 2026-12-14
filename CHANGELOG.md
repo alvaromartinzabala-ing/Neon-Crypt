@@ -27,7 +27,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Grid size increased from 7×7 to 9×9; combat obstacle generation rewritten around 14 hand-authored layouts with reachability repair.
 - Hazard generation is now floor-theme-aware (electric floors on Reactor, lasers/spikes on Void, mixed on Crypt).
 - Static room decoration cached per-room (offscreen canvas) instead of per-floor; renderer receives `floorNumber`/`floorTheme` and draws theme-specific palettes, wall edges, grid, and corner brackets.
-- Minimap uses compact cells so the full 9×9 grid fits at 960×540; expanded mode enlarges cells and reveals room-type glyphs.
+- Minimap crops to the bounding box of discovered rooms, centers the layout with larger cells and no empty grid placeholders in both simple and expanded modes while fitting within 960×540.
 - Settings schema extended with minimap options; `recordRunResult` now accepts an optional `floorReached` argument.
 
 ### Fixed
@@ -41,6 +41,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Room navigation validated by flood-fill test ensuring all doors and spawns are reachable; unreachable obstacles are auto-removed during generation.
 - Electric floor hazard properly warns (amber pulsing frame) before damaging; dashing player ignores electric floor damage.
 - Portal cooldown (1.6 s) prevents immediate rebound teleport; both portals in a pair enter cooldown on use.
+- Floor 3 dark zones cut full-extent plateau clearances along warning/active hazards and telegraphing enemy attack rays so danger warnings remain unobscured.
+- Cohesive combat integration test deterministically picks an obstacle-free horizontal firing lane so random bullet spread no longer grazes nearby barrel corners intermittently.
 
 ## [1.1.0] - 2026-12-13
 

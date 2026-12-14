@@ -588,7 +588,7 @@ function drawPortals(ctx: CanvasRenderingContext2D, portals: RoomPortal[], time:
   ctx.globalAlpha = 1;
 }
 
-function drawVoidDarkness(ctx: CanvasRenderingContext2D, room: RoomData, player: PlayerEntity, time: number): void {
+function drawVoidDarkness(ctx: CanvasRenderingContext2D, room: RoomData, player: PlayerEntity, enemies: EnemyEntity[], time: number): void {
   const maskCtx = ensureVoidMaskContext();
   if (!maskCtx || room.darkZones.length === 0) return;
   const W = WORLD.ROOM_WIDTH;
@@ -634,26 +634,98 @@ function drawVoidDarkness(ctx: CanvasRenderingContext2D, room: RoomData, player:
   const smallHalo = (x: number, y: number, radius: number): CanvasGradient => {
     const g = maskCtx.createRadialGradient(x, y, 0, x, y, radius);
     g.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    g.addColorStop(0.55, 'rgba(0, 0, 0, 1)');
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     return g;
   };
 
   for (let i = 0; i < room.portals.length; i++) {
     const p = room.portals[i];
-    maskCtx.fillStyle = smallHalo(p.x, p.y, 65);
+    maskCtx.fillStyle = smallHalo(p.x, p.y, 72);
     maskCtx.beginPath();
-    maskCtx.arc(p.x, p.y, 65, 0, Math.PI * 2);
+    maskCtx.arc(p.x, p.y, 72, 0, Math.PI * 2);
     maskCtx.fill();
   }
 
   for (let i = 0; i < room.hazards.length; i++) {
     const h = room.hazards[i];
     if (h.phase === 'warning' || h.phase === 'active') {
-      const radius = Math.max(65, Math.max(h.w, h.h) * 0.65);
-      maskCtx.fillStyle = smallHalo(h.x + h.w / 2, h.y + h.h / 2, radius);
+      const radius = Math.max(72, Math.min(h.w, h.h) * 0.65 + 42);
+      if (h.w >= h.h) {
+        const startX = h.x + Math.min(20, h.w / 2);
+        const endX = h.x + h.w - Math.min(20, h.w / 2);
+        const y = h.y + h.h / 2;
+        const step = 42;
+        const dist = endX - startX;
+        const count = Math.max(1, Math.ceil(dist / step));
+        for (let s = 0; s <= count; s++) {
+          const curX = startX + (dist * s) / count;
+          maskCtx.fillStyle = smallHalo(curX, y, radius);
+          maskCtx.beginPath();
+          maskCtx.arc(curX, y, radius, 0, Math.PI * 2);
+          maskCtx.fill();
+        }
+        // Always include start, center, end explicitly if not covered
+        maskCtx.fillStyle = smallHalo(startX, y, radius);
+        maskCtx.beginPath(); maskCtx.arc(startX, y, radius, 0, Math.PI * 2); maskCtx.fill();
+        maskCtx.fillStyle = smallHalo(h.x + h.w / 2, y, radius);
+        maskCtx.beginPath(); maskCtx.arc(h.x + h.w / 2, y, radius, 0, Math.PI * 2); maskCtx.fill();
+        maskCtx.fillStyle = smallHalo(endX, y, radius);
+        maskCtx.beginPath(); maskCtx.arc(endX, y, radius, 0, Math.PI * 2); maskCtx.fill();
+      } else {
+        const startY = h.y + Math.min(20, h.h / 2);
+        const endY = h.y + h.h - Math.min(20, h.h / 2);
+        const x = h.x + h.w / 2;
+        const step = 42;
+        const dist = endY - startY;
+        const count = Math.max(1, Math.ceil(dist / step));
+        for (let s = 0; s <= count; s++) {
+          const curY = startY + (dist * s) / count;
+          maskCtx.fillStyle = smallHalo(x, curY, radius);
+          maskCtx.beginPath();
+          maskCtx.arc(x, curY, radius, 0, Math.PI * 2);
+          maskCtx.fill();
+        }
+        maskCtx.fillStyle = smallHalo(x, startY, radius);
+        maskCtx.beginPath(); maskCtx.arc(x, startY, radius, 0, Math.PI * 2); maskCtx.fill();
+        maskCtx.fillStyle = smallHalo(x, h.y + h.h / 2, radius);
+        maskCtx.beginPath(); maskCtx.arc(x, h.y + h.h / 2, radius, 0, Math.PI * 2); maskCtx.fill();
+        maskCtx.fillStyle = smallHalo(x, endY, radius);
+        maskCtx.beginPath(); maskCtx.arc(x, endY, radius, 0, Math.PI * 2); maskCtx.fill();
+      }
+    }
+  }
+
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e.dying && e.telegraphTimer > 0) {
+      const r = e.radius + 72;
+      maskCtx.fillStyle = smallHalo(e.x, e.y, r);
       maskCtx.beginPath();
-      maskCtx.arc(h.x + h.w / 2, h.y + h.h / 2, radius, 0, Math.PI * 2);
+      maskCtx.arc(e.x, e.y, r, 0, Math.PI * 2);
       maskCtx.fill();
+
+      if (e.kind === 'sniper' || e.kind === 'predictor' || (e.kind === 'boss' && (e.bossPattern === 'charge' || e.bossPattern === 'fan_sweep'))) {
+        let maxLen = 420;
+        if (e.kind === 'sniper') maxLen = 1100;
+        else if (e.kind === 'boss') maxLen = 950;
+        else if (e.kind === 'predictor') maxLen = 420;
+
+        const angle = e.aimAngle ?? 0;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        let dist = 64;
+        while (dist <= maxLen) {
+          const cx = e.x + cos * dist;
+          const cy = e.y + sin * dist;
+          if (cx < 0 || cx > W || cy < 0 || cy > H) break;
+          maskCtx.fillStyle = smallHalo(cx, cy, 54);
+          maskCtx.beginPath();
+          maskCtx.arc(cx, cy, 54, 0, Math.PI * 2);
+          maskCtx.fill();
+          dist += 64;
+        }
+      }
     }
   }
 
@@ -2849,7 +2921,7 @@ export function renderGameFrame(
     state.language ?? 'es'
   );
   if (theme === 'void') {
-    drawVoidDarkness(ctx, state.room, state.player, state.time);
+    drawVoidDarkness(ctx, state.room, state.player, state.enemies, state.time);
   }
   drawBeams(ctx, state.beams);
   drawProjectiles(ctx, state.projectiles, state.time);

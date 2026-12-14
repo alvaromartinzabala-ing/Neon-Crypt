@@ -50,13 +50,37 @@ function Minimap({
     cellMap.set(`${c.gx},${c.gy}`, c);
   }
 
-  const rows: number[] = [];
-  for (let y = 0; y < gridSize; y++) rows.push(y);
+  const discovered = cells.filter((c) => c.discovered);
+  if (discovered.length === 0) {
+    return null;
+  }
 
-  // Celdas siempre compactas para que el mapa 9x9 quepa completo en 960x540.
-  const compactSizes: Record<MinimapSize, number> = { small: 7, medium: 9, large: 10 };
-  const expandedSizes: Record<MinimapSize, number> = { small: 9, medium: 11, large: 13 };
-  const cellSize = (minimapExpanded ? expandedSizes : compactSizes)[settings.minimapSize];
+  let minX = discovered[0].gx;
+  let maxX = discovered[0].gx;
+  let minY = discovered[0].gy;
+  let maxY = discovered[0].gy;
+  for (const c of discovered) {
+    if (c.gx < minX) minX = c.gx;
+    if (c.gx > maxX) maxX = c.gx;
+    if (c.gy < minY) minY = c.gy;
+    if (c.gy > maxY) maxY = c.gy;
+  }
+  const cols = maxX - minX + 1;
+  const rows = maxY - minY + 1;
+
+  const gapPx = 3;
+  const compactTargets: Record<MinimapSize, number> = { small: 14, medium: 17, large: 20 };
+  const expandedTargets: Record<MinimapSize, number> = { small: 18, medium: 22, large: 26 };
+  const compactMaxBoard: Record<MinimapSize, number> = { small: 120, medium: 144, large: 168 };
+  const expandedMaxBoard: Record<MinimapSize, number> = { small: 144, medium: 172, large: 198 };
+  const targetCell = (minimapExpanded ? expandedTargets : compactTargets)[settings.minimapSize];
+  const maxBoardPx = (minimapExpanded ? expandedMaxBoard : compactMaxBoard)[settings.minimapSize];
+  // gridSize keeps the caller-facing prop meaningful and bounds the span.
+  const maxSpan = Math.min(Math.max(cols, rows, 1), gridSize);
+  const cellSize = Math.max(
+    11,
+    Math.min(targetCell, Math.floor((maxBoardPx - gapPx * (maxSpan - 1)) / maxSpan)),
+  );
 
   const themeAccent: string = {
     crypt: 'text-cyan-400',
@@ -64,9 +88,12 @@ function Minimap({
     void: 'text-fuchsia-400',
   }[floorTheme];
 
+  const gyRange = Array.from({ length: rows }, (_, i) => minY + i);
+  const gxRange = Array.from({ length: cols }, (_, i) => minX + i);
+
   return (
     <div
-      className="cyber-hud-cluster rounded-md p-1.5 pointer-events-auto"
+      className="cyber-hud-cluster rounded-md p-1.5 pointer-events-auto flex flex-col items-center"
       style={{ opacity: settings.minimapOpacity }}
       aria-label={strings.minimapLabel}
     >
@@ -94,23 +121,18 @@ function Minimap({
       </div>
 
       <div
-        className="grid gap-[2px]"
+        className="grid gap-[3px]"
         style={{
-          gridTemplateColumns: `repeat(${gridSize}, ${cellSize}px)`,
-          gridTemplateRows: `repeat(${gridSize}, ${cellSize}px)`,
+          gridTemplateColumns: `repeat(${cols}, ${cellSize}px)`,
+          gridTemplateRows: `repeat(${rows}, ${cellSize}px)`,
         }}
       >
-        {rows.map((gy) =>
-          rows.map((gx) => {
+        {gyRange.map((gy) =>
+          gxRange.map((gx) => {
             const cell = cellMap.get(`${gx},${gy}`);
-            const discovered = !!cell?.discovered;
-            if (!discovered) {
+            if (!cell) {
               return (
-                <div
-                  key={`${gx},${gy}`}
-                  style={{ width: cellSize, height: cellSize }}
-                  className="rounded-[1px] bg-slate-900/40"
-                />
+                <div key={`${gx},${gy}`} aria-hidden="true" style={{ width: cellSize, height: cellSize }} />
               );
             }
 
@@ -143,26 +165,28 @@ function Minimap({
             const connectors = (
               <>
                 {cell.doors.north && (
-                  <span className="pointer-events-none absolute -top-[4px] left-1/2 -translate-x-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                  <span className="pointer-events-none absolute -top-[4px] left-1/2 -translate-x-1/2 w-[4px] h-[3px] bg-teal-300/65" />
                 )}
                 {cell.doors.south && (
-                  <span className="pointer-events-none absolute -bottom-[4px] left-1/2 -translate-x-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                  <span className="pointer-events-none absolute -bottom-[4px] left-1/2 -translate-x-1/2 w-[4px] h-[3px] bg-teal-300/65" />
                 )}
                 {cell.doors.west && (
-                  <span className="pointer-events-none absolute -left-[4px] top-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                  <span className="pointer-events-none absolute -left-[4px] top-1/2 -translate-y-1/2 w-[3px] h-[4px] bg-teal-300/65" />
                 )}
                 {cell.doors.east && (
-                  <span className="pointer-events-none absolute -right-[4px] top-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-teal-300/65" />
+                  <span className="pointer-events-none absolute -right-[4px] top-1/2 -translate-y-1/2 w-[3px] h-[4px] bg-teal-300/65" />
                 )}
               </>
             );
 
             const innerGlyph = cell.isCurrent ? (
-              <span className="w-[5px] h-[5px] rounded-[1px] bg-white animate-minimap-current" />
+              <span className="w-[42%] h-[42%] min-w-[6px] min-h-[6px] rounded-[1px] bg-white animate-minimap-current" />
+            ) : cell.type === 'boss' ? (
+              <span className="w-[36%] h-[36%] min-w-[5px] min-h-[5px] rotate-45 bg-rose-200" />
             ) : minimapExpanded && cell.type === 'shop' && settings.minimapShowShop ? (
-              <span className="w-[4px] h-[4px] rotate-45 bg-amber-200" />
+              <span className="w-[36%] h-[36%] min-w-[5px] min-h-[5px] rotate-45 bg-amber-200" />
             ) : minimapExpanded && cell.type === 'treasure' && settings.minimapShowTreasure ? (
-              <span className="w-[4px] h-[4px] bg-amber-300" />
+              <span className="w-[36%] h-[36%] min-w-[5px] min-h-[5px] bg-amber-300" />
             ) : null;
 
             const baseClasses = `relative rounded-[2px] border ${bg} flex items-center justify-center`;

@@ -1032,10 +1032,53 @@ test('combat, shield i-frames, shop economy, room reward progression, and HUD sn
   assert.equal(player.shield, 0);
   assert.equal(player.stats.hp, 6);
 
-  // Fire weapon and defeat enemy with projectiles
-  player.x = 400;
-  player.y = 330;
+  // Find an obstacle-free horizontal lane for player and rusher within room wall bounds.
+  // Player at (px, py), enemy at (px + 95, py), aimAngle = 0.
+  // Expanded bounding box x:[px - 20, px + 115], y:[py - 28, py + 28] must not intersect any obstacle (AABB check).
+  const wt = WORLD.WALL_THICKNESS;
+  const minPx = wt + 20;
+  const maxPx = WORLD.ROOM_WIDTH - wt - 115;
+  const minPy = wt + 28;
+  const maxPy = WORLD.ROOM_HEIGHT - wt - 28;
+
+  let px = 400;
+  let py = 330;
+  let laneFound = false;
+
+  for (let candidatePy = minPy; candidatePy <= maxPy && !laneFound; candidatePy += 10) {
+    for (let candidatePx = minPx; candidatePx <= maxPx && !laneFound; candidatePx += 10) {
+      const boxLeft = candidatePx - 20;
+      const boxRight = candidatePx + 115;
+      const boxTop = candidatePy - 28;
+      const boxBottom = candidatePy + 28;
+
+      let obstructed = false;
+      for (const obs of combatRoom.obstacles) {
+        if (
+          boxLeft < obs.x + obs.w &&
+          boxRight > obs.x &&
+          boxTop < obs.y + obs.h &&
+          boxBottom > obs.y
+        ) {
+          obstructed = true;
+          break;
+        }
+      }
+
+      if (!obstructed) {
+        px = candidatePx;
+        py = candidatePy;
+        laneFound = true;
+      }
+    }
+  }
+
+  player.x = px;
+  player.y = py;
   player.aimAngle = 0;
+  enemies[0].x = px + 95;
+  enemies[0].y = py;
+
   for (let shot = 0; shot < 4; shot++) {
     firePlayerWeapon(combatCtx);
     updateProjectiles(combatCtx, 0.04);
