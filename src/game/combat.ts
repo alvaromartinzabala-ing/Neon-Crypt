@@ -1,10 +1,11 @@
 import { ProceduralAudio } from './audio';
-import { ParticlePool } from './entities';
+import { findClearMinionSpot, ParticlePool } from './entities';
 import { spawnRoomDecal } from './interactions';
 import {
   clamp,
   dist,
   distancePointToSegment,
+  hasLineOfSight,
   normalizeAngle,
   raycastRoomEndpoint,
   reflectVelocity,
@@ -20,6 +21,7 @@ import {
   BeamEffect,
   COLORS,
   CombatZoneEffect,
+  CombatZoneKind,
   EnemyEntity,
   EnemyKind,
   FloatingText,
@@ -73,7 +75,95 @@ export interface CombatContext {
     opts?: { isEchoSplit?: boolean }
   ) => void;
   spawnCombatZone?: (zone: CombatZoneEffect) => void;
+  clearCombatZonesByKind?: (kind: CombatZoneKind) => void;
   nextZoneId?: () => string;
+}
+
+interface DirectionalArmorResult {
+  blocked: boolean;
+  damage: number;
+  rearCritical: boolean;
+}
+
+function resolveDirectionalArmor(
+  ctx: CombatContext,
+  e: EnemyEntity,
+  sourceX: number,
+  sourceY: number,
+  amount: number
+): DirectionalArmorResult {
+  const incomingAngle = Math.atan2(sourceY - e.y, sourceX - e.x);
+  if (e.shieldArc > 0 && Math.abs(normalizeAngle(incomingAngle - e.aimAngle)) <= e.shieldArc) {
+    const strings = getStrings(ctx.language ?? 'es');
+    ctx.audio.playRicochet();
+    ctx.particles.burst(sourceX, sourceY, '#38bdf8', 7, 60, 190, 2.5, 5, 0.14, 0.26, 'spark');
+    ctx.spawnFloatingText(e.x, e.y - e.radius - 10, strings.feedback.blocked, '#38bdf8', 0.95);
+    return { blocked: true, damage: 0, rearCritical: false };
+  }
+
+  const rearCritical =
+    e.kind === 'blindado' &&
+    Math.abs(normalizeAngle(incomingAngle - e.aimAngle)) > Math.PI * 0.65;
+  return {
+    blocked: false,
+    damage: rearCritical ? amount * 1.25 : amount,
+    rearCritical,
+  };
+}
+
+function applyEnemyStun(e: EnemyEntity, stunDuration: number): void {
+  if (stunDuration <= 0) return;
+  if (e.kind === 'boss' && (e.bossInvulnTimer ?? 0) > 0) return;
+  e.stunTimer = Math.max(e.stunTimer, stunDuration * (e.kind === 'boss' ? 0.2 : 1));
+}
+
+function damageBossClone(
+  ctx: CombatContext,
+  owner: EnemyEntity,
+  cloneIndex: number,
+  damage: number,
+  hitX: number,
+  hitY: number
+): void {
+  if (!owner.bossClones) return;
+  const clone = owner.bossClones[cloneIndex];
+  clone.hp -= Math.max(1, Math.round(damage));
+  clone.hitFlash = 0.08;
+  ctx.particles.burst(hitX, hitY, COLORS.NAMELESS, 5, 50, 150, 2, 4, 0.12, 0.24, 'spark');
+  if (clone.hp <= 0) {
+    ctx.particles.ring(clone.x, clone.y, COLORS.NAMELESS, clone.radius + 8, 0.3);
+    owner.bossClones.splice(cloneIndex, 1);
+  }
+}
+
+function damageBossClonesAlongSegment(
+  ctx: CombatContext,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  hitRadius: number,
+  damage: number,
+  stopOnFirst: boolean,
+  hitIds?: Set<number> | null
+): boolean {
+  let hitCount = false;
+  for (let eIdx = 0; eIdx < ctx.enemies.length; eIdx++) {
+    const e = ctx.enemies[eIdx];
+    if (e.dying || !e.bossClones || e.bossClones.length === 0) continue;
+    for (let cIdx = e.bossClones.length - 1; cIdx >= 0; cIdx--) {
+      const clone = e.bossClones[cIdx];
+      const cloneKey = -clone.id;
+      if (hitIds && hitIds.has(cloneKey)) continue;
+      if (segmentIntersectsCircle(fromX, fromY, toX, toY, clone.x, clone.y, hitRadius + clone.radius)) {
+        if (hitIds) hitIds.add(cloneKey);
+        damageBossClone(ctx, e, cIdx, damage, clone.x, clone.y);
+        hitCount = true;
+        if (stopOnFirst) return true;
+      }
+    }
+  }
+  return hitCount;
 }
 
 function consumeFractionalBonus(
@@ -366,11 +456,24 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       detonateExplosion(ctx, barrel.x + barrel.w / 2, barrel.y + barrel.h / 2, 140, 58, true);
     }
 
+    damageBossClonesAlongSegment(ctx, startX, startY, end.x, end.y, 7, baseDamage, false);
+
     for (let eIdx = 0; eIdx < ctx.enemies.length; eIdx++) {
       const e = ctx.enemies[eIdx];
       if (e.dying) continue;
       if (distancePointToSegment(e.x, e.y, startX, startY, end.x, end.y) <= e.radius + 7) {
-        damageEnemy(ctx, e, baseDamage, dirX, dirY, 210, accent);
+        const armor = resolveDirectionalArmor(ctx, e, startX, startY, baseDamage);
+        if (!armor.blocked) {
+          damageEnemy(
+            ctx,
+            e,
+            armor.damage,
+            dirX,
+            dirY,
+            210,
+            armor.rearCritical ? '#34d399' : accent
+          );
+        }
       }
     }
 
@@ -583,18 +686,47 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     const startY = p.y + dirY * (p.radius + 10);
     const maxRange = 400;
 
-    let target: EnemyEntity | null = null;
+    type ArcTarget =
+      | { kind: 'enemy'; key: number; x: number; y: number; radius: number; enemy: EnemyEntity }
+      | { kind: 'clone'; key: number; x: number; y: number; radius: number; owner: EnemyEntity; cloneId: number };
+
+    const collectArcTargets = (): ArcTarget[] => {
+      const all: ArcTarget[] = [];
+      for (let i = 0; i < ctx.enemies.length; i++) {
+        const e = ctx.enemies[i];
+        if (e.dying) continue;
+        all.push({ kind: 'enemy', key: e.id, x: e.x, y: e.y, radius: e.radius, enemy: e });
+        if (e.bossClones && e.bossClones.length > 0) {
+          for (let c = 0; c < e.bossClones.length; c++) {
+            const cl = e.bossClones[c];
+            all.push({
+              kind: 'clone',
+              key: -cl.id,
+              x: cl.x,
+              y: cl.y,
+              radius: cl.radius,
+              owner: e,
+              cloneId: cl.id,
+            });
+          }
+        }
+      }
+      return all;
+    };
+
+    const candidates = collectArcTargets();
+    let target: ArcTarget | null = null;
     let bestConeDist = maxRange;
-    for (let i = 0; i < ctx.enemies.length; i++) {
-      const e = ctx.enemies[i];
-      if (e.dying) continue;
-      const d = dist(p.x, p.y, e.x, e.y);
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i];
+      const d = dist(p.x, p.y, cand.x, cand.y);
       if (d > maxRange) continue;
-      const toEnemy = Math.atan2(e.y - p.y, e.x - p.x);
+      const toEnemy = Math.atan2(cand.y - p.y, cand.x - p.x);
       if (Math.abs(normalizeAngle(toEnemy - p.aimAngle)) > 0.65) continue;
+      if (!hasLineOfSight(p.x, p.y, cand.x, cand.y, ctx.room.obstacles)) continue;
       if (d < bestConeDist) {
         bestConeDist = d;
-        target = e;
+        target = cand;
       }
     }
 
@@ -609,16 +741,15 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       beamEndY = startY + dirY * useLen;
 
       let bestAlong = Infinity;
-      for (let i = 0; i < ctx.enemies.length; i++) {
-        const e = ctx.enemies[i];
-        if (e.dying) continue;
-        if (distancePointToSegment(e.x, e.y, startX, startY, beamEndX, beamEndY) > e.radius + 6) {
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        if (distancePointToSegment(cand.x, cand.y, startX, startY, beamEndX, beamEndY) > cand.radius + 6) {
           continue;
         }
-        const along = (e.x - startX) * dirX + (e.y - startY) * dirY;
+        const along = (cand.x - startX) * dirX + (cand.y - startY) * dirY;
         if (along > 0 && along < bestAlong) {
           bestAlong = along;
-          target = e;
+          target = cand;
         }
       }
       if (target) {
@@ -629,29 +760,46 @@ export function firePlayerWeapon(ctx: CombatContext): void {
 
     const points: Vec2[] = [{ x: startX, y: startY }];
     if (target) {
-      const hitIds: number[] = [];
-      let current: EnemyEntity | null = target;
+      const hitKeys: number[] = [];
+      let current: ArcTarget | null = target;
       let hopDamage = baseDamage;
 
       for (let hop = 0; hop < 4 && current; hop++) {
         points.push({ x: current.x, y: current.y });
-        hitIds.push(current.id);
+        hitKeys.push(current.key);
 
         const prev = points[points.length - 2];
         const hopDx = current.x - prev.x;
         const hopDy = current.y - prev.y;
         const hopLen = Math.hypot(hopDx, hopDy) || 1;
-        damageEnemy(ctx, current, hopDamage, hopDx / hopLen, hopDy / hopLen, 130, accent);
-        current.stunTimer = Math.max(
-          current.stunTimer,
-          0.35 * (current.kind === 'boss' ? 0.2 : 1)
-        );
+        if (current.kind === 'clone') {
+          const cloneTarget = current;
+          const idx = cloneTarget.owner.bossClones?.findIndex((cl) => cl.id === cloneTarget.cloneId) ?? -1;
+          if (idx >= 0) {
+            damageBossClone(ctx, cloneTarget.owner, idx, hopDamage, cloneTarget.x, cloneTarget.y);
+          }
+        } else {
+          const armor = resolveDirectionalArmor(ctx, current.enemy, prev.x, prev.y, hopDamage);
+          if (!armor.blocked) {
+            damageEnemy(
+              ctx,
+              current.enemy,
+              armor.damage,
+              hopDx / hopLen,
+              hopDy / hopLen,
+              130,
+              armor.rearCritical ? '#34d399' : accent
+            );
+            applyEnemyStun(current.enemy, 0.35);
+          }
+        }
 
-        let next: EnemyEntity | null = null;
+        const refreshed = collectArcTargets();
+        let next: ArcTarget | null = null;
         let nextDist = 185;
-        for (let i = 0; i < ctx.enemies.length; i++) {
-          const cand = ctx.enemies[i];
-          if (cand.dying || hitIds.indexOf(cand.id) !== -1) continue;
+        for (let i = 0; i < refreshed.length; i++) {
+          const cand = refreshed[i];
+          if (hitKeys.indexOf(cand.key) !== -1) continue;
           const d = dist(current.x, current.y, cand.x, cand.y);
           if (d <= nextDist) {
             nextDist = d;
@@ -843,6 +991,7 @@ export function damageEnemy(
   knockbackBase = 155,
   colorOverride?: string
 ): void {
+  if (ctx.isEndPending() || e.dying) return;
   if (e.kind === 'boss' && (e.bossInvulnTimer ?? 0) > 0) {
     if (e.hitFlash <= 0) {
       e.hitFlash = 0.04;
@@ -899,8 +1048,19 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
   if (e.kind === 'eco' && (e.splitRemaining ?? 0) > 0 && ctx.spawnMinion) {
     e.splitRemaining = 0;
     for (const side of [-1, 1]) {
-      ctx.spawnMinion('eco', e.x + side * 22, e.y + side * 10, { isEchoSplit: true });
+      const spot = findClearMinionSpot(
+        e.x + side * 22,
+        e.y + side * 10,
+        13,
+        ctx.room.obstacles
+      );
+      ctx.spawnMinion('eco', spot.x, spot.y, { isEchoSplit: true });
     }
+  }
+
+  if (e.kind === 'devorador' && (e.vortexTimer ?? 0) > 0) {
+    e.vortexTimer = 0;
+    ctx.clearCombatZonesByKind?.('vortex_pull');
   }
 
   if (e.eliteModifier === 'explosive' && ctx.spawnCombatZone) {
@@ -1020,7 +1180,6 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
 }
 
 export function updateProjectiles(ctx: CombatContext, dt: number): void {
-  const strings = getStrings(ctx.language ?? 'es');
   const wt = WORLD.WALL_THICKNESS;
   const W = WORLD.ROOM_WIDTH;
   const H = WORLD.ROOM_HEIGHT;
@@ -1206,56 +1365,48 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
     // Swept segment-vs-circle hit detection against enemies or player
     if (b.fromPlayer) {
       let removeBullet = false;
+      const hitClone = damageBossClonesAlongSegment(
+        ctx,
+        prevX,
+        prevY,
+        b.x,
+        b.y,
+        b.radius,
+        b.damage,
+        b.pierceLeft <= 0,
+        b.hitIds
+      );
+      if (hitClone) {
+        if (b.pierceLeft > 0) {
+          b.pierceLeft--;
+        } else {
+          removeProjectile(b);
+          continue;
+        }
+      }
+
       for (let eIdx = 0; eIdx < ctx.enemies.length; eIdx++) {
         const e = ctx.enemies[eIdx];
-        if (!e.dying && e.bossClones && e.bossClones.length > 0) {
-          for (let cIdx = e.bossClones.length - 1; cIdx >= 0; cIdx--) {
-            const clone = e.bossClones[cIdx];
-            if (segmentIntersectsCircle(prevX, prevY, b.x, b.y, clone.x, clone.y, b.radius + clone.radius)) {
-              clone.hp -= Math.max(1, Math.round(b.damage));
-              clone.hitFlash = 0.08;
-              ctx.particles.burst(b.x, b.y, COLORS.NAMELESS, 5, 50, 150, 2, 4, 0.12, 0.24, 'spark');
-              if (clone.hp <= 0) {
-                ctx.particles.ring(clone.x, clone.y, COLORS.NAMELESS, clone.radius + 8, 0.3);
-                e.bossClones.splice(cIdx, 1);
-              }
-              if (b.pierceLeft > 0) {
-                b.pierceLeft--;
-              } else {
-                removeBullet = true;
-              }
-              break;
-            }
-          }
-          if (removeBullet) break;
-        }
         if (e.dying || (b.hitIds && b.hitIds.has(e.id))) continue;
         if (segmentIntersectsCircle(prevX, prevY, b.x, b.y, e.x, e.y, b.radius + e.radius)) {
-          // Shieldbearer / Blindado frontal shield blocks incoming fire (0 damage).
-          if (e.shieldArc > 0) {
-            const incoming = Math.atan2(prevY - e.y, prevX - e.x);
-            if (Math.abs(normalizeAngle(incoming - e.aimAngle)) <= e.shieldArc) {
-              ctx.audio.playRicochet();
-              ctx.particles.burst(b.x, b.y, '#38bdf8', 7, 60, 190, 2.5, 5, 0.14, 0.26, 'spark');
-              ctx.spawnFloatingText(e.x, e.y - e.radius - 10, strings.feedback.blocked, '#38bdf8', 0.95);
-
-              const nbx = b.x - e.x;
-              const nby = b.y - e.y;
-              const nLen = Math.hypot(nbx, nby) || 1;
-              const nx = nbx / nLen;
-              const ny = nby / nLen;
-              if (b.bouncesLeft > 0) {
-                const refl = reflectVelocity(b.vx, b.vy, nx, ny);
-                b.vx = refl.x;
-                b.vy = refl.y;
-                b.bouncesLeft--;
-                b.x = e.x + nx * (e.radius + b.radius + 1);
-                b.y = e.y + ny * (e.radius + b.radius + 1);
-              } else {
-                removeBullet = true;
-              }
-              break;
+          const armor = resolveDirectionalArmor(ctx, e, prevX, prevY, b.damage);
+          if (armor.blocked) {
+            const nbx = b.x - e.x;
+            const nby = b.y - e.y;
+            const nLen = Math.hypot(nbx, nby) || 1;
+            const nx = nbx / nLen;
+            const ny = nby / nLen;
+            if (b.bouncesLeft > 0) {
+              const refl = reflectVelocity(b.vx, b.vy, nx, ny);
+              b.vx = refl.x;
+              b.vy = refl.y;
+              b.bouncesLeft--;
+              b.x = e.x + nx * (e.radius + b.radius + 1);
+              b.y = e.y + ny * (e.radius + b.radius + 1);
+            } else {
+              removeBullet = true;
             }
+            break;
           }
 
           if (b.hitIds) b.hitIds.add(e.id);
@@ -1267,29 +1418,19 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
             break;
           }
 
-          const incomingAngle = Math.atan2(prevY - e.y, prevX - e.x);
-          const rearBonus =
-            e.kind === 'blindado' &&
-            Math.abs(normalizeAngle(incomingAngle - e.aimAngle)) > Math.PI * 0.65
-              ? 1.25
-              : 1;
-
           ctx.particles.burst(b.x, b.y, b.color, 6, 60, 180, 2, 4.5, 0.14, 0.28, 'spark');
           damageEnemy(
             ctx,
             e,
-            b.damage * rearBonus,
+            armor.damage,
             b.vx / bSpeed,
             b.vy / bSpeed,
             b.knockbackForce ?? 155,
-            rearBonus > 1 ? '#34d399' : undefined
+            armor.rearCritical ? '#34d399' : undefined
           );
 
           if (b.stunDuration) {
-            e.stunTimer = Math.max(
-              e.stunTimer,
-              b.stunDuration * (e.kind === 'boss' ? 0.2 : 1)
-            );
+            applyEnemyStun(e, b.stunDuration);
           }
 
           if (b.pierceLeft > 0) {

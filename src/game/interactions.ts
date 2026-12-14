@@ -2,7 +2,7 @@ import { ProceduralAudio } from './audio';
 import { createSeededRng, createShopPedestals, findClearFloorPoint } from './dungeon';
 import { ParticlePool } from './entities';
 import { getLocalizedUpgrade, getLocalizedWeapon, getStrings, I18nStrings } from './i18n';
-import { circleIntersectsRect, clamp, dist, swapRemove } from './physics';
+import { circleIntersectsRect, clamp, dist, resolveEntitySlidingCollisions, swapRemove } from './physics';
 import { Language } from './settings';
 import { refillSpecialWeaponsAmmo } from './weapons';
 import {
@@ -141,16 +141,21 @@ export function updateCombatZones(
         const pull = 122 * (1 - d / (z.radius * 1.45));
         const nx = (z.x - player.x) / d;
         const ny = (z.y - player.y) / d;
-        player.x = clamp(
-          player.x + nx * pull * dt,
-          wt + player.radius,
-          WORLD.ROOM_WIDTH - wt - player.radius
+        const pullVx = nx * pull;
+        const pullVy = ny * pull;
+        const doorsLocked = !ctx.room.cleared && ctx.enemies.some((en) => !en.dying);
+        const resolved = resolveEntitySlidingCollisions(
+          player.x + pullVx * dt,
+          player.y + pullVy * dt,
+          pullVx,
+          pullVy,
+          player.radius,
+          ctx.room.obstacles,
+          ctx.room.doors,
+          doorsLocked
         );
-        player.y = clamp(
-          player.y + ny * pull * dt,
-          wt + player.radius,
-          WORLD.ROOM_HEIGHT - wt - player.radius
-        );
+        player.x = resolved.x;
+        player.y = resolved.y;
       }
     }
 
@@ -165,6 +170,7 @@ export function updateFloorExitPortal(
   dt: number,
   onEnterFloorPortal: (targetFloor: FloorNumber) => void
 ): boolean {
+  if (ctx.isEndPending?.()) return false;
   const portal = ctx.room.floorExitPortal;
   if (!portal) return false;
   portal.pulse += dt;
@@ -221,6 +227,7 @@ export interface InteractionContext {
   spawnFloatingText: (x: number, y: number, text: string, color: string, scale?: number) => void;
   showBanner: (text: string, tone: 'info' | 'danger' | 'gold', duration?: number) => void;
   emitHud: () => void;
+  isEndPending?: () => boolean;
   language?: Language;
 }
 

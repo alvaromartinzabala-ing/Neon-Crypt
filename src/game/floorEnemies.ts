@@ -578,6 +578,101 @@ export function updateFloorEnemyAI(e: EnemyEntity, ctx: EnemyAIFrameContext): vo
   }
 }
 
+function tickNamelessAuxTimers(
+  e: EnemyEntity,
+  aux: BossRiftPairState,
+  player: PlayerEntity,
+  phase: number,
+  callbacks: EnemyUpdateCallbacks,
+  dt: number
+): void {
+  if (!e.bossClones) e.bossClones = [];
+  for (let i = e.bossClones.length - 1; i >= 0; i--) {
+    const c = e.bossClones[i];
+    c.life -= dt;
+    c.hitFlash = Math.max(0, c.hitFlash - dt);
+    c.angle += dt * 1.8;
+    c.attackCooldown -= dt;
+    if (c.attackCooldown <= 0) {
+      const aim = Math.atan2(player.y - c.y, player.x - c.x);
+      callbacks.spawnProjectile({
+        fromPlayer: false,
+        x: c.x + Math.cos(aim) * (c.radius + 4),
+        y: c.y + Math.sin(aim) * (c.radius + 4),
+        vx: Math.cos(aim) * 235,
+        vy: Math.sin(aim) * 235,
+        radius: 5,
+        damage: 1,
+        color: COLORS.NAMELESS,
+        bouncesLeft: 0,
+        pierceLeft: 0,
+        homingStrength: 0,
+        life: 2.5,
+        maxLife: 2.5,
+        trailX: c.x,
+        trailY: c.y,
+      });
+      c.attackCooldown = phase >= 3 ? 1.35 : 1.75;
+    }
+    if (c.life <= 0) {
+      e.bossClones.splice(i, 1);
+    }
+  }
+
+  for (let r = aux.rifts.length - 1; r >= 0; r--) {
+    const rift = aux.rifts[r];
+    rift.life -= dt;
+    if (!rift.armed) {
+      rift.armTimer -= dt;
+      if (rift.armTimer <= 0) rift.armed = true;
+    } else {
+      rift.fireTimer -= dt;
+      if (rift.fireTimer <= 0) {
+        const toPlayer = Math.atan2(player.y - rift.y, player.x - rift.x);
+        for (const spread of [-0.26, 0.26]) {
+          const ang = toPlayer + spread;
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: rift.x,
+            y: rift.y,
+            vx: Math.cos(ang) * 215,
+            vy: Math.sin(ang) * 215,
+            radius: 5,
+            damage: 1,
+            color: '#c084fc',
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 2.3,
+            maxLife: 2.3,
+            trailX: rift.x,
+            trailY: rift.y,
+          });
+        }
+        rift.fireTimer = 1.45;
+      }
+    }
+    if (rift.life <= 0) {
+      aux.rifts.splice(r, 1);
+    }
+  }
+}
+
+export function tickFloorBossTimers(
+  e: EnemyEntity,
+  player: PlayerEntity,
+  callbacks: EnemyUpdateCallbacks,
+  dt: number
+): void {
+  if ((e.bossInvulnTimer ?? 0) > 0) {
+    e.bossInvulnTimer = Math.max(0, (e.bossInvulnTimer ?? 0) - dt);
+  }
+  if (e.bossId === 'nameless') {
+    const aux = getBossAuxState(e);
+    tickNamelessAuxTimers(e, aux, player, e.bossPhase ?? 1, callbacks, dt);
+  }
+}
+
 function advanceBossPhaseGates(
   e: EnemyEntity,
   bossId: BossId,
@@ -887,6 +982,7 @@ function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
 
 function spawnVoidShrinkRing(phase: number, ctx: EnemyAIFrameContext): void {
   if (!ctx.callbacks.spawnCombatZone) return;
+  ctx.callbacks.clearCombatZonesByKind?.('void_shrink');
   const wt = WORLD.WALL_THICKNESS;
   const band = phase >= 4 ? 124 : phase === 3 ? 96 : 66;
   const innerW = WORLD.ROOM_WIDTH - wt * 2;
@@ -927,99 +1023,29 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   const aux = getBossAuxState(e);
 
   const gateTriggered = advanceBossPhaseGates(e, 'nameless', 12, 6.8, callbacks, dt);
-  if (gateTriggered && phase !== aux.pendingShrinkPhase) {
-    aux.pendingShrinkPhase = phase;
-    if (phase >= 2) {
-      spawnVoidShrinkRing(phase, ctx);
+  const currentPhase = e.bossPhase ?? phase;
+  if (gateTriggered && currentPhase !== aux.pendingShrinkPhase) {
+    aux.pendingShrinkPhase = currentPhase;
+    if (currentPhase >= 2) {
+      spawnVoidShrinkRing(currentPhase, ctx);
     }
   }
 
-  e.angle += dt * (1.4 + phase * 0.45);
+  e.angle += dt * (1.4 + currentPhase * 0.45);
 
-  // Update active false clones
-  if (!e.bossClones) e.bossClones = [];
-  for (let i = e.bossClones.length - 1; i >= 0; i--) {
-    const c = e.bossClones[i];
-    c.life -= dt;
-    c.hitFlash = Math.max(0, c.hitFlash - dt);
-    c.angle += dt * 1.8;
-    c.attackCooldown -= dt;
-    if (c.attackCooldown <= 0) {
-      const aim = Math.atan2(player.y - c.y, player.x - c.x);
-      callbacks.spawnProjectile({
-        fromPlayer: false,
-        x: c.x + Math.cos(aim) * (c.radius + 4),
-        y: c.y + Math.sin(aim) * (c.radius + 4),
-        vx: Math.cos(aim) * 235,
-        vy: Math.sin(aim) * 235,
-        radius: 5,
-        damage: 1,
-        color: COLORS.NAMELESS,
-        bouncesLeft: 0,
-        pierceLeft: 0,
-        homingStrength: 0,
-        life: 2.5,
-        maxLife: 2.5,
-        trailX: c.x,
-        trailY: c.y,
-      });
-      c.attackCooldown = phase >= 3 ? 1.35 : 1.75;
-    }
-    if (c.life <= 0) {
-      e.bossClones.splice(i, 1);
-    }
-  }
-
-  // Update Nameless's own portal rifts
-  for (let r = aux.rifts.length - 1; r >= 0; r--) {
-    const rift = aux.rifts[r];
-    rift.life -= dt;
-    if (!rift.armed) {
-      rift.armTimer -= dt;
-      if (rift.armTimer <= 0) rift.armed = true;
-    } else {
-      rift.fireTimer -= dt;
-      if (rift.fireTimer <= 0) {
-        const toPlayer = Math.atan2(player.y - rift.y, player.x - rift.x);
-        for (const spread of [-0.26, 0.26]) {
-          const ang = toPlayer + spread;
-          callbacks.spawnProjectile({
-            fromPlayer: false,
-            x: rift.x,
-            y: rift.y,
-            vx: Math.cos(ang) * 215,
-            vy: Math.sin(ang) * 215,
-            radius: 5,
-            damage: 1,
-            color: '#c084fc',
-            bouncesLeft: 0,
-            pierceLeft: 0,
-            homingStrength: 0,
-            life: 2.3,
-            maxLife: 2.3,
-            trailX: rift.x,
-            trailY: rift.y,
-          });
-        }
-        rift.fireTimer = 1.45;
-      }
-    }
-    if (rift.life <= 0) {
-      aux.rifts.splice(r, 1);
-    }
-  }
+  tickNamelessAuxTimers(e, aux, player, currentPhase, callbacks, dt);
 
   if (e.bossPattern === 'spiral') {
     const cx = WORLD.ROOM_WIDTH / 2 + Math.cos(e.bossSpiralAngle * 0.5) * 145;
     const cy = WORLD.ROOM_HEIGHT / 2 + Math.sin(e.bossSpiralAngle * 0.5) * 80;
     e.vx += ((cx - e.x) * 1.5 - e.vx) * Math.min(1, 3 * dt);
     e.vy += ((cy - e.y) * 1.5 - e.vy) * Math.min(1, 3 * dt);
-    e.bossSpiralAngle += dt * (1.7 + phase * 0.35);
+    e.bossSpiralAngle += dt * (1.7 + currentPhase * 0.35);
 
     e.attackCooldown -= dt;
     if (e.attackCooldown <= 0) {
-      const arms = phase >= 3 ? 6 : phase === 2 ? 5 : 4;
-      const spd = 215 + phase * 14;
+      const arms = currentPhase >= 3 ? 6 : currentPhase === 2 ? 5 : 4;
+      const spd = 215 + currentPhase * 14;
       for (let arm = 0; arm < arms; arm++) {
         const ang = e.bossSpiralAngle + (arm * Math.PI * 2) / arms;
         callbacks.spawnProjectile({
@@ -1040,7 +1066,7 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
           trailY: e.y,
         });
       }
-      e.attackCooldown = phase >= 4 ? 0.3 : 0.38;
+      e.attackCooldown = currentPhase >= 4 ? 0.3 : 0.38;
     }
 
     e.stateTimer -= dt;
@@ -1055,7 +1081,7 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
         const spot = ctx.findMinionSpot(
           WORLD.ROOM_WIDTH * 0.5 + side * 220,
           WORLD.ROOM_HEIGHT * 0.5 - side * 95,
-          30,
+          e.radius + 4,
           obstacles
         );
         aux.rifts.push({ x: spot.x, y: spot.y, fireTimer: 0.9, life: 5.4, armed: false, armTimer: 0.72 });
@@ -1096,7 +1122,7 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
           e.telegraphTargetY = undefined;
           callbacks.particles.ring(e.x, e.y, COLORS.NAMELESS, e.radius + 14, 0.4);
         }
-        const fanCount = phase >= 3 ? 9 : 7;
+        const fanCount = currentPhase >= 3 ? 9 : 7;
         const mid = (fanCount - 1) * 0.5;
         const baseAim = Math.atan2(player.y - e.y, player.x - e.x);
         for (let f = 0; f < fanCount; f++) {
@@ -1146,7 +1172,8 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   if (e.telegraphTimer > 0) {
     e.telegraphTimer -= dt;
     if (e.telegraphTimer <= 0) {
-      const targetClones = phase >= 4 ? 3 : phase >= 3 ? 2 : 1;
+      if (!e.bossClones) e.bossClones = [];
+      const targetClones = currentPhase >= 4 ? 3 : currentPhase >= 3 ? 2 : 1;
       while (e.bossClones.length < targetClones) {
         const idx = e.bossClones.length + 1;
         const ang = (idx / (targetClones + 1)) * Math.PI * 2 + e.angle;
@@ -1161,8 +1188,8 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
           x: spot.x,
           y: spot.y,
           radius: 34,
-          hp: 95 + phase * 15,
-          maxHp: 95 + phase * 15,
+          hp: 95 + currentPhase * 15,
+          maxHp: 95 + currentPhase * 15,
           angle: ang,
           attackCooldown: 1.15 + idx * 0.25,
           life: 9.5,
@@ -1171,8 +1198,8 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
         callbacks.particles.ring(spot.x, spot.y, COLORS.NAMELESS, 24, 0.42);
       }
 
-      if (phase >= 2 && dist(player.x, player.y, WORLD.ROOM_WIDTH * 0.5, WORLD.ROOM_HEIGHT * 0.5) < 380) {
-        spawnVoidShrinkRing(phase, ctx);
+      if (currentPhase >= 2 && dist(player.x, player.y, WORLD.ROOM_WIDTH * 0.5, WORLD.ROOM_HEIGHT * 0.5) < 380) {
+        spawnVoidShrinkRing(currentPhase, ctx);
       }
 
       e.bossPattern = 'spiral';

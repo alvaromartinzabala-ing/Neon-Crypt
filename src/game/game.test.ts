@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProceduralAudio } from './audio';
+import { GameEngine } from './engine';
 import {
   CombatContext,
   damageEnemy,
@@ -26,6 +27,7 @@ import {
   createEnemy,
   createPlayer,
   EnemyUpdateCallbacks,
+  findClearMinionSpot,
   ParticlePool,
   triggerPlayerReloadInput,
   updateEnemies,
@@ -78,6 +80,7 @@ import {
   resetSettings,
   loadPlayerRecords,
   recordRunResult,
+  RECORDS_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
 } from './settings';
 import {
@@ -91,12 +94,14 @@ import { computeScaledShake } from './combat';
 import {
   BeamEffect,
   CombatZoneEffect,
+  CombatZoneKind,
   Direction,
   EliteModifier,
   EnemyEntity,
   EnemyKind,
   FloorHazard,
   FloorNumber,
+  HudSnapshot,
   Obstacle,
   PlayerEntity,
   ProjectileEntity,
@@ -2856,6 +2861,519 @@ test('Phase 2.5 floor portal & records: [F] portal activation, Floor 3 victory r
   assert.equal(afterF3Win.bestFloor, 3);
   assert.equal(afterF3Win.victories, 2);
   assert.equal(afterF3Win.completed, true);
+});
+
+test('Phase 2.5 audit regression: Nameless contracts arena on exact phase change without stacking void_shrink, and Eco splits clear pillars', () => {
+  const h = createCombatHarness(['pulse']);
+  h.player.x = 220;
+  h.player.y = 330;
+  const centerPillar = createTestObstacle('p-center', 'pillar', 520, 295, 56, 56, 999);
+  h.room.obstacles.push(centerPillar);
+
+  const boss = createEnemy(1, 'boss', 760, 330, 3);
+  h.enemies.push(boss);
+
+  const zones: CombatZoneEffect[] = [];
+  h.room.combatZones = zones;
+  let minionIdSeq = 200;
+
+  const callbacks: EnemyUpdateCallbacks = {
+    particles: h.ctx.particles,
+    floorNumber: 3,
+    spawnProjectile: (spec) => {
+      h.projectiles.push({ ...spec, id: minionIdSeq++, hitIds: null });
+    },
+    spawnMinion: (kind, x, y, opts) => {
+      h.enemies.push(createEnemy(minionIdSeq++, kind, x, y, 3, undefined, opts));
+    },
+    spawnCombatZone: (z) => {
+      zones.push(z);
+    },
+    clearCombatZonesByKind: (kind: CombatZoneKind) => {
+      for (let i = zones.length - 1; i >= 0; i--) {
+        if (zones[i].kind === kind) zones.splice(i, 1);
+      }
+    },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {},
+  };
+
+  let prevPhase = boss.bossPhase ?? 1;
+  const phaseShrinkSnapshots = new Map<number, { count: number; band: number }>();
+  const dt = 0.05;
+  let elapsed = 0;
+
+  while (!boss.dying && elapsed < 120) {
+    updateEnemies(h.enemies, h.player, h.room.obstacles, dt, callbacks);
+    const curPhase = boss.bossPhase ?? 1;
+    if (curPhase !== prevPhase) {
+      const shrinkZones = zones.filter((z) => z.kind === 'void_shrink');
+      const topStripBand = shrinkZones[0]?.h ?? 0;
+      phaseShrinkSnapshots.set(curPhase, {
+        count: shrinkZones.length,
+        band: topStripBand,
+      });
+      prevPhase = curPhase;
+    }
+
+    for (const z of zones) {
+      if (z.kind === 'boss_portal_rift') {
+        assert.equal(
+          circleIntersectsRect(z.x, z.y, boss.radius + 4, centerPillar),
+          false,
+          'Nameless portal rift must clear central pillar by boss radius + 4'
+        );
+      }
+    }
+
+    damageEnemy(h.ctx, boss, 600, 1, 0);
+    for (let i = zones.length - 1; i >= 0; i--) {
+      zones[i].timer -= dt;
+      if (zones[i].armDelay > 0) zones[i].armDelay -= dt;
+      if (zones[i].timer <= 0) zones.splice(i, 1);
+    }
+    elapsed += dt;
+  }
+
+  assert.deepEqual(phaseShrinkSnapshots.get(2), { count: 4, band: 66 });
+  assert.deepEqual(phaseShrinkSnapshots.get(3), { count: 4, band: 96 });
+  assert.deepEqual(phaseShrinkSnapshots.get(4), { count: 4, band: 124 });
+
+  // Eco dying adjacent to a pillar must place splits cleanly outside obstacles
+  const ecoRoomPillar = createTestObstacle('eco-pillar', 'pillar', 400, 290, 80, 80, 999);
+  const ecoHarness = createCombatHarness(['pulse']);
+  ecoHarness.ctx.spawnMinion = (kind, x, y, opts) => {
+    ecoHarness.enemies.push(createEnemy(ecoHarness.ctx.nextId(), kind, x, y, 3, undefined, opts));
+  };
+  ecoHarness.room.obstacles.push(ecoRoomPillar);
+  const eco = createEnemy(50, 'eco', 404, 330, 3);
+  ecoHarness.enemies.push(eco);
+  const fallbackSpot = findClearMinionSpot(440, 330, 13, [ecoRoomPillar]);
+  assert.equal(
+    circleIntersectsRect(fallbackSpot.x, fallbackSpot.y, 17, ecoRoomPillar),
+    false,
+    'findClearMinionSpot fallback must resolve clear of solid pillars'
+  );
+  damageEnemy(ecoHarness.ctx, eco, eco.hp + 20, 1, 0);
+  const splits = ecoHarness.enemies.filter((m) => m.isEchoSplit);
+  assert.equal(splits.length, 2, 'Eco death must spawn 2 mini-echo splits');
+  for (const s of splits) {
+    assert.equal(
+      circleIntersectsRect(s.x, s.y, s.radius, ecoRoomPillar),
+      false,
+      'Eco split must not spawn inside a pillar'
+    );
+  }
+});
+
+test('Phase 2.5 audit regression: railgun and arc_cannon hit bossClones, respect blindado shield & LOS, and stun cancels telegraphs safely', () => {
+  // 1) Railgun hits bossClones + directional Blindado shield
+  const h = createCombatHarness(['pulse', 'railgun']);
+  h.player.activeWeaponIndex = 1;
+  h.player.x = 200;
+  h.player.y = 330;
+  h.player.aimAngle = 0;
+
+  const boss = createEnemy(1, 'boss', 860, 330, 3);
+  boss.bossClones = [
+    { id: 901, x: 420, y: 330, radius: 34, hp: 100, maxHp: 100, angle: 0, attackCooldown: 1, life: 8, hitFlash: 0 },
+  ];
+  h.enemies.push(boss);
+
+  firePlayerWeapon(h.ctx);
+  assert.ok(boss.bossClones[0].hp < 100, 'Railgun must damage Nameless false clones along segment');
+  assert.ok(boss.bossClones[0].hitFlash > 0, 'Railgun hit must flash targeted clone');
+
+  // Railgun frontal hit vs rear hit on Blindado
+  const blindado = createEnemy(2, 'blindado', 520, 330, 2);
+  blindado.aimAngle = Math.PI; // Shield facing west toward player
+  const startHp = blindado.hp;
+  h.enemies.length = 0;
+  h.enemies.push(blindado);
+  h.player.fireCooldown = 0;
+  h.player.weapons[1].magAmmo = 99;
+  h.player.weapons[1].ammo = 99;
+  firePlayerWeapon(h.ctx);
+  assert.equal(blindado.hp, startHp, 'Railgun frontal hit must be blocked by Blindado shield');
+
+  blindado.aimAngle = 0; // Shield facing away from player
+  h.player.fireCooldown = 0;
+  h.player.weapons[1].magAmmo = 99;
+  h.player.weapons[1].ammo = 99;
+  firePlayerWeapon(h.ctx);
+  assert.ok(blindado.hp < startHp, 'Railgun rear flank hit must damage Blindado');
+
+  // 2) arc_cannon checks hasLineOfSight for initial lock and chains onto bossClones
+  const arcH = createCombatHarness(['pulse', 'arc_cannon']);
+  arcH.player.activeWeaponIndex = 1;
+  arcH.player.x = 200;
+  arcH.player.y = 330;
+  arcH.player.aimAngle = 0;
+  const arcBoss = createEnemy(10, 'boss', 580, 330, 3);
+  arcBoss.bossClones = [
+    { id: 902, x: 410, y: 330, radius: 34, hp: 100, maxHp: 100, angle: 0, attackCooldown: 1, life: 8, hitFlash: 0 },
+  ];
+  arcH.enemies.push(arcBoss);
+
+  const wallPillar = createTestObstacle('arc-wall', 'pillar', 300, 260, 60, 140, 999);
+  arcH.room.obstacles.push(wallPillar);
+  firePlayerWeapon(arcH.ctx);
+  assert.equal(arcBoss.bossClones[0].hp, 100, 'arc_cannon must not lock targets blocked by solid walls');
+
+  arcH.room.obstacles.length = 0;
+  arcH.player.fireCooldown = 0;
+  arcH.player.weapons[1].magAmmo = 99;
+  arcH.player.weapons[1].ammo = 99;
+  firePlayerWeapon(arcH.ctx);
+  assert.ok(arcBoss.bossClones[0].hp < 100, 'arc_cannon with clear LOS must damage bossClones');
+
+  // 3) Stun clears common enemy telegraphs & vortex_pull, respects bossInvulnTimer, and vortex_pull slides against pillars
+  const stunH = createCombatHarness(['pulse', 'arc_cannon']);
+  stunH.player.x = 200;
+  stunH.player.y = 330;
+  stunH.player.aimAngle = 0;
+  const devorador = createEnemy(20, 'devorador', 440, 330, 3);
+  devorador.telegraphTimer = 0.55;
+  devorador.vortexTimer = 0.7;
+  devorador.stunTimer = 0.4;
+  stunH.enemies.push(devorador);
+
+  const activeZones: CombatZoneEffect[] = [
+    {
+      id: 'vp-1',
+      kind: 'vortex_pull',
+      x: 240,
+      y: 330,
+      radius: 170,
+      timer: 1,
+      maxTimer: 1,
+      armDelay: 0.1,
+      damage: 0,
+      color: '#a855f7',
+      hitPlayerCooldown: 0,
+    },
+  ];
+  const clearedKinds: CombatZoneKind[] = [];
+  updateEnemies(stunH.enemies, stunH.player, stunH.room.obstacles, 0.05, {
+    particles: stunH.ctx.particles,
+    floorNumber: 3,
+    spawnProjectile: () => {},
+    spawnMinion: () => {},
+    clearCombatZonesByKind: (kind) => {
+      clearedKinds.push(kind);
+      for (let i = activeZones.length - 1; i >= 0; i--) {
+        if (activeZones[i].kind === kind) activeZones.splice(i, 1);
+      }
+    },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {},
+  });
+  assert.equal(devorador.telegraphTimer, 0, 'Stunned enemy must clear telegraphTimer');
+  assert.equal(devorador.vortexTimer, 0, 'Stunned devorador must clear vortexTimer');
+  assert.ok(clearedKinds.includes('vortex_pull'), 'Stunned enemy must purge active vortex_pull zones');
+
+  // Boss invulnerability ignores arc_cannon stun & ticks invuln timer while stunned
+  stunH.player.activeWeaponIndex = 1;
+  const ibera = createEnemy(21, 'boss', 350, 330, 2);
+  ibera.bossInvulnTimer = 1.0;
+  stunH.enemies.length = 0;
+  stunH.enemies.push(ibera);
+  firePlayerWeapon(stunH.ctx);
+  assert.equal(ibera.stunTimer, 0, 'Invulnerable boss must ignore stun application');
+
+  ibera.stunTimer = 0.5;
+  updateEnemies([ibera], stunH.player, [], 0.1, {
+    particles: stunH.ctx.particles,
+    floorNumber: 2,
+    spawnProjectile: () => {},
+    spawnMinion: () => {},
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {},
+  });
+  assert.ok(ibera.bossInvulnTimer < 1.0, 'Stunned floor boss must still tick down bossInvulnTimer');
+
+  // vortex_pull must slide against pillar instead of clipping player through solid geometry
+  const pullHarness = createCombatHarness(['pulse']);
+  pullHarness.player.x = 200;
+  pullHarness.player.y = 330;
+  const blockingPillar = createTestObstacle('vp-pillar', 'pillar', 250, 280, 60, 100, 999);
+  pullHarness.room.obstacles.push(blockingPillar);
+  pullHarness.room.combatZones = [
+    {
+      id: 'vp-pull',
+      kind: 'vortex_pull',
+      x: 420,
+      y: 330,
+      radius: 300,
+      timer: 1,
+      maxTimer: 1,
+      armDelay: 0.4,
+      damage: 0,
+      color: '#a855f7',
+      hitPlayerCooldown: 0,
+    },
+  ];
+  const pullInterCtx: InteractionContext = {
+    state: {
+      floorSeed: 1,
+      floorNumber: 3,
+      combatRoomsClearedCount: 0,
+      shopFeedbackCooldown: 0,
+      interactPressed: false,
+    },
+    room: pullHarness.room,
+    player: pullHarness.player,
+    enemies: pullHarness.enemies,
+    particles: pullHarness.ctx.particles,
+    audio: pullHarness.ctx.audio,
+    runStats: pullHarness.ctx.runStats,
+    openUpgradeModal: () => {},
+    equipSpecialWeapon: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+  for (let tick = 0; tick < 20; tick++) {
+    updateCombatZones(pullInterCtx, () => {}, () => {}, 0.05);
+  }
+  assert.equal(
+    circleIntersectsRect(
+      pullHarness.player.x,
+      pullHarness.player.y,
+      pullHarness.player.radius - 0.01,
+      blockingPillar
+    ),
+    false,
+    'vortex_pull must slide around solid obstacles without clipping player'
+  );
+  assert.ok(
+    pullHarness.player.x <= blockingPillar.x - pullHarness.player.radius + 1e-4,
+    'vortex_pull must stop flush at blocking pillar wall'
+  );
+});
+
+test('Phase 2.5 audit regression: GameEngine clears boss-hz-* traps, guards pendingEndPhase races, blocks teleport during transitions, and isolates dev records', () => {
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevDocument = (globalThis as { document?: unknown }).document;
+
+  const mockWindow = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    devicePixelRatio: 1,
+    localStorage: mockStorage,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+  };
+  const mockDocument = {
+    hidden: false,
+    body: { dataset: {} as Record<string, string> },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  Object.defineProperty(globalThis, 'window', { value: mockWindow, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'document', { value: mockDocument, configurable: true, writable: true });
+
+  const mockCanvas = {
+    width: 1280,
+    height: 720,
+    style: {},
+    parentElement: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    getContext: () => ({
+      setTransform: () => {},
+    }),
+  } as unknown as HTMLCanvasElement;
+
+  class TestableGameEngine extends GameEngine {
+    protected override isDevEnvironment(): boolean {
+      return true;
+    }
+
+    public triggerBossKilled(): void {
+      this.combatCtx.onBossKilled();
+    }
+
+    public triggerPlayerKilled(): void {
+      this.combatCtx.onPlayerKilled();
+    }
+
+    public getCurrentRoom(): RoomData {
+      return this.currentRoom;
+    }
+
+    public getFloorRooms(): Map<string, RoomData> {
+      return this.floor.rooms;
+    }
+
+    public getCombatCtx(): CombatContext {
+      return this.combatCtx;
+    }
+
+    public getInteractionCtx(): InteractionContext {
+      return this.interactionCtx;
+    }
+
+    public getPendingEnd(): 'gameover' | 'victory' | null {
+      return this.pendingEndPhase;
+    }
+
+    public startTransition(targetFloor: FloorNumber): void {
+      this.beginFloorTransition(targetFloor);
+    }
+
+    public resetPendingEndForTest(): void {
+      this.pendingEndPhase = null;
+      this.floorTransitionState = null;
+    }
+  }
+
+  let latestHud: HudSnapshot | null = null;
+  const engine = new TestableGameEngine(mockCanvas, (snap) => {
+    latestHud = snap;
+  });
+
+  try {
+    // 1) Dev Floor 2 run isolates localStorage records & cleans boss-hz-* traps on boss kill
+    engine.startDevFloorRun(2, 4242);
+    const bossRoom = Array.from(engine.getFloorRooms().values()).find((r) => r.type === 'boss')!;
+    const roomHaz = engine.getCurrentRoom();
+    roomHaz.hazards.push(
+      {
+        id: 'boss-hz-99',
+        kind: 'spikes',
+        x: 300,
+        y: 300,
+        w: 58,
+        h: 58,
+        phase: 'active',
+        timer: 1,
+        idleDuration: 2,
+        warningDuration: 0.8,
+        activeDuration: 1,
+        hitEnemyIds: [],
+        playerHitCooldown: 0,
+      },
+      {
+        id: 'room-spikes-1',
+        kind: 'spikes',
+        x: 500,
+        y: 300,
+        w: 58,
+        h: 58,
+        phase: 'idle',
+        timer: 1,
+        idleDuration: 2,
+        warningDuration: 0.8,
+        activeDuration: 1,
+        hitEnemyIds: [],
+        playerHitCooldown: 0,
+      }
+    );
+
+    engine.triggerBossKilled();
+    assert.equal(
+      roomHaz.hazards.some((h) => h.id.startsWith('boss-hz-')),
+      false,
+      'Boss death must remove boss-hz-* hazards'
+    );
+    assert.equal(
+      roomHaz.hazards.some((h) => h.id === 'room-spikes-1'),
+      true,
+      'Static room hazards must remain after boss death'
+    );
+
+    // Prepare a visited/cleared target room for teleport checks
+    bossRoom.visited = true;
+    bossRoom.cleared = true;
+    engine.startTransition(3);
+    assert.equal(
+      engine.teleportToRoom(bossRoom.key),
+      false,
+      'teleportToRoom must stay blocked during floorTransitionState'
+    );
+
+    // 2) Dev run death must NOT write persistent records to storage
+    engine.resetPendingEndForTest();
+    engine.triggerPlayerKilled();
+    assert.equal(store.get(RECORDS_STORAGE_KEY), undefined, 'Dev runs must not persist records to localStorage');
+
+    // 3) Simultaneous end-phase race guard: once player is killed, boss kill & portal interaction are ignored
+    engine.triggerBossKilled();
+    assert.equal(engine.getPendingEnd(), 'gameover', 'onBossKilled must not overwrite pending gameover');
+
+    // 4) Floor 3 dev win stays isolated from records AND guards against simultaneous damageEnemy/player death/portal use
+    engine.startDevFloorRun(3, 5151);
+    const f3Boss = createEnemy(77, 'boss', 540, 330, 3);
+    engine.getCurrentRoom().floorExitPortal = {
+      x: 540,
+      y: 330,
+      radius: 30,
+      targetFloor: 3,
+      active: true,
+      spawnDelay: 0,
+      pulse: 0,
+    };
+    engine.triggerBossKilled();
+    assert.equal(engine.getPendingEnd(), 'victory');
+    assert.equal(store.get(RECORDS_STORAGE_KEY), undefined, 'Dev Floor 3 victory must not persist records');
+
+    const prevHp = f3Boss.hp;
+    damageEnemy(engine.getCombatCtx(), f3Boss, 100, 1, 0);
+    assert.equal(f3Boss.hp, prevHp, 'damageEnemy must return immediately when pendingEndPhase is set');
+
+    engine.getInteractionCtx().state.interactPressed = true;
+    assert.equal(
+      updateFloorExitPortal(engine.getInteractionCtx(), 0.05, () => {}),
+      false,
+      'updateFloorExitPortal must return false when isEndPending is true'
+    );
+
+    engine.triggerPlayerKilled();
+    assert.equal(engine.getPendingEnd(), 'victory', 'onPlayerKilled must not overwrite pending victory');
+
+    // 5) Real non-dev startNewRun DOES write records on death and allows teleport when no transition is active
+    engine.startNewRun(6161);
+    const adjCleared = Array.from(engine.getFloorRooms().values()).find((r) => r.key !== engine.getCurrentRoom().key)!;
+    adjCleared.visited = true;
+    adjCleared.cleared = true;
+    assert.equal(engine.teleportToRoom(adjCleared.key), true, 'teleportToRoom works when idle & doors unlocked');
+    engine.triggerPlayerKilled();
+    assert.ok(store.get(RECORDS_STORAGE_KEY), 'Standard non-dev run death must persist records');
+    assert.ok(latestHud !== null);
+  } finally {
+    engine.destroy();
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true, writable: true });
+  }
 });
 
 

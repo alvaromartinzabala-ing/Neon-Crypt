@@ -756,7 +756,7 @@ export function GameHud({
 
       {hud.floorTransition && (
         <div
-          className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-none px-4"
+          className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-auto px-4"
           style={{
             backgroundColor: `rgba(9, 11, 16, ${Math.max(0, Math.min(1, hud.floorTransition.alpha))})`,
           }}

@@ -2,6 +2,7 @@ import {
   BossId,
   COLORS,
   CombatZoneEffect,
+  CombatZoneKind,
   Direction,
   EliteModifier,
   EnemyEntity,
@@ -15,9 +16,11 @@ import {
 } from './types';
 import {
   EnemyAIFrameContext,
+  tickFloorBossTimers,
   updateFloorBossAI,
   updateFloorEnemyAI,
 } from './floorEnemies';
+import { findClearFloorPoint } from './dungeon';
 import {
   checkDoorTransition,
   circleIntersectsRect,
@@ -660,6 +663,7 @@ export interface EnemyUpdateCallbacks {
     opts?: { isEchoSplit?: boolean }
   ) => void;
   spawnCombatZone?: (zone: CombatZoneEffect) => void;
+  clearCombatZonesByKind?: (kind: CombatZoneKind) => void;
   onSniperTelegraph: () => void;
   onBossPhaseTwo: () => void;
   onBossPhaseChange?: (bossId: BossId, phase: number, maxPhases: number) => void;
@@ -808,7 +812,7 @@ function steerVelocityAroundObstacles(
   return { vx: fallback.x * speed, vy: fallback.y * speed };
 }
 
-function findClearMinionSpot(
+export function findClearMinionSpot(
   x: number,
   y: number,
   radius: number,
@@ -845,7 +849,7 @@ function findClearMinionSpot(
     }
   }
 
-  return { x: cx, y: cy };
+  return findClearFloorPoint(cx, cy, obstacles, radius + 4);
 }
 
 function resolveEnemyCollisions(enemies: EnemyEntity[], obstacles: Obstacle[]): void {
@@ -1015,6 +1019,17 @@ export function updateEnemies(
       e.stunTimer = Math.max(0, e.stunTimer - dt);
       e.vx *= Math.exp(-7 * dt);
       e.vy *= Math.exp(-7 * dt);
+      if (e.kind !== 'boss') {
+        e.telegraphTimer = 0;
+        e.telegraphTargetX = undefined;
+        e.telegraphTargetY = undefined;
+        if ((e.vortexTimer ?? 0) > 0) {
+          e.vortexTimer = 0;
+          callbacks.clearCombatZonesByKind?.('vortex_pull');
+        }
+      } else if (e.bossId === 'ibera_lord' || e.bossId === 'nameless') {
+        tickFloorBossTimers(e, player, callbacks, dt);
+      }
     } else {
       const range = getEnemyRange(e.kind);
       const aimDirX = Math.cos(player.aimAngle);

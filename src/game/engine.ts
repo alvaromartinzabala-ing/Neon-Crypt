@@ -1,7 +1,7 @@
 import { ProceduralAudio } from './audio';
 import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles } from './combat';
 import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
-import { createEnemy, createPlayer, EnemyUpdateCallbacks, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
+import { createEnemy, createPlayer, EnemyUpdateCallbacks, findClearMinionSpot, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
 import { buildHudSnapshot } from './hud';
 import { DICTIONARY, getLocalizedFloor, getLocalizedRoomLabel, getLocalizedUpgrade, getLocalizedWeapon, getStrings } from './i18n';
 import { InputController } from './input';
@@ -9,7 +9,7 @@ import { checkRoomCleared, InteractionContext, InteractionMutableState, updateCo
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { renderGameFrame, renderTitleBackdrop } from './renderer';
 import { FpsTracker, GameSettings, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
-import { BeamEffect, BossId, COLORS, CombatZoneEffect, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
+import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
 import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
 import { cycleWeaponIndex, equipOrReplaceSpecialWeapon, WEAPON_CATALOG } from './weapons';
 
@@ -26,8 +26,8 @@ export class GameEngine {
   private hudEmitAccum = 0;
 
   private phase: GamePhase = 'title';
-  private floor: DungeonFloor;
-  private currentRoom: RoomData;
+  protected floor: DungeonFloor;
+  protected currentRoom: RoomData;
   private player: PlayerEntity;
   private enemies: EnemyEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
@@ -41,18 +41,19 @@ export class GameEngine {
   private runStats: RunStats;
   private bossGhostHp = 0;
   private endBeatTimer = 0;
-  private pendingEndPhase: 'gameover' | 'victory' | null = null;
+  protected pendingEndPhase: 'gameover' | 'victory' | null = null;
   private floorNumber: FloorNumber = 1;
   private minimapExpanded = false;
   private pendingFloorAdvance = false;
   private nextZoneSeq = 1;
-  private floorTransitionState: {
+  protected floorTransitionState: {
     stage: 'fade_out' | 'title_hold' | 'fade_in';
     targetFloor: FloorNumber;
     timer: number;
     alpha: number;
   } | null = null;
   private bossIntroState: { bossId: BossId; timer: number; duration: number } | null = null;
+  private isDevRun = false;
 
   private hitstopTimer = 0;
   private trauma = 0;
@@ -82,8 +83,8 @@ export class GameEngine {
     aimWorldY: WORLD.ROOM_HEIGHT / 2,
     firing: false,
   };
-  private readonly combatCtx: CombatContext;
-  private readonly interactionCtx: InteractionContext;
+  protected readonly combatCtx: CombatContext;
+  protected readonly interactionCtx: InteractionContext;
   private readonly playerCallbacks: PlayerUpdateCallbacks;
   private readonly enemyCallbacks: EnemyUpdateCallbacks;
 
@@ -128,13 +129,21 @@ export class GameEngine {
         return self.floorNumber;
       },
       spawnMinion: (kind, x, y, opts) => {
+        const spot =
+          this.floorNumber >= 2
+            ? findClearMinionSpot(x, y, opts?.isEchoSplit ? 13 : 18, this.currentRoom.obstacles)
+            : { x, y };
         this.enemies.push(
-          createEnemy(this.nextEntityId++, kind, x, y, this.floorNumber, undefined, opts)
+          createEnemy(this.nextEntityId++, kind, spot.x, spot.y, this.floorNumber, undefined, opts)
         );
       },
       spawnCombatZone: (zone: CombatZoneEffect) => {
         if (!this.currentRoom.combatZones) this.currentRoom.combatZones = [];
         this.currentRoom.combatZones.push(zone);
+      },
+      clearCombatZonesByKind: (kind: CombatZoneKind) => {
+        if (!this.currentRoom.combatZones) return;
+        this.currentRoom.combatZones = this.currentRoom.combatZones.filter((z) => z.kind !== kind);
       },
       nextZoneId: () => `zone-${this.nextZoneSeq++}`,
       isEndPending: () => this.pendingEndPhase !== null,
@@ -170,19 +179,24 @@ export class GameEngine {
       showBanner: (text, tone, duration) => this.showBanner(text, tone, duration),
       emitHud: () => this.emitHud(),
       onPlayerKilled: () => {
+        if (this.pendingEndPhase !== null) return;
         this.pendingEndPhase = 'gameover';
         this.endBeatTimer = 0.52;
-        this.records = recordRunResult(
-          this.runStats.roomsCleared,
-          this.runStats.enemiesDefeated,
-          false,
-          undefined,
-          this.floorNumber
-        );
+        if (!this.isDevRun) {
+          this.records = recordRunResult(
+            this.runStats.roomsCleared,
+            this.runStats.enemiesDefeated,
+            false,
+            undefined,
+            this.floorNumber
+          );
+        }
       },
       onBossKilled: () => {
+        if (this.pendingEndPhase !== null) return;
         const strings = getStrings(this.settings.language);
         this.currentRoom.combatZones = [];
+        this.currentRoom.hazards = this.currentRoom.hazards.filter((h) => !h.id.startsWith('boss-hz-'));
         this.bossIntroState = null;
 
         if (this.floorNumber < WORLD.TOTAL_FLOORS) {
@@ -239,13 +253,15 @@ export class GameEngine {
           this.showBanner(bossWinBanner, 'gold', 2.6);
           this.pendingEndPhase = 'victory';
           this.endBeatTimer = 0.85;
-          this.records = recordRunResult(
-            this.runStats.roomsCleared,
-            this.runStats.enemiesDefeated,
-            true,
-            undefined,
-            this.floorNumber
-          );
+          if (!this.isDevRun) {
+            this.records = recordRunResult(
+              this.runStats.roomsCleared,
+              this.runStats.enemiesDefeated,
+              true,
+              undefined,
+              this.floorNumber
+            );
+          }
         }
       },
     };
@@ -267,6 +283,7 @@ export class GameEngine {
       spawnFloatingText: this.combatCtx.spawnFloatingText,
       showBanner: (text, tone, duration) => this.showBanner(text, tone, duration),
       emitHud: () => this.emitHud(),
+      isEndPending: () => this.pendingEndPhase !== null,
     };
 
     this.playerCallbacks = {
@@ -304,13 +321,21 @@ export class GameEngine {
         });
       },
       spawnMinion: (kind: EnemyKind, x: number, y: number, opts?: { isEchoSplit?: boolean }) => {
+        const spot =
+          this.floorNumber >= 2
+            ? findClearMinionSpot(x, y, opts?.isEchoSplit ? 13 : 18, this.currentRoom.obstacles)
+            : { x, y };
         this.enemies.push(
-          createEnemy(this.nextEntityId++, kind, x, y, this.floorNumber, undefined, opts)
+          createEnemy(this.nextEntityId++, kind, spot.x, spot.y, this.floorNumber, undefined, opts)
         );
       },
       spawnCombatZone: (zone: CombatZoneEffect) => {
         if (!this.currentRoom.combatZones) this.currentRoom.combatZones = [];
         this.currentRoom.combatZones.push(zone);
+      },
+      clearCombatZonesByKind: (kind: CombatZoneKind) => {
+        if (!this.currentRoom.combatZones) return;
+        this.currentRoom.combatZones = this.currentRoom.combatZones.filter((z) => z.kind !== kind);
       },
       onSniperTelegraph: () => this.audio.playSniperCharge(),
       onBossPhaseTwo: () => {
@@ -492,6 +517,7 @@ export class GameEngine {
   public startNewRun(customSeed?: number): void {
     this.audio.unlock();
     const seed = customSeed ?? Math.floor(Math.random() * 9_000_000) + 100_000;
+    this.isDevRun = false;
     this.floorNumber = 1;
     this.pendingFloorAdvance = false;
     this.floor = generateDungeonFloor(seed, 1);
@@ -511,10 +537,15 @@ export class GameEngine {
     this.emitHud();
   }
 
+  protected isDevEnvironment(): boolean {
+    return Boolean(import.meta.env && import.meta.env.DEV);
+  }
+
   public startDevFloorRun(floor: FloorNumber, customSeed?: number): void {
-    if (!import.meta.env.DEV) return;
+    if (!this.isDevEnvironment()) return;
     this.audio.unlock();
     const seed = customSeed ?? Math.floor(Math.random() * 9_000_000) + 100_000;
+    this.isDevRun = true;
     this.floorNumber = floor;
     this.pendingFloorAdvance = false;
     this.floor = generateDungeonFloor(seed, floor);
@@ -555,6 +586,7 @@ export class GameEngine {
   }
 
   public returnToTitle(): void {
+    this.isDevRun = false;
     this.floorNumber = 1;
     this.interactionState.floorNumber = 1;
     this.minimapExpanded = false;
@@ -724,7 +756,13 @@ export class GameEngine {
   }
 
   public teleportToRoom(targetKey: string): boolean {
-    if (this.phase !== 'playing' || this.isDoorsLocked() || targetKey === this.currentRoom.key) {
+    if (
+      this.phase !== 'playing' ||
+      this.floorTransitionState !== null ||
+      this.pendingEndPhase !== null ||
+      this.isDoorsLocked() ||
+      targetKey === this.currentRoom.key
+    ) {
       return false;
     }
     const target = this.floor.rooms.get(targetKey);
@@ -766,7 +804,7 @@ export class GameEngine {
       this.pendingVictoryAfterUpgrade = false;
       const reachedEnd = this.floorNumber >= WORLD.TOTAL_FLOORS;
       this.phase = reachedEnd ? 'victory' : 'playing';
-      if (reachedEnd) {
+      if (reachedEnd && !this.isDevRun) {
         this.records = recordRunResult(
           this.runStats.roomsCleared,
           this.runStats.enemiesDefeated,
@@ -1030,8 +1068,8 @@ export class GameEngine {
     }
   }
 
-  private beginFloorTransition(targetFloor: FloorNumber): void {
-    if (this.floorTransitionState) return;
+  protected beginFloorTransition(targetFloor: FloorNumber): void {
+    if (this.floorTransitionState || this.pendingEndPhase !== null) return;
     this.clearInputs();
     this.player.vx = 0;
     this.player.vy = 0;

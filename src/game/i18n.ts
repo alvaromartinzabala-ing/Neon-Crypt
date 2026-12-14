@@ -317,7 +317,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: '¡SECTOR PURIFICADO!',
       defeatTitle: 'NÚCLEO DESTRUIDO',
-      victoryDesc: 'Has derrotado al Guardián y purificado la cripta cuántica.',
+      victoryDesc: 'Has conquistado los 3 pisos, derrotado a Nameless y purificado la cripta cuántica.',
       defeatDesc: 'Tus sistemas colapsaron. El sector permanece oscuro.',
       enemies: 'Enemigos derribados',
       rooms: 'Salas completadas',
@@ -609,7 +609,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: 'SECTOR PURIFIED!',
       defeatTitle: 'CORE DESTROYED',
-      victoryDesc: 'You defeated the Warden and purified the quantum crypt.',
+      victoryDesc: 'You conquered all 3 floors, defeated Nameless, and purified the quantum crypt.',
       defeatDesc: 'Your systems collapsed. The sector remains in darkness.',
       enemies: 'Enemies defeated',
       rooms: 'Rooms cleared',

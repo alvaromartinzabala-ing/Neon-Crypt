@@ -29,6 +29,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `recordRunResult` now requires reaching and completing Floor 3 (`Nameless`) to award a victory and mark `completed: true`, preserving pre-existing saved records.
 
 ### Fixed
+- Resolved Phase 2.5 boss, combat, portal, and UI edge cases:
+  - Re-read `Nameless` phase immediately on phase gate transition so arena-shrinking `void_shrink` zones trigger cleanly without stacking prior strips.
+  - Cleared `boss-hz-*` hazards on boss defeat and guarded simultaneous player/boss end-phase races (`isEndPending`).
+  - Shared `bossClones` and `Blindado` directional shield handling across projectiles, `railgun`, and `arc_cannon` (including `hasLineOfSight` initial target validation).
+  - Placed `Eco` splits and `Nameless` portal rifts with obstacle-clear fallbacks (`findClearMinionSpot`), cleared enemy telegraphs/`vortex_pull` on stun, protected invulnerable bosses from stun while ticking aux timers, and routed `vortex_pull` displacement through sliding collisions.
+  - Added distinct telegraph visuals for `Ibera Lord` and `Nameless`, updated `end.victoryDesc` for all 3 floors, blocked `teleportToRoom` and pointer clicks during floor transitions, and isolated `startDevFloorRun` from writing persistent records.
 - `TitleScreen` records card now separates **Best Floor** (`1`, `2`, `3`, or `Completed` / `Completado`) from **Rooms Cleared (Best)**, **Kills (Best)**, and **Victories** instead of displaying `bestRoomsCleared` under the Best Floor label.
 - `ROADMAP.md` documenting Phases 1–4 of the project plan.
 - Obstacle-avoidance steering for enemies and unit/integration tests covering cover cooldowns, pressure/flanking AI, collision edge cases, viewport transforms, projectile loop safety, and localization keys.
