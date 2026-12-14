@@ -3,6 +3,7 @@ import {
   Direction,
   EnemyEntity,
   EnemyKind,
+  FloorNumber,
   Obstacle,
   Particle,
   PlayerEntity,
@@ -395,7 +396,13 @@ export function updatePlayer(
   }
 }
 
-export function createEnemy(id: number, kind: EnemyKind, x: number, y: number): EnemyEntity {
+export function createEnemy(
+  id: number,
+  kind: EnemyKind,
+  x: number,
+  y: number,
+  floorNumber: FloorNumber = 1
+): EnemyEntity {
   const base: EnemyEntity = {
     id,
     kind,
@@ -503,6 +510,20 @@ export function createEnemy(id: number, kind: EnemyKind, x: number, y: number): 
       break;
   }
 
+  let hpMult = 1;
+  let speedMult = 1;
+  if (floorNumber === 2) {
+    hpMult = kind === 'boss' ? 1.333 : 1.25;
+    speedMult = 1.07;
+  } else if (floorNumber === 3) {
+    hpMult = kind === 'boss' ? 1.7 : 1.55;
+    speedMult = 1.14;
+  }
+
+  base.maxHp = Math.round(base.maxHp * hpMult);
+  base.hp = Math.round(base.hp * hpMult);
+  base.speed *= speedMult;
+
   return base;
 }
 
@@ -514,6 +535,7 @@ export interface EnemyUpdateCallbacks {
   onBossChargeImpact: (x: number, y: number) => void;
   onBossHazardPulse?: (bossX: number, bossY: number) => void;
   particles: ParticlePool;
+  floorNumber?: FloorNumber;
 }
 
 const COVER_MAX_DURATION = 2.0;

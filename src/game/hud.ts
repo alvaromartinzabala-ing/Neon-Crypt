@@ -14,6 +14,7 @@ import {
   UpgradeDefinition,
   UpgradeId,
   WeaponHudSlot,
+  WORLD,
 } from './types';
 import { UPGRADE_CATALOG } from './upgrades';
 import { WEAPON_CATALOG } from './weapons';
@@ -36,6 +37,7 @@ export interface HudBuildInput {
   settings?: GameSettings;
   fps?: number;
   records?: PlayerRecords;
+  minimapExpanded?: boolean;
 }
 
 export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
@@ -171,5 +173,9 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     settings,
     fps,
     records,
+    floorNumber: input.floor.floorNumber ?? 1,
+    totalFloors: WORLD.TOTAL_FLOORS,
+    floorTheme: input.floor.theme ?? 'crypt',
+    minimapExpanded: input.minimapExpanded ?? false,
   };
 }

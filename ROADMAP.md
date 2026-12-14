@@ -12,7 +12,7 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 ---
 
-## Fase 1 — IA y errores
+## Fase 1 — IA y errores (completada)
 
 - **IA enemiga (`src/game/entities.ts`):**
   - Los enemigos comunes (`rusher`, `shotgunner`, `orbiter`) dejan de buscar cobertura: presionan y flanquean activamente al jugador.
@@ -26,12 +26,26 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 ## Fase 2 — Mapas
 
-- **Pisos más grandes:** Ampliar de `10-12` salas a `16-20` salas por piso, ajustando la grilla y el minimapa en `src/game/dungeon.ts`.
-- **Menor repetición:**
+- **Tres pisos con progresión:**
+  - La partida pasa a tener **3 pisos**. Al vencer al jefe se desciende al siguiente conservando armas, mejoras y Data Shards.
+  - **Piso 1 — Cripta:** cajas y barriles explosivos que detonan en cadena.
+  - **Piso 2 — Reactor:** suelos electrificados y láseres que se activan por ciclos.
+  - **Piso 3 — Vacío:** zonas oscuras con visión limitada y portales que teletransportan.
+  - La dificultad aumenta en cada piso. La partida se gana al vencer al jefe del piso 3.
+  - Mostrar un cartel con el nombre del piso al entrar.
+- **Pisos más grandes y menor repetición:**
+  - Ampliar de `10-12` salas a `16-20` salas por piso, ajustando la grilla y el minimapa en `src/game/dungeon.ts`.
   - Al menos **12 diseños de sala** distintos (pilares, pasillos, islas, anillos, asimétricas, etc.).
-  - **3 temas visuales** con paleta, suelo y decoración propios.
-  - Regla de adyacencia: evitar repetir el mismo diseño en salas vecinas.
+  - Regla de adyacencia: no repetir el mismo diseño en salas vecinas.
+  - **3 temas visuales** (uno por piso) con paleta, suelo y decoración fija propia; dibujar la decoración una sola vez en un canvas aparte.
+  - Obstáculos y peligros claramente visibles en los 3 temas, avisando cada peligro antes de que haga daño.
+- **Minimapa:**
+  - Por defecto simple: muestra solo las salas descubiertas, la posición actual y la salida/jefe al descubrirse.
+  - `Tab` alterna entre minimapa simple y ampliado.
+  - Debe verse completo también a `960x540`.
+  - En Configuración: tamaño, opacidad y activadores para leyenda, tienda, tesoro y número de piso.
 - **Validación topológica por test:** Garantizar mediante tests automatizados que todas las puertas y apariciones (spawns) sean alcanzables dentro de cada sala y piso.
+- **Internacionalización:** Agregar todos los textos nuevos (nombres de pisos, carteles, minimapa y Configuración) en español e inglés en `src/game/i18n.ts`.
 
 ---
 

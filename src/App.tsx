@@ -124,6 +124,10 @@ export default function App() {
     engineRef.current?.updateSettings({ language: current === 'es' ? 'en' : 'es' });
   }, []);
 
+  const handleToggleMinimap = useCallback(() => {
+    engineRef.current?.toggleMinimapExpanded();
+  }, []);
+
   const isPlaying = hud?.phase === 'playing';
   const settings = hud?.settings ?? DEFAULT_SETTINGS;
   const records = hud?.records ?? DEFAULT_RECORDS;
@@ -163,6 +167,7 @@ export default function App() {
           onTeleportRoom={handleTeleportRoom}
           onSelectWeapon={handleSelectWeapon}
           onToggleDamageNumbers={handleToggleDamageNumbers}
+          onToggleMinimap={handleToggleMinimap}
         />
       )}
 

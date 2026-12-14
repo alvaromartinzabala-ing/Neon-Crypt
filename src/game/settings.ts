@@ -2,6 +2,7 @@ export type Language = 'es' | 'en';
 export type ScreenShakePreset = 1 | 0.5 | 0;
 export type ReticleShape = 'crosshair' | 'ring' | 'dot';
 export type ReticleColorId = 'cyan' | 'neon_green' | 'amber' | 'white';
+export type MinimapSize = 'small' | 'medium' | 'large';
 
 export interface GameSettings {
   language: Language;
@@ -14,6 +15,12 @@ export interface GameSettings {
   reticleShape: ReticleShape;
   reticleColor: ReticleColorId;
   autoReload: boolean;
+  minimapSize: MinimapSize;
+  minimapOpacity: number; // 0.3..1
+  minimapShowLegend: boolean;
+  minimapShowShop: boolean;
+  minimapShowTreasure: boolean;
+  minimapShowFloorNumber: boolean;
 }
 
 export interface PlayerRecords {
@@ -45,6 +52,12 @@ export const DEFAULT_SETTINGS: GameSettings = {
   reticleShape: 'crosshair',
   reticleColor: 'cyan',
   autoReload: true,
+  minimapSize: 'medium',
+  minimapOpacity: 0.9,
+  minimapShowLegend: true,
+  minimapShowShop: true,
+  minimapShowTreasure: true,
+  minimapShowFloorNumber: true,
 };
 
 export const DEFAULT_RECORDS: PlayerRecords = {
@@ -57,6 +70,11 @@ export const DEFAULT_RECORDS: PlayerRecords = {
 export function clampUnit(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.min(1, n));
+}
+
+export function clampMinimapOpacity(n: number): number {
+  if (!Number.isFinite(n)) return 0.9;
+  return Math.max(0.3, Math.min(1, n));
 }
 
 function getSafeStorage(storage?: Storage): Storage | null {
@@ -120,6 +138,24 @@ export function loadSettings(storage?: Storage): GameSettings {
     if (typeof parsed.autoReload === 'boolean') {
       settings.autoReload = parsed.autoReload;
     }
+    if (parsed.minimapSize === 'small' || parsed.minimapSize === 'medium' || parsed.minimapSize === 'large') {
+      settings.minimapSize = parsed.minimapSize;
+    }
+    if (typeof parsed.minimapOpacity === 'number') {
+      settings.minimapOpacity = clampMinimapOpacity(parsed.minimapOpacity);
+    }
+    if (typeof parsed.minimapShowLegend === 'boolean') {
+      settings.minimapShowLegend = parsed.minimapShowLegend;
+    }
+    if (typeof parsed.minimapShowShop === 'boolean') {
+      settings.minimapShowShop = parsed.minimapShowShop;
+    }
+    if (typeof parsed.minimapShowTreasure === 'boolean') {
+      settings.minimapShowTreasure = parsed.minimapShowTreasure;
+    }
+    if (typeof parsed.minimapShowFloorNumber === 'boolean') {
+      settings.minimapShowFloorNumber = parsed.minimapShowFloorNumber;
+    }
 
     return settings;
   } catch {
@@ -132,6 +168,7 @@ export function saveSettings(settings: GameSettings, storage?: Storage): GameSet
     ...settings,
     masterVolume: clampUnit(settings.masterVolume),
     sfxVolume: clampUnit(settings.sfxVolume),
+    minimapOpacity: clampMinimapOpacity(settings.minimapOpacity),
   };
 
   const s = getSafeStorage(storage);
@@ -175,12 +212,13 @@ export function recordRunResult(
   roomsCleared: number,
   enemiesDefeated: number,
   victory: boolean,
-  storage?: Storage
+  storage?: Storage,
+  floorReached?: number
 ): PlayerRecords {
   const current = loadPlayerRecords(storage);
-  
-  // Floor logic: 0 = no rooms, 1 = some rooms, 2 = victory
-  const floorResult = victory ? 2 : roomsCleared > 0 ? 1 : 0;
+
+  // Floor logic: 0 = no rooms, 1 = some rooms, 2 = victory (legacy fallback)
+  const floorResult = floorReached !== undefined ? floorReached : victory ? 2 : roomsCleared > 0 ? 1 : 0;
 
   const next: PlayerRecords = {
     bestFloor: Math.max(current.bestFloor, floorResult),
