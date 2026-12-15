@@ -13,6 +13,7 @@ import {
 
 interface GameHudProps {
   hud: HudSnapshot;
+  touchUiActive?: boolean;
   onToggleMute: () => void;
   onTogglePause: () => void;
   onTeleportRoom: (roomKey: string) => void;
@@ -32,6 +33,7 @@ function Minimap({
   totalFloors,
   floorTheme,
   settings,
+  compactMobile = false,
 }: {
   cells: MinimapRoomCell[];
   gridSize: number;
@@ -43,6 +45,7 @@ function Minimap({
   totalFloors: number;
   floorTheme: FloorTheme;
   settings: GameSettings;
+  compactMobile?: boolean;
 }) {
   const strings = getStrings(language).hud;
   const cellMap = new Map<string, MinimapRoomCell>();
@@ -74,11 +77,13 @@ function Minimap({
   const compactMaxBoard: Record<MinimapSize, number> = { small: 120, medium: 144, large: 168 };
   const expandedMaxBoard: Record<MinimapSize, number> = { small: 144, medium: 172, large: 198 };
   const targetCell = (minimapExpanded ? expandedTargets : compactTargets)[settings.minimapSize];
-  const maxBoardPx = (minimapExpanded ? expandedMaxBoard : compactMaxBoard)[settings.minimapSize];
+  const rawMaxBoard = (minimapExpanded ? expandedMaxBoard : compactMaxBoard)[settings.minimapSize];
+  const maxBoardPx = compactMobile && !minimapExpanded ? Math.min(rawMaxBoard, 98) : rawMaxBoard;
   // gridSize keeps the caller-facing prop meaningful and bounds the span.
   const maxSpan = Math.min(Math.max(cols, rows, 1), gridSize);
+  const minCell = compactMobile && !minimapExpanded ? 8 : 11;
   const cellSize = Math.max(
-    11,
+    minCell,
     Math.min(targetCell, Math.floor((maxBoardPx - gapPx * (maxSpan - 1)) / maxSpan)),
   );
 
@@ -261,10 +266,12 @@ function WeaponDock({
   weapons,
   onSelectWeapon,
   language,
+  compact = false,
 }: {
   weapons: WeaponHudSlot[];
   onSelectWeapon: (slotIndex: number) => void;
   language: 'es' | 'en';
+  compact?: boolean;
 }) {
   const strings = getStrings(language).hud;
   const slot1 = weapons[0];
@@ -272,11 +279,12 @@ function WeaponDock({
 
   return (
     <div
-      className="flex items-end gap-2 pointer-events-auto"
+      className="flex items-end gap-1.5 sm:gap-2 pointer-events-auto"
       aria-label={strings.weaponInventoryLabel}
     >
       {[slot1, slot2].map((slot, idx) => {
         if (!slot) {
+          if (compact) return null;
           return (
             <div
               key={`empty-${idx}`}
@@ -305,21 +313,25 @@ function WeaponDock({
               onSelectWeapon(idx);
             }}
             aria-label={`${slot.name}`}
-            className={`cyber-hud-cluster rounded-md px-2.5 py-1.5 min-w-[172px] text-left transition-colors cursor-pointer ${
+            className={`cyber-hud-cluster rounded-md text-left transition-colors cursor-pointer ${
+              compact ? 'px-2 py-1 min-w-[108px] min-h-[44px] flex flex-col justify-center' : 'px-2.5 py-1.5 min-w-[172px]'
+            } ${
               slot.active
                 ? 'border-sky-300/90 bg-slate-900/95'
                 : 'border-slate-700/70 opacity-75 hover:opacity-100 hover:border-slate-500'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className={`text-[10px] font-mono ${
-                    slot.active ? 'text-sky-300 font-bold' : 'text-slate-500'
-                  }`}
-                >
-                  [{idx + 1}]
-                </span>
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                {!compact && (
+                  <span
+                    className={`text-[10px] font-mono ${
+                      slot.active ? 'text-sky-300 font-bold' : 'text-slate-500'
+                    }`}
+                  >
+                    [{idx + 1}]
+                  </span>
+                )}
                 {slot.empowered && (
                   <span
                     className="text-amber-400"
@@ -330,7 +342,7 @@ function WeaponDock({
                   </span>
                 )}
                 <WeaponIcon id={slot.id} color={slot.accent} className="w-4 h-4 shrink-0" />
-                <span className="text-[11px] font-mono font-semibold text-slate-100 truncate">
+                <span className={`${compact ? 'text-[10px] max-w-[66px]' : 'text-[11px]'} font-mono font-semibold text-slate-100 truncate`}>
                   {slot.name}
                 </span>
               </div>
@@ -341,13 +353,15 @@ function WeaponDock({
                 >
                   {slot.magAmmo}/{slot.magSize}
                 </span>
-                <span className="text-[10px] font-mono tabular-nums text-slate-400">
-                  · {isInfinite ? '∞' : `${slot.ammo ?? 0}/${slot.maxAmmo}`}
-                </span>
+                {!compact && (
+                  <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                    · {isInfinite ? '∞' : `${slot.ammo ?? 0}/${slot.maxAmmo}`}
+                  </span>
+                )}
               </div>
             </div>
 
-            <div className="mt-1.5 h-1 w-full bg-slate-800 rounded-[1px] overflow-hidden">
+            <div className="mt-1 h-1 w-full bg-slate-800 rounded-[1px] overflow-hidden">
               <div
                 className="h-full origin-left transition-transform duration-100"
                 style={{
@@ -360,7 +374,7 @@ function WeaponDock({
         );
       })}
 
-      {weapons.length > 1 && (
+      {!compact && weapons.length > 1 && (
         <span className="hidden sm:inline-block pb-1 text-[10px] font-mono text-slate-400 hud-text-shadow">
           [Q/E]
         </span>
@@ -371,6 +385,7 @@ function WeaponDock({
 
 export function GameHud({
   hud,
+  touchUiActive = false,
   onToggleMute,
   onTogglePause,
   onTeleportRoom,
@@ -417,18 +432,32 @@ export function GameHud({
   }
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-3">
+    <div
+      className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2 sm:p-3"
+      style={{
+        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+      }}
+    >
       {/* Top Row: Left Cluster | Center Boss Bar | Right Utility + Minimap */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-start gap-2">
-          <div className="flex flex-col gap-2 items-start">
+      <div className="flex items-start justify-between gap-2 sm:gap-4">
+        <div className="flex items-start gap-1.5 sm:gap-2">
+          <div className="flex flex-col gap-1.5 sm:gap-2 items-start">
             {hud.settings.showFps && (
               <div className={`cyber-hud-cluster px-2 py-1 rounded border text-[11px] font-mono tabular-nums flex items-center gap-1.5 ${fpsColorClass}`}>
                 <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
                 <span>{strings.fpsLabel}: {Math.round(hud.fps)}</span>
               </div>
             )}
-            <div className="cyber-hud-cluster rounded-md px-3 py-2 min-w-[238px]">
+            <div
+              className={`cyber-hud-cluster rounded-md ${
+                touchUiActive
+                  ? 'px-2 py-1.5 min-w-[172px] sm:min-w-[210px]'
+                  : 'px-3 py-2 min-w-[238px]'
+              }`}
+            >
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-1" aria-label={`${strings.hpLabel} ${hud.hp} / ${hud.maxHp}`}>
                   {hearts.map((state, idx) => (
@@ -506,7 +535,9 @@ export function GameHud({
 
           {hud.activeUpgrades.length > 0 && (
             <div
-              className="flex flex-wrap items-center gap-1.5 max-w-[180px]"
+              className={`flex flex-wrap items-center gap-1 ${
+                touchUiActive ? 'max-w-[96px] sm:max-w-[140px]' : 'max-w-[180px] gap-1.5'
+              }`}
               aria-label={strings.activeUpgradesLabel}
             >
               {hud.activeUpgrades.map((u) => (
@@ -527,9 +558,9 @@ export function GameHud({
           )}
         </div>
 
-        <div className="flex-1 flex flex-col items-center max-w-md mx-auto">
+        <div className={`flex-1 flex flex-col items-center mx-auto min-w-0 ${touchUiActive ? 'max-w-[200px] sm:max-w-sm' : 'max-w-md'}`}>
           {hud.boss && (
-            <div className="w-full cyber-hud-cluster rounded-md px-4 py-2 border-rose-500/50">
+            <div className={`w-full cyber-hud-cluster rounded-md border-rose-500/50 ${touchUiActive ? 'px-2.5 py-1.5' : 'px-4 py-2'}`}>
               <div className="flex items-baseline justify-between gap-3 mb-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
@@ -610,8 +641,12 @@ export function GameHud({
           )}
         </div>
 
-        <div className="flex items-start gap-2">
-          <div className="flex flex-col gap-1.5 pointer-events-auto">
+        <div className="flex items-start gap-1.5 sm:gap-2">
+          <div
+            className={`flex gap-1.5 pointer-events-auto ${
+              touchUiActive ? 'flex-row items-center' : 'flex-col'
+            }`}
+          >
             <button
               type="button"
               tabIndex={-1}
@@ -621,24 +656,29 @@ export function GameHud({
               }}
               aria-label={hud.muted ? strings.unmute : strings.mute}
               title={hud.muted ? `${strings.unmute} [M]` : `${strings.mute} [M]`}
-              className="cyber-hud-cluster w-9 h-9 rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer"
+              className={`cyber-hud-cluster rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer ${
+                touchUiActive ? 'w-11 h-11' : 'w-9 h-9'
+              }`}
             >
               <SoundIcon muted={hud.muted} />
             </button>
             <button
               type="button"
               tabIndex={-1}
+              data-testid="hud-pause-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onTogglePause();
               }}
               aria-label={strings.pause}
               title={`${strings.pause} [${formatKeyCode(hud.settings.keybinds.pause, hud.settings.language)} / Esc]`}
-              className="cyber-hud-cluster w-9 h-9 rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer"
+              className={`cyber-hud-cluster rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer ${
+                touchUiActive ? 'w-11 h-11' : 'w-9 h-9'
+              }`}
             >
               <PauseIcon />
             </button>
-            {onToggleDamageNumbers && (
+            {onToggleDamageNumbers && !touchUiActive && (
               <button
                 type="button"
                 tabIndex={-1}
@@ -692,14 +732,24 @@ export function GameHud({
             totalFloors={hud.totalFloors}
             floorTheme={hud.floorTheme}
             settings={hud.settings}
+            compactMobile={touchUiActive}
           />
         </div>
       </div>
 
-      <div className="flex items-end justify-between gap-3">
-        <WeaponDock weapons={hud.weapons} onSelectWeapon={onSelectWeapon} language={hud.settings.language} />
+      <div
+        className={`flex items-end gap-2 sm:gap-3 ${
+          touchUiActive ? 'justify-center pb-0.5' : 'justify-between'
+        }`}
+      >
+        <WeaponDock
+          weapons={hud.weapons}
+          onSelectWeapon={onSelectWeapon}
+          language={hud.settings.language}
+          compact={touchUiActive}
+        />
         {hud.reloadProgress !== null && (
-          <div className="flex flex-col items-end gap-1 w-[200px]">
+          <div className={`flex flex-col items-end gap-1 ${touchUiActive ? 'w-[130px]' : 'w-[200px]'}`}>
             <span className="text-[10px] font-mono tabular-nums">
               {hud.activeReloadLocked
                 ? strings.reloadLocked
@@ -729,7 +779,7 @@ export function GameHud({
             </div>
           </div>
         )}
-        <div />
+        {!touchUiActive && <div />}
       </div>
 
       {hud.bossIntro && hud.phase === 'playing' && (

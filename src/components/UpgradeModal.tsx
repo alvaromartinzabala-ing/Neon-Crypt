@@ -27,11 +27,14 @@ export function UpgradeModal({
       aria-modal="true"
       aria-labelledby="upgrade-modal-title"
     >
-      <div className="w-full max-w-3xl cyber-panel rounded-lg p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-slate-800">
+      <div
+        data-testid="upgrade-modal-panel"
+        className="w-full max-w-3xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto cyber-panel rounded-lg p-4 sm:p-8"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 sm:pb-4 border-b border-slate-800">
           <h2
             id="upgrade-modal-title"
-            className="text-3xl sm:text-4xl font-extrabold tracking-wide text-amber-300"
+            className="text-2xl sm:text-4xl font-extrabold tracking-wide text-amber-300"
             style={{ fontFamily: 'var(--font-display)' }}
           >
             {t.title}
@@ -41,7 +44,7 @@ export function UpgradeModal({
           </span>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
           {choices.map((upgrade, index) => (
             <button
               key={upgrade.id}

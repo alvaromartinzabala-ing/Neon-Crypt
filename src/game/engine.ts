@@ -9,6 +9,7 @@ import { checkRoomCleared, InteractionContext, InteractionMutableState, updateCo
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { renderGameFrame, renderTitleBackdrop } from './renderer';
 import { FpsLimit, FpsTracker, GameSettings, getParticleIntensityMultiplier, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
+import { projectTouchAimToWorld } from './touch';
 import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
 import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
 import { cycleWeaponIndex, equipOrReplaceSpecialWeapon, WEAPON_CATALOG } from './weapons';
@@ -92,6 +93,9 @@ export class GameEngine {
   } | null = null;
   private bossIntroState: { bossId: BossId; timer: number; duration: number } | null = null;
   private isDevRun = false;
+  private touchFallbackAngle = 0;
+  private hasTouchFallbackAngle = false;
+  private onPointerKindChange?: (kind: 'mouse' | 'touch') => void;
 
   private hitstopTimer = 0;
   private trauma = 0;
@@ -126,11 +130,16 @@ export class GameEngine {
   private readonly playerCallbacks: PlayerUpdateCallbacks;
   private readonly enemyCallbacks: EnemyUpdateCallbacks;
 
-  constructor(canvas: HTMLCanvasElement, onHudChange: (snapshot: HudSnapshot) => void) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    onHudChange: (snapshot: HudSnapshot) => void,
+    onPointerKindChange?: (kind: 'mouse' | 'touch') => void
+  ) {
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D context unavailable');
     this.ctx = context;
     this.onHudChange = onHudChange;
+    this.onPointerKindChange = onPointerKindChange;
 
     this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
     this.audio.setMuted(this.settings.muted);
@@ -466,6 +475,9 @@ export class GameEngine {
       onToggleMinimap: () => {
         this.toggleMinimapExpanded();
       },
+      onPointerKindChange: (kind) => {
+        this.onPointerKindChange?.(kind);
+      },
       isModalOpen: () => this.modalOpen,
     });
 
@@ -525,6 +537,8 @@ export class GameEngine {
     this.nextEntityId = 1;
     this.interactionState.combatRoomsClearedCount = 0;
     this.interactionState.shopFeedbackCooldown = 0;
+    this.touchFallbackAngle = 0;
+    this.hasTouchFallbackAngle = false;
     this.clearInputs();
   }
 
@@ -921,6 +935,64 @@ export class GameEngine {
     return this.phase;
   }
 
+  public setTouchMove(x: number, y: number): void {
+    this.input.setTouchMove(x, y);
+  }
+
+  public setTouchAim(angle: number, active: boolean, firing: boolean): void {
+    this.input.setTouchAim(angle, active, firing);
+  }
+
+  public setTouchMode(active: boolean): void {
+    this.input.setTouchMode(active);
+  }
+
+  public clearTouchInput(): void {
+    this.input.clearTouch();
+  }
+
+  public unlockAudio(): void {
+    this.audio.unlock();
+  }
+
+  public triggerDash(): void {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+    this.player.dashBufferTimer = Math.max(this.player.dashBufferTimer, 0.14);
+  }
+
+  public triggerReload(): void {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+    this.reloadWeapon();
+  }
+
+  public triggerInteract(): void {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+    this.interactionState.interactPressed = true;
+  }
+
+  public triggerSwitchWeapon(delta = 1): void {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+    this.switchWeapon(delta);
+  }
+
+  public triggerPause(): void {
+    this.audio.unlock();
+    this.togglePause();
+  }
+
+  private hasInteractivePromptInRoom(): boolean {
+    if (this.currentRoom.floorExitPortal?.active) return true;
+    for (let i = 0; i < this.currentRoom.pedestals.length; i++) {
+      const p = this.currentRoom.pedestals[i];
+      if (!p.collected && p.cost > 0) return true;
+    }
+    return false;
+  }
+
   private clearInputs(): void {
     this.input.clear();
     this.interactionState.interactPressed = false;
@@ -1056,9 +1128,30 @@ export class GameEngine {
     const move = this.input.getMoveVector();
     this.playerInput.moveX = move.x;
     this.playerInput.moveY = move.y;
-    this.playerInput.aimWorldX = this.input.mouseWorldX;
-    this.playerInput.aimWorldY = this.input.mouseWorldY;
-    this.playerInput.firing = this.input.mouseDown || this.input.consumeFireBuffered();
+
+    const touchAim = this.input.getTouchAimState();
+    if (this.input.isTouchMode()) {
+      if (touchAim.active) {
+        this.touchFallbackAngle = touchAim.angle;
+        this.hasTouchFallbackAngle = true;
+      } else if (!this.hasTouchFallbackAngle && Math.hypot(move.x, move.y) > 0.12) {
+        this.touchFallbackAngle = Math.atan2(move.y, move.x);
+      }
+      const projected = projectTouchAimToWorld({
+        playerX: this.player.x,
+        playerY: this.player.y,
+        aimAngle: this.touchFallbackAngle,
+      });
+      this.input.mouseWorldX = projected.worldX;
+      this.input.mouseWorldY = projected.worldY;
+      this.playerInput.aimWorldX = projected.worldX;
+      this.playerInput.aimWorldY = projected.worldY;
+      this.playerInput.firing = touchAim.firing;
+    } else {
+      this.playerInput.aimWorldX = this.input.mouseWorldX;
+      this.playerInput.aimWorldY = this.input.mouseWorldY;
+      this.playerInput.firing = this.input.mouseDown || this.input.consumeFireBuffered();
+    }
 
     updatePlayer(
       this.player,
@@ -1125,7 +1218,8 @@ export class GameEngine {
       this.player.dashCooldown > 0 ||
       this.player.dashTimer > 0 ||
       this.player.reloadTimer > 0 ||
-      boss !== null;
+      boss !== null ||
+      this.hasInteractivePromptInRoom();
     if (needsPeriodicHud) {
       this.hudEmitAccum += dt;
       const emitInterval = this.player.reloadTimer > 0 ? 0.04 : 0.08;

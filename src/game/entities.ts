@@ -346,9 +346,11 @@ export function updatePlayer(
   let ix = input.moveX;
   let iy = input.moveY;
   const mag = Math.hypot(ix, iy);
-  if (mag > 0) {
-    ix /= mag;
-    iy /= mag;
+  const dirX = mag > 0 ? ix / mag : 0;
+  const dirY = mag > 0 ? iy / mag : 0;
+  if (mag > 1) {
+    ix = dirX;
+    iy = dirY;
   }
 
   // 120ms input buffer fires Dash on exact first legal frame
@@ -358,8 +360,8 @@ export function updatePlayer(
     player.dashCooldown = player.dashMaxCooldown;
     player.invulnTimer = Math.max(player.invulnTimer, player.dashDuration + 0.06);
     if (mag > 0) {
-      player.dashDirX = ix;
-      player.dashDirY = iy;
+      player.dashDirX = dirX;
+      player.dashDirY = dirY;
     } else {
       player.dashDirX = Math.cos(player.aimAngle);
       player.dashDirY = Math.sin(player.aimAngle);

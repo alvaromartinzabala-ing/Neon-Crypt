@@ -18,7 +18,22 @@
     color: #e6edf8;
     font-family: var(--font-sans);
     overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-touch-callout: none;
   }
+}
+
+.h-dvh-fallback {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.game-touch-surface {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .hud-text-shadow {
@@ -35,6 +50,45 @@
   background-color: rgba(9, 12, 20, 0.86);
   border: 1px solid rgba(71, 85, 105, 0.42);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+@media (max-height: 500px) {
+  .title-screen-wrap {
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+
+  .title-hero-heading {
+    font-size: 2.25rem;
+    line-height: 1;
+  }
+
+  .title-hero-divider {
+    margin-top: 0.45rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .title-menu-stack {
+    gap: 0.45rem;
+    margin-top: 0.25rem;
+    max-width: 15.5rem;
+  }
+
+  .title-menu-btn {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+    font-size: 0.95rem;
+  }
+
+  .title-links-row {
+    padding-top: 0.35rem;
+  }
+
+  .title-records-card {
+    padding: 0.45rem 0.65rem;
+    font-size: 10px;
+    gap: 0.125rem;
+  }
 }
 
 @keyframes minimap-pulse {
