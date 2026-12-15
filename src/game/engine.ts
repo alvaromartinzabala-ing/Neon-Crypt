@@ -8,10 +8,46 @@ import { InputController } from './input';
 import { checkRoomCleared, InteractionContext, InteractionMutableState, updateCombatZones, updateFloorExitPortal, updatePickups, updateRoomDecals, updateRoomHazards, updateRoomInteractions, updateRoomPortals } from './interactions';
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { renderGameFrame, renderTitleBackdrop } from './renderer';
-import { FpsTracker, GameSettings, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
+import { FpsLimit, FpsTracker, GameSettings, getParticleIntensityMultiplier, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
 import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
 import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
 import { cycleWeaponIndex, equipOrReplaceSpecialWeapon, WEAPON_CATALOG } from './weapons';
+
+export function advanceFpsBudget(
+  phaseAccumSeconds: number,
+  rawElapsedSeconds: number,
+  fpsLimit: FpsLimit,
+  unsteppedSeconds = 0
+): { shouldStep: boolean; nextAccumulated: number; nextUnstepped: number; stepDt: number } {
+  const clampedRaw = Math.max(0, Math.min(rawElapsedSeconds, 0.1));
+  const totalUnstepped = unsteppedSeconds + clampedRaw;
+  if (fpsLimit <= 0) {
+    return {
+      shouldStep: true,
+      nextAccumulated: 0,
+      nextUnstepped: 0,
+      stepDt: Math.min(totalUnstepped, WORLD.MAX_DT),
+    };
+  }
+  const minInterval = 1 / fpsLimit;
+  const total = phaseAccumSeconds + clampedRaw;
+  const jitterMargin = Math.min(0.0015, minInterval * 0.08);
+  if (total + jitterMargin < minInterval) {
+    return {
+      shouldStep: false,
+      nextAccumulated: total,
+      nextUnstepped: totalUnstepped,
+      stepDt: 0,
+    };
+  }
+  const remainder = Math.max(0, total - minInterval);
+  return {
+    shouldStep: true,
+    nextAccumulated: remainder >= minInterval ? remainder % minInterval : remainder,
+    nextUnstepped: 0,
+    stepDt: Math.min(totalUnstepped, WORLD.MAX_DT),
+  };
+}
 
 export class GameEngine {
   private ctx: CanvasRenderingContext2D;
@@ -22,6 +58,8 @@ export class GameEngine {
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
+  private lastStepTimestamp = 0;
+  private fpsAccumSeconds = 0;
   private elapsedTime = 0;
   private hudEmitAccum = 0;
 
@@ -406,13 +444,16 @@ export class GameEngine {
         this.interactionState.interactPressed = true;
       },
       onDashBuffer: () => {
-        this.player.dashBufferTimer = 0.12;
+        this.player.dashBufferTimer = Math.max(this.player.dashBufferTimer, 0.14);
       },
       onAutoPause: () => {
         this.pauseIfPlaying();
       },
       onResumeFocus: () => {
-        this.lastTimestamp = performance.now();
+        const now = performance.now();
+        this.lastTimestamp = now;
+        this.lastStepTimestamp = now;
+        this.fpsAccumSeconds = 0;
       },
       onResizeCanvas: (width, height, dpr) => {
         canvas.width = Math.max(1, Math.floor(width * dpr));
@@ -428,6 +469,7 @@ export class GameEngine {
       isModalOpen: () => this.modalOpen,
     });
 
+    this.applySettingsRuntime();
     this.syncBodyState();
     this.emitHud();
   }
@@ -488,18 +530,28 @@ export class GameEngine {
 
   public startLoop(): void {
     if (this.rafId !== null) return;
-    this.lastTimestamp = performance.now();
+    const nowInit = performance.now();
+    this.lastTimestamp = nowInit;
+    this.lastStepTimestamp = nowInit;
+    this.fpsAccumSeconds = 0;
     const tick = (now: number) => {
       const rawDt = Math.max(0, (now - this.lastTimestamp) / 1000);
       this.lastTimestamp = now;
-      const measured = this.fpsTracker.recordFrame(rawDt);
-      if (measured !== null && measured !== this.currentFps) {
-        this.currentFps = measured;
-        if (this.settings.showFps) this.emitHud();
+      const budget = advanceFpsBudget(this.fpsAccumSeconds, rawDt, this.settings.fpsLimit);
+      this.fpsAccumSeconds = budget.nextAccumulated;
+
+      if (budget.shouldStep) {
+        const elapsedSinceStep = Math.max(0, (now - this.lastStepTimestamp) / 1000);
+        this.lastStepTimestamp = now;
+        const measured = this.fpsTracker.recordFrame(elapsedSinceStep);
+        if (measured !== null && measured !== this.currentFps) {
+          this.currentFps = measured;
+          if (this.settings.showFps) this.emitHud();
+        }
+        const stepDt = Math.min(elapsedSinceStep, WORLD.MAX_DT);
+        this.update(stepDt);
+        this.render();
       }
-      const dt = Math.min(Math.max(rawDt, 0), WORLD.MAX_DT);
-      this.update(dt);
-      this.render();
       this.rafId = window.requestAnimationFrame(tick);
     };
     this.rafId = window.requestAnimationFrame(tick);
@@ -531,7 +583,10 @@ export class GameEngine {
     this.roomTransitionAlpha = 0.65;
 
     this.phase = 'playing';
-    this.lastTimestamp = performance.now();
+    const startTs = performance.now();
+    this.lastTimestamp = startTs;
+    this.lastStepTimestamp = startTs;
+    this.fpsAccumSeconds = 0;
     this.showBanner(getLocalizedFloor(1, this.settings.language).banner, 'gold', 2.4);
     this.syncBodyState();
     this.emitHud();
@@ -579,7 +634,10 @@ export class GameEngine {
     this.syncSharedContexts();
     this.roomTransitionAlpha = 0.65;
     this.phase = 'playing';
-    this.lastTimestamp = performance.now();
+    const devStartTs = performance.now();
+    this.lastTimestamp = devStartTs;
+    this.lastStepTimestamp = devStartTs;
+    this.fpsAccumSeconds = 0;
     this.showBanner(getLocalizedFloor(floor, this.settings.language).banner, 'gold', 2.4);
     this.syncBodyState();
     this.emitHud();
@@ -616,7 +674,10 @@ export class GameEngine {
       this.phase = 'paused';
     } else if (this.phase === 'paused') {
       this.clearInputs();
-      this.lastTimestamp = performance.now();
+      const resumeTs = performance.now();
+      this.lastTimestamp = resumeTs;
+      this.lastStepTimestamp = resumeTs;
+      this.fpsAccumSeconds = 0;
       this.phase = 'playing';
     } else {
       return;
@@ -695,8 +756,19 @@ export class GameEngine {
     return this.settings;
   }
 
+  private applySettingsRuntime(prevResolution?: GameSettings['resolution']): void {
+    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume, this.settings.uiVolume);
+    this.audio.setMuted(this.settings.muted);
+    this.particles.setIntensityScale(getParticleIntensityMultiplier(this.settings.particleIntensity));
+    this.input.setKeybinds(this.settings.keybinds);
+    if (prevResolution === undefined || prevResolution !== this.settings.resolution) {
+      this.input.setResolution(this.settings.resolution);
+    }
+  }
+
   public updateSettings(partial: Partial<GameSettings>): GameSettings {
     const prevLanguage = this.settings.language;
+    const prevResolution = this.settings.resolution;
     this.settings = saveSettings({
       ...this.settings,
       ...partial,
@@ -704,8 +776,7 @@ export class GameEngine {
     if (this.settings.language !== prevLanguage && this.bannerText) {
       this.bannerText = this.translateBannerText(this.bannerText, prevLanguage, this.settings.language);
     }
-    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
-    this.audio.setMuted(this.settings.muted);
+    this.applySettingsRuntime(prevResolution);
     this.emitHud();
     return this.settings;
   }
@@ -733,12 +804,12 @@ export class GameEngine {
 
   public resetSettingsToDefault(): GameSettings {
     const prevLanguage = this.settings.language;
+    const prevResolution = this.settings.resolution;
     this.settings = resetSettings();
     if (this.settings.language !== prevLanguage && this.bannerText) {
       this.bannerText = this.translateBannerText(this.bannerText, prevLanguage, this.settings.language);
     }
-    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
-    this.audio.setMuted(this.settings.muted);
+    this.applySettingsRuntime(prevResolution);
     this.emitHud();
     return this.settings;
   }
@@ -987,7 +1058,7 @@ export class GameEngine {
     this.playerInput.moveY = move.y;
     this.playerInput.aimWorldX = this.input.mouseWorldX;
     this.playerInput.aimWorldY = this.input.mouseWorldY;
-    this.playerInput.firing = this.input.mouseDown;
+    this.playerInput.firing = this.input.mouseDown || this.input.consumeFireBuffered();
 
     updatePlayer(
       this.player,
@@ -1299,6 +1370,7 @@ export class GameEngine {
       lowHpPulse: this.player.stats.hp <= 2 ? 0.55 + Math.sin(this.elapsedTime * 7) * 0.45 : 0,
       floorNumber: this.floor.floorNumber,
       floorTheme: this.floor.theme,
+      keybinds: this.settings.keybinds,
     });
   }
 

@@ -3,11 +3,12 @@ import { ArmoryModal } from './components/ArmoryModal';
 import { EndModal } from './components/EndModal';
 import { GameHud } from './components/GameHud';
 import { PauseModal } from './components/PauseModal';
+import { ReportIssueModal } from './components/ReportIssueModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
-import { DEFAULT_RECORDS, DEFAULT_SETTINGS, GameSettings } from './game/settings';
+import { DEFAULT_RECORDS, DEFAULT_SETTINGS, GameSettings, parseResolutionPreset } from './game/settings';
 import type { FloorNumber, HudSnapshot, UpgradeId } from './game/types';
 
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [armoryOpen, setArmoryOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -52,12 +54,58 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    engineRef.current?.setModalOpen(settingsOpen || armoryOpen);
-  }, [settingsOpen, armoryOpen]);
+    engineRef.current?.setModalOpen(settingsOpen || armoryOpen || reportOpen);
+  }, [settingsOpen, armoryOpen, reportOpen]);
+
+  useEffect(() => {
+    const desktop = window.neonCryptDesktop;
+    if (desktop?.isDesktop) {
+      const saved = engineRef.current?.getSettings();
+      if (saved?.fullscreen) {
+        void desktop.setFullscreen(true);
+      } else {
+        const res = saved ? parseResolutionPreset(saved.resolution) : null;
+        if (res) {
+          void desktop.setWindowResolution(res.width, res.height);
+        }
+        void desktop.getFullscreen().then((fs) => {
+          const cur = engineRef.current?.getSettings();
+          if (cur && cur.fullscreen !== fs) {
+            engineRef.current?.updateSettings({ fullscreen: fs });
+          }
+        });
+      }
+      return desktop.onFullscreenChange((fs) => {
+        const cur = engineRef.current?.getSettings();
+        if (cur && cur.fullscreen !== fs) {
+          engineRef.current?.updateSettings({ fullscreen: fs });
+        }
+        if (!fs && cur) {
+          const targetRes = parseResolutionPreset(cur.resolution);
+          if (targetRes) {
+            void desktop.setWindowResolution(targetRes.width, targetRes.height);
+          }
+        }
+      });
+    }
+
+    const handleWebFullscreenChange = () => {
+      const fs = Boolean(document.fullscreenElement);
+      const cur = engineRef.current?.getSettings();
+      if (cur && cur.fullscreen !== fs) {
+        engineRef.current?.updateSettings({ fullscreen: fs });
+      }
+    };
+    document.addEventListener('fullscreenchange', handleWebFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleWebFullscreenChange);
+    };
+  }, []);
 
   const handleStartNewRun = useCallback(() => {
     setSettingsOpen(false);
     setArmoryOpen(false);
+    setReportOpen(false);
     engineRef.current?.startNewRun();
   }, []);
 
@@ -65,6 +113,7 @@ export default function App() {
     if (!import.meta.env.DEV) return;
     setSettingsOpen(false);
     setArmoryOpen(false);
+    setReportOpen(false);
     engineRef.current?.startDevFloorRun(floor);
   }, []);
 
@@ -79,6 +128,7 @@ export default function App() {
   const handleReturnToTitle = useCallback(() => {
     setSettingsOpen(false);
     setArmoryOpen(false);
+    setReportOpen(false);
     engineRef.current?.returnToTitle();
   }, []);
 
@@ -116,12 +166,63 @@ export default function App() {
     setArmoryOpen(false);
   }, []);
 
-  const handleUpdateSettings = useCallback((partial: Partial<GameSettings>) => {
-    engineRef.current?.updateSettings(partial);
+  const handleOpenReportIssue = useCallback(() => {
+    setReportOpen(true);
   }, []);
 
+  const handleCloseReportIssue = useCallback(() => {
+    setReportOpen(false);
+  }, []);
+
+  const handleQuitDesktop = useCallback(() => {
+    void window.neonCryptDesktop?.quit();
+  }, []);
+
+  const applyFullscreenChange = useCallback((next: boolean) => {
+    const updated = engineRef.current?.updateSettings({ fullscreen: next });
+    const desktop = window.neonCryptDesktop;
+    if (desktop?.isDesktop) {
+      void desktop.setFullscreen(next).then((effectiveFs) => {
+        if (!effectiveFs && updated) {
+          const target = parseResolutionPreset(updated.resolution);
+          if (target) {
+            void desktop.setWindowResolution(target.width, target.height);
+          }
+        }
+      });
+      return;
+    }
+    if (next) {
+      if (!document.fullscreenElement) {
+        void document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+    } else if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const handleUpdateSettings = useCallback(
+    (partial: Partial<GameSettings>) => {
+      const updated = engineRef.current?.updateSettings(partial);
+      if (partial.resolution !== undefined && window.neonCryptDesktop?.isDesktop) {
+        const parsed = parseResolutionPreset(partial.resolution);
+        const target = parsed ?? { width: 1280, height: 720 };
+        if (!(updated?.fullscreen ?? false)) {
+          void window.neonCryptDesktop.setWindowResolution(target.width, target.height);
+        }
+      }
+    },
+    []
+  );
+
   const handleResetSettings = useCallback(() => {
-    engineRef.current?.resetSettingsToDefault();
+    const updated = engineRef.current?.resetSettingsToDefault();
+    if (window.neonCryptDesktop?.isDesktop) {
+      void window.neonCryptDesktop.setFullscreen(false);
+      void window.neonCryptDesktop.setWindowResolution(1280, 720);
+    } else if (document.fullscreenElement && !(updated?.fullscreen ?? false)) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
   }, []);
 
   const handlePlayHover = useCallback(() => {
@@ -148,15 +249,32 @@ export default function App() {
   const isPlaying = hud?.phase === 'playing';
   const settings = hud?.settings ?? DEFAULT_SETTINGS;
   const records = hud?.records ?? DEFAULT_RECORDS;
+  const hasFixedWebRes = !window.neonCryptDesktop?.isDesktop && settings.resolution !== 'auto';
+  const canvasFilter =
+    Math.abs(settings.brightness - 1) > 0.005 ? `brightness(${settings.brightness})` : undefined;
+  const canvasStyle: React.CSSProperties | undefined = hasFixedWebRes
+    ? {
+        width: 'min(100vw, calc(100vh * 16 / 9))',
+        height: 'min(100vh, calc(100vw * 9 / 16))',
+        filter: canvasFilter,
+      }
+    : canvasFilter
+      ? { filter: canvasFilter }
+      : undefined;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#090b10]">
+    <div className="relative w-screen h-screen overflow-hidden bg-[#000000]">
       {/* Isolated Canvas mount */}
-      <div className={`w-full h-full ${isPlaying ? 'cursor-none' : 'cursor-default'}`}>
+      <div
+        className={`w-full h-full flex items-center justify-center ${
+          isPlaying ? 'cursor-none' : 'cursor-default'
+        }`}
+      >
         <canvas
           ref={canvasRef}
           data-testid="game-canvas"
-          className="block w-full h-full"
+          style={canvasStyle}
+          className={hasFixedWebRes ? 'block shadow-2xl' : 'block w-full h-full'}
         />
       </div>
 
@@ -167,9 +285,11 @@ export default function App() {
           onStartDevFloor={import.meta.env.DEV ? handleStartDevFloor : undefined}
           onOpenSettings={handleOpenSettings}
           onOpenArmory={handleOpenArmory}
+          onOpenReportIssue={handleOpenReportIssue}
+          onQuitDesktop={handleQuitDesktop}
           settings={settings}
           records={records}
-          modalOpen={settingsOpen || armoryOpen}
+          modalOpen={settingsOpen || armoryOpen || reportOpen}
           onToggleLanguage={handleToggleLanguage}
           onPlayHover={handlePlayHover}
           onPlayClick={handlePlayClick}
@@ -193,6 +313,7 @@ export default function App() {
       {hud?.phase === 'paused' && (
         <PauseModal
           language={settings.language}
+          pauseKeyCode={settings.keybinds.pause}
           onResume={handleTogglePause}
           onOpenSettings={handleOpenSettings}
           onRestart={handleStartNewRun}
@@ -226,11 +347,12 @@ export default function App() {
         />
       )}
 
-      {/* Mount SettingsModal and ArmoryModal AFTER phase modals */}
+      {/* Mount SettingsModal, ArmoryModal, and ReportIssueModal AFTER phase modals */}
       <SettingsModal
         open={settingsOpen}
         settings={settings}
         onUpdate={handleUpdateSettings}
+        onToggleFullscreen={applyFullscreenChange}
         onReset={handleResetSettings}
         onClose={handleCloseSettings}
         onPlayHover={handlePlayHover}
@@ -241,7 +363,16 @@ export default function App() {
       <ArmoryModal
         open={armoryOpen}
         language={settings.language}
+        keybinds={settings.keybinds}
         onClose={handleCloseArmory}
+        onPlayHover={handlePlayHover}
+        onPlayClick={handlePlayClick}
+      />
+
+      <ReportIssueModal
+        open={reportOpen}
+        settings={settings}
+        onClose={handleCloseReportIssue}
         onPlayHover={handlePlayHover}
         onPlayClick={handlePlayClick}
       />

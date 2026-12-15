@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } = require('electron');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
 
@@ -14,10 +14,21 @@ function createWindow() {
     title: 'Neon Crypt',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
   });
 
   win.once('ready-to-show', () => win.show());
+  win.on('enter-full-screen', () => {
+    if (!win.isDestroyed()) win.webContents.send('neon-crypt:fullscreen-changed', true);
+  });
+  win.on('leave-full-screen', () => {
+    if (!win.isDestroyed()) win.webContents.send('neon-crypt:fullscreen-changed', false);
+  });
 
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') {
@@ -26,9 +37,18 @@ function createWindow() {
     }
   });
 
-  // The game never navigates; external links open in the system browser.
+  // The game never navigates; only explicit GitHub HTTPS URLs open in the system browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) shell.openExternal(url);
+    let allowed = false;
+    try {
+      const parsed = new URL(url);
+      allowed =
+        parsed.protocol === 'https:' &&
+        (parsed.hostname === 'github.com' || parsed.hostname === 'www.github.com');
+    } catch {
+      allowed = false;
+    }
+    if (allowed) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -63,6 +83,64 @@ function setupAutoUpdate() {
   setInterval(check, UPDATE_INTERVAL_MS);
 }
 
+function registerIpcHandlers() {
+  ipcMain.handle('neon-crypt:quit', () => {
+    app.quit();
+  });
+
+  ipcMain.handle('neon-crypt:get-fullscreen', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return win ? win.isFullScreen() : false;
+  });
+
+  ipcMain.handle('neon-crypt:set-fullscreen', (event, enabled) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return false;
+    const next = Boolean(enabled);
+    if (win.isFullScreen() !== next) {
+      win.setFullScreen(next);
+    }
+    return win.isFullScreen();
+  });
+
+  ipcMain.handle('neon-crypt:set-resolution', (event, payload) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed() || win.isFullScreen()) return false;
+    if (!payload || typeof payload !== 'object') return false;
+    const reqW = payload.width;
+    const reqH = payload.height;
+    if (
+      typeof reqW !== 'number' ||
+      typeof reqH !== 'number' ||
+      !Number.isInteger(reqW) ||
+      !Number.isInteger(reqH) ||
+      reqW < 960 ||
+      reqW > 7680 ||
+      reqH < 540 ||
+      reqH > 4320
+    ) {
+      return false;
+    }
+
+    if (win.isMinimized()) win.restore();
+    const display = screen.getDisplayMatching(win.getBounds());
+    const workW = Math.max(960, display.workAreaSize.width);
+    const workH = Math.max(540, display.workAreaSize.height);
+    const safeW = Math.round(Math.max(960, Math.min(reqW, workW)));
+    const safeH = Math.round(Math.max(540, Math.min(reqH, workH)));
+    win.setContentSize(safeW, safeH);
+    win.center();
+    return true;
+  });
+
+  ipcMain.handle('neon-crypt:get-system-info', () => ({
+    appVersion: app.getVersion(),
+    electronVersion: process.versions.electron || 'unknown',
+    platform: process.platform,
+    arch: process.arch,
+  }));
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -75,6 +153,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
+    registerIpcHandlers();
     createWindow();
     setupAutoUpdate();
   });

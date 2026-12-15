@@ -1,8 +1,9 @@
-import { Language } from '../game/settings';
+import { DEFAULT_KEYBINDS, formatKeyCode, Language } from '../game/settings';
 import { getStrings } from '../game/i18n';
 
 interface PauseModalProps {
   language: Language;
+  pauseKeyCode?: string;
   onResume: () => void;
   onOpenSettings: () => void;
   onRestart: () => void;
@@ -14,6 +15,7 @@ interface PauseModalProps {
 
 export function PauseModal({
   language,
+  pauseKeyCode = DEFAULT_KEYBINDS.pause,
   onResume,
   onOpenSettings,
   onRestart,
@@ -41,7 +43,9 @@ export function PauseModal({
           >
             {t.title}
           </h2>
-          <span className="text-xs font-mono text-slate-400">[P / Esc]</span>
+          <span className="text-xs font-mono text-slate-400">
+            [{formatKeyCode(pauseKeyCode, language)} / Esc]
+          </span>
         </div>
 
         <div className="mt-6 flex flex-col gap-3">

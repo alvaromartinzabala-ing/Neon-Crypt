@@ -70,13 +70,13 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 ---
 
-## Fase 3 — Menús
+## Fase 3 — Menús (implementada)
 
-- **Bestiario (`src/components/ArmoryModal.tsx`):** Dibujar cada enemigo animado en un `<canvas>` reutilizando su función de dibujo de `src/game/renderer.ts`, mostrando vida, daño y comportamiento.
-- **Configuración:** Incorporar opciones reales y persistentes para resolución, pantalla completa, límite de FPS, brillo, intensidad de partículas, volumen de interfaz y reasignación de teclas.
-- **Botón Salir:** Agregar botón para salir en el menú principal (visible únicamente en la app de escritorio).
-- **Reportar un problema:** Formulario que abra un issue en GitHub prellenado con versión de la app y datos del sistema.
-- **Créditos y enlace:** Enlace "GitHub del proyecto" y firma "Zstudio" en una esquina del menú.
+- [x] **Bestiario (`src/components/ArmoryModal.tsx`):** Dibujar cada enemigo animado en un `<canvas>` reutilizando su función de dibujo de `src/game/renderer.ts`, mostrando vida, daño y comportamiento.
+- [x] **Configuración:** Incorporar opciones reales y persistentes para resolución, pantalla completa, límite de FPS, brillo, intensidad de partículas, volumen de interfaz y reasignación de teclas.
+- [x] **Botón Salir:** Agregar botón para salir en el menú principal (visible únicamente en la app de escritorio).
+- [x] **Reportar un problema:** Formulario que abra un issue en GitHub prellenado con versión de la app y datos del sistema.
+- [x] **Créditos y enlace:** Enlace "GitHub del proyecto" y firma "Zstudio" en una esquina del menú.
 
 ---
 

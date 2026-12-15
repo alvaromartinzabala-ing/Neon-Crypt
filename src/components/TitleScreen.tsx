@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { GameSettings, PlayerRecords } from '../game/settings';
 import { getStrings } from '../game/i18n';
+import { GITHUB_REPO_URL, isDesktopApp } from '../game/issueReport';
 import type { FloorNumber } from '../game/types';
 
 export interface TitleScreenProps {
@@ -8,6 +9,8 @@ export interface TitleScreenProps {
   onStartDevFloor?: (floor: FloorNumber) => void;
   onOpenSettings: () => void;
   onOpenArmory: () => void;
+  onOpenReportIssue: () => void;
+  onQuitDesktop?: () => void;
   settings: GameSettings;
   records: PlayerRecords;
   modalOpen: boolean;
@@ -21,6 +24,8 @@ export function TitleScreen({
   onStartDevFloor,
   onOpenSettings,
   onOpenArmory,
+  onOpenReportIssue,
+  onQuitDesktop,
   settings,
   records,
   modalOpen,
@@ -30,21 +35,35 @@ export function TitleScreen({
 }: TitleScreenProps) {
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const strings = getStrings(settings.language).title;
+  const showDesktopQuit = isDesktopApp();
 
-  const actions = [
-    () => {
-      onPlayClick();
-      onStartRun();
-    },
-    () => {
-      onPlayClick();
-      onOpenSettings();
-    },
-    () => {
-      onPlayClick();
-      onOpenArmory();
-    },
-  ];
+  const actions = useMemo(() => {
+    const list = [
+      () => {
+        onPlayClick();
+        onStartRun();
+      },
+      () => {
+        onPlayClick();
+        onOpenSettings();
+      },
+      () => {
+        onPlayClick();
+        onOpenArmory();
+      },
+    ];
+    if (showDesktopQuit) {
+      list.push(() => {
+        onPlayClick();
+        if (onQuitDesktop) {
+          onQuitDesktop();
+        } else {
+          void window.neonCryptDesktop?.quit();
+        }
+      });
+    }
+    return list;
+  }, [showDesktopQuit, onPlayClick, onStartRun, onOpenSettings, onOpenArmory, onQuitDesktop]);
 
   useEffect(() => {
     if (modalOpen) return;
@@ -61,13 +80,21 @@ export function TitleScreen({
         onPlayHover();
         setSelectedIndex((prev) => (prev + 1) % actions.length);
       } else if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
         const target = e.target instanceof HTMLElement ? e.target : null;
         if (target?.dataset.langToggle === 'true') {
+          e.preventDefault();
           onPlayClick();
           onToggleLanguage();
           return;
         }
+        if (
+          target &&
+          (target.tagName === 'BUTTON' || target.tagName === 'A') &&
+          target.dataset.titleAction !== 'true'
+        ) {
+          return;
+        }
+        e.preventDefault();
         actions[selectedIndex]();
       }
     };
@@ -76,7 +103,9 @@ export function TitleScreen({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [modalOpen, selectedIndex, actions, onPlayHover, onPlayClick, onToggleLanguage]);
 
-  const buttonLabels = [strings.play, strings.settings, strings.armory];
+  const buttonLabels = showDesktopQuit
+    ? [strings.play, strings.settings, strings.armory, strings.quit]
+    : [strings.play, strings.settings, strings.armory];
 
   const totalRuns =
     records.bestFloor > 0 ||
@@ -136,6 +165,7 @@ export function TitleScreen({
           {buttonLabels.map((label, index) => {
             const isSelected = selectedIndex === index;
             const isPrimary = index === 0;
+            const isQuit = showDesktopQuit && index === buttonLabels.length - 1;
 
             let buttonStyles = 'w-full py-3.5 px-6 rounded-lg font-display text-lg tracking-wider transition-all duration-200 cursor-pointer flex items-center justify-center ';
 
@@ -143,6 +173,10 @@ export function TitleScreen({
               buttonStyles += isSelected
                 ? 'bg-cyan-500 text-slate-950 font-black scale-105 shadow-[0_0_30px_rgba(6,182,212,0.8)] border-2 border-cyan-200 ring-2 ring-cyan-400/50'
                 : 'bg-cyan-500/20 text-cyan-300 font-extrabold hover:bg-cyan-500/30 border-2 border-cyan-400/70 shadow-[0_0_15px_rgba(6,182,212,0.4)]';
+            } else if (isQuit) {
+              buttonStyles += isSelected
+                ? 'bg-rose-950/80 text-rose-200 font-bold scale-105 border border-rose-400/70 shadow-[0_0_18px_rgba(244,63,94,0.3)]'
+                : 'bg-slate-900/70 text-rose-300/90 font-semibold hover:bg-rose-950/50 border border-rose-500/35 hover:border-rose-400/60';
             } else {
               buttonStyles += isSelected
                 ? 'bg-slate-800 text-cyan-300 font-bold scale-105 border border-cyan-400/60 shadow-[0_0_20px_rgba(34,211,238,0.3)]'
@@ -153,6 +187,8 @@ export function TitleScreen({
               <button
                 key={index}
                 type="button"
+                data-title-action="true"
+                data-testid={isQuit ? 'quit-desktop-btn' : undefined}
                 onClick={actions[index]}
                 onMouseEnter={() => {
                   if (selectedIndex !== index) {
@@ -184,7 +220,43 @@ export function TitleScreen({
               ))}
             </div>
           )}
+
+          {/* Secondary Utility Links */}
+          <div className="flex items-center justify-center gap-4 pt-3 text-xs font-mono text-slate-400">
+            <button
+              type="button"
+              data-testid="report-issue-btn"
+              onMouseEnter={onPlayHover}
+              onClick={() => {
+                onPlayClick();
+                onOpenReportIssue();
+              }}
+              className="hover:text-cyan-300 transition-colors cursor-pointer underline underline-offset-4 decoration-slate-700 hover:decoration-cyan-400/70"
+            >
+              {strings.reportIssue}
+            </button>
+            <span className="text-slate-700" aria-hidden="true">·</span>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="github-repo-link"
+              onMouseEnter={onPlayHover}
+              onClick={() => onPlayClick()}
+              className="hover:text-cyan-300 transition-colors underline underline-offset-4 decoration-slate-700 hover:decoration-cyan-400/70"
+            >
+              {strings.githubRepo}
+            </a>
+          </div>
         </div>
+      </div>
+
+      {/* Bottom-Left Studio Signature */}
+      <div
+        data-testid="studio-signature"
+        className="absolute bottom-5 left-6 z-20 pointer-events-none select-none font-mono text-[11px] tracking-[0.22em] text-slate-500/80 uppercase"
+      >
+        {strings.studioSignature}
       </div>
 
       {/* Bottom-Right Records Card */}

@@ -5,6 +5,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Phase 3 — Menus, Bestiary, Advanced Settings & Desktop Bridge**:
+  - Animated `<canvas>` previews inside the `ArmoryModal` Bestiary tab reusing `renderer.ts` entity geometry (`renderEnemyPreview`), paired with a live-derived `BESTIARY_ENTRIES` catalog displaying floor, HP, damage (`0.5 ♥`), and behavior in ES/EN.
+  - Persistent settings for UI volume (`uiVolume` routed through an independent `uiGain` node in `audio.ts`), particle density (`particleIntensity` in `ParticlePool`), brightness (`brightness` viewport pass), FPS cap (`fpsLimit`: `30`/`60`/`120`/unlimited with buffered single-press/click input safety), resolution presets (`auto`, `1280x720`, `1600x900`, `1920x1080`), fullscreen sync, and customizable keybinds across all gameplay actions (`SettingsModal`, `input.ts`, `ArmoryModal`, `PauseModal`, `GameHud`, and floor prompts).
+  - Secure Electron preload bridge (`electron/preload.cjs` via `contextBridge` with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`), exposing desktop-only **Quit** button on `TitleScreen`, **Report an issue** modal pre-filling app version & system metadata into GitHub Issues, **Project GitHub** link, and corner **Zstudio** signature.
+  - Unit tests covering Phase 3 settings migration/reset, `uiGain` isolation, `ParticlePool` scaling, Bestiary stats parity, keybind rebinding/reserved-key blocking/collision swap, `fpsLimit` click buffering, resolution pointer mapping, GitHub issue URL generation, and desktop-only detection.
 - `ROADMAP.md` now includes **Phase 2.5: Progression & Bosses** ahead of Phases 3 & 4.
 - Diminishing returns (50% per repeated stack) for duplicate upgrades collected from Floor 2 onward while preserving all Floor 1 stats and existing upgrades.
 - Enemy HP scaling tuned to `×1.8` on Floor 2 (`Reactor`) and `×2.8` on Floor 3 (`Void`) to meet balanced Floor 2 (`1.5×–2.0×`) and Floor 3 (`2.0×–2.5×`) TTK pacing targets.
@@ -29,6 +34,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `recordRunResult` now requires reaching and completing Floor 3 (`Nameless`) to award a victory and mark `completed: true`, preserving pre-existing saved records.
 
 ### Fixed
+- Resolved Phase 3 FPS pacing, input, canvas scaling, Bestiary framing, and Electron IPC edge cases:
+  - Decoupled `advanceFpsBudget` pacing accumulator from simulation `stepDt` (`lastStepTimestamp`) in `engine.ts` so `30`/`60`/`120` FPS caps never double-count frame remainder or drift simulation speed.
+  - Scaled fixed Web resolution `<canvas>` to max 16:9 viewport bounds preserving HiDPI `dpr`, moved `brightness` to CSS `<canvas>` filter to preserve pure blacks in Floor 3 Void zones and margins, and recalculated world pointer coordinates on `handleResize`.
+  - Enforced strict integer bounds (`960..7680` × `540..4320`) and minimized restore in `electron/main.cjs` `set-resolution`, tightened `setWindowOpenHandler` to HTTPS `github.com`, and re-applied saved window resolution when exiting fullscreen in `App.tsx`.
+  - Expanded `RESERVED_KEYS` (`Tab`, `F1`–`F12`, `Meta*`, `CapsLock`, `ContextMenu`), ignored editable targets and modifier chords in `input.ts`, prevented repeat/outside-click/focus conflicts in `SettingsModal`, `TitleScreen`, and `ArmoryModal`, widened boss Bestiary preview extent (`radius + 22`), added Eco split (`2×98`) and floor-scaling notes, and displayed secondary Arrow/`Shift` controls dynamically.
 - Resolved Phase 2.5 boss, combat, portal, and UI edge cases:
   - Re-read `Nameless` phase immediately on phase gate transition so arena-shrinking `void_shrink` zones trigger cleanly without stacking prior strips.
   - Cleared `boss-hz-*` hazards on boss defeat and guarded simultaneous player/boss end-phase races (`isEndPending`).

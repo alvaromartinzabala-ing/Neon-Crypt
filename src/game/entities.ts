@@ -37,6 +37,9 @@ import { WEAPON_CATALOG, createWeaponInstance } from './weapons';
 export class ParticlePool {
   public readonly items: Particle[];
   private cursor = 0;
+  private intensityScale = 1;
+  private spawnCarry = 0;
+  private burstCarry = 0;
 
   constructor(capacity = 320) {
     this.items = Array.from({ length: capacity }, () => ({
@@ -57,13 +60,26 @@ export class ParticlePool {
     }));
   }
 
+  public setIntensityScale(scale: number): void {
+    this.intensityScale = Math.max(0, Math.min(1, Number.isFinite(scale) ? scale : 1));
+    if (this.intensityScale <= 0) {
+      this.clear();
+      this.spawnCarry = 0;
+      this.burstCarry = 0;
+    }
+  }
+
+  public getIntensityScale(): number {
+    return this.intensityScale;
+  }
+
   public clear(): void {
     for (let i = 0; i < this.items.length; i++) {
       this.items[i].active = false;
     }
   }
 
-  public spawn(
+  private emitRaw(
     x: number,
     y: number,
     vx: number,
@@ -71,8 +87,8 @@ export class ParticlePool {
     color: string,
     size: number,
     maxLife: number,
-    shape: Particle['shape'] = 'square',
-    drag = 4.5
+    shape: Particle['shape'],
+    drag: number
   ): void {
     const p = this.items[this.cursor];
     this.cursor = (this.cursor + 1) % this.items.length;
@@ -93,6 +109,26 @@ export class ParticlePool {
     p.vRot = (Math.random() - 0.5) * 10;
   }
 
+  public spawn(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    color: string,
+    size: number,
+    maxLife: number,
+    shape: Particle['shape'] = 'square',
+    drag = 4.5
+  ): void {
+    if (this.intensityScale <= 0) return;
+    if (this.intensityScale < 1) {
+      this.spawnCarry += this.intensityScale;
+      if (this.spawnCarry < 1 - 1e-6) return;
+      this.spawnCarry = Math.max(0, this.spawnCarry - 1);
+    }
+    this.emitRaw(x, y, vx, vy, color, size, maxLife, shape, drag);
+  }
+
   public burst(
     x: number,
     y: number,
@@ -106,12 +142,19 @@ export class ParticlePool {
     lifeMax = 0.5,
     shape: Particle['shape'] = 'diamond'
   ): void {
-    for (let i = 0; i < count; i++) {
+    if (this.intensityScale <= 0 || count <= 0) return;
+    let emitCount = count;
+    if (this.intensityScale < 1) {
+      const exact = count * this.intensityScale + this.burstCarry;
+      emitCount = Math.floor(exact + 1e-6);
+      this.burstCarry = Math.max(0, exact - emitCount);
+    }
+    for (let i = 0; i < emitCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = minSpeed + Math.random() * (maxSpeed - minSpeed);
       const sz = sizeMin + Math.random() * (sizeMax - sizeMin);
       const lf = lifeMin + Math.random() * (lifeMax - lifeMin);
-      this.spawn(
+      this.emitRaw(
         x,
         y,
         Math.cos(ang) * spd,
@@ -652,6 +695,75 @@ export function createEnemy(
   }
 
   return base;
+}
+
+export interface BestiaryEntry {
+  key: string;
+  kind: EnemyKind;
+  bossId?: BossId;
+  floor: FloorNumber;
+  hp: number;
+  damage: number;
+  isBoss: boolean;
+  scalesWithFloor: boolean;
+  ecoSplitHp?: number;
+}
+
+const BESTIARY_SPECS: ReadonlyArray<{ kind: EnemyKind; bossId?: BossId; floor: FloorNumber }> = [
+  { kind: 'rusher', floor: 1 },
+  { kind: 'sniper', floor: 1 },
+  { kind: 'shotgunner', floor: 1 },
+  { kind: 'orbiter', floor: 1 },
+  { kind: 'shieldbearer', floor: 1 },
+  { kind: 'predictor', floor: 1 },
+  { kind: 'hex_caster', floor: 1 },
+  { kind: 'chispa', floor: 2 },
+  { kind: 'artillero', floor: 2 },
+  { kind: 'blindado', floor: 2 },
+  { kind: 'sombra', floor: 3 },
+  { kind: 'devorador', floor: 3 },
+  { kind: 'eco', floor: 3 },
+  { kind: 'boss', bossId: 'warden', floor: 1 },
+  { kind: 'boss', bossId: 'ibera_lord', floor: 2 },
+  { kind: 'boss', bossId: 'nameless', floor: 3 },
+];
+
+/** Derived from live `createEnemy` factory values so card stats never drift from gameplay constants. */
+export const BESTIARY_ENTRIES: readonly BestiaryEntry[] = BESTIARY_SPECS.map((spec) => {
+  const sample = createEnemy(0, spec.kind, 0, 0, spec.floor);
+  const ecoSplitHp =
+    spec.kind === 'eco'
+      ? createEnemy(0, 'eco', 0, 0, spec.floor, undefined, { isEchoSplit: true }).maxHp
+      : undefined;
+  return {
+    key: spec.bossId ? `boss:${spec.bossId}` : spec.kind,
+    kind: spec.kind,
+    bossId: spec.bossId,
+    floor: spec.floor,
+    hp: sample.maxHp,
+    damage: 1,
+    isBoss: spec.kind === 'boss',
+    scalesWithFloor: spec.kind !== 'boss' && spec.floor < 3,
+    ecoSplitHp,
+  };
+});
+
+export function createBestiaryPreviewEntity(kind: EnemyKind, bossId?: BossId): EnemyEntity {
+  const floor: FloorNumber =
+    kind === 'boss'
+      ? bossId === 'ibera_lord'
+        ? 2
+        : bossId === 'nameless'
+          ? 3
+          : 1
+      : kind === 'chispa' || kind === 'artillero' || kind === 'blindado'
+        ? 2
+        : kind === 'sombra' || kind === 'devorador' || kind === 'eco'
+          ? 3
+          : 1;
+  const entity = createEnemy(0, kind, 0, 0, floor);
+  entity.bossInvulnTimer = 0;
+  return entity;
 }
 
 export interface EnemyUpdateCallbacks {

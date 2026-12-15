@@ -3,13 +3,93 @@ export type ScreenShakePreset = 1 | 0.5 | 0;
 export type ReticleShape = 'crosshair' | 'ring' | 'dot';
 export type ReticleColorId = 'cyan' | 'neon_green' | 'amber' | 'white';
 export type MinimapSize = 'small' | 'medium' | 'large';
+export type ParticleIntensity = 'off' | 'low' | 'medium' | 'high';
+export type FpsLimit = 0 | 30 | 60 | 120;
+export type ResolutionPreset = 'auto' | '1280x720' | '1600x900' | '1920x1080';
+export type KeyAction =
+  | 'moveUp'
+  | 'moveDown'
+  | 'moveLeft'
+  | 'moveRight'
+  | 'dash'
+  | 'reload'
+  | 'interact'
+  | 'prevWeapon'
+  | 'nextWeapon'
+  | 'pause'
+  | 'mute';
+export type KeyBinds = Record<KeyAction, string>;
+
+export const DEFAULT_KEYBINDS: KeyBinds = {
+  moveUp: 'KeyW',
+  moveDown: 'KeyS',
+  moveLeft: 'KeyA',
+  moveRight: 'KeyD',
+  dash: 'Space',
+  reload: 'KeyR',
+  interact: 'KeyF',
+  prevWeapon: 'KeyQ',
+  nextWeapon: 'KeyE',
+  pause: 'KeyP',
+  mute: 'KeyM',
+};
+
+export const KEY_ACTION_ORDER: readonly KeyAction[] = [
+  'moveUp',
+  'moveDown',
+  'moveLeft',
+  'moveRight',
+  'dash',
+  'reload',
+  'interact',
+  'prevWeapon',
+  'nextWeapon',
+  'pause',
+  'mute',
+];
+
+export const RESERVED_KEYS = new Set<string>([
+  'Escape',
+  'Tab',
+  'CapsLock',
+  'ContextMenu',
+  'MetaLeft',
+  'MetaRight',
+  'OSLeft',
+  'OSRight',
+  'F1',
+  'F2',
+  'F3',
+  'F4',
+  'F5',
+  'F6',
+  'F7',
+  'F8',
+  'F9',
+  'F10',
+  'F11',
+  'F12',
+]);
+
+export const RESOLUTION_PRESETS: readonly ResolutionPreset[] = [
+  'auto',
+  '1280x720',
+  '1600x900',
+  '1920x1080',
+];
 
 export interface GameSettings {
   language: Language;
   masterVolume: number; // 0..1
   sfxVolume: number; // 0..1
+  uiVolume: number; // 0..1
   muted: boolean;
   showFps: boolean;
+  fpsLimit: FpsLimit;
+  brightness: number; // 0.7..1.3
+  particleIntensity: ParticleIntensity;
+  resolution: ResolutionPreset;
+  fullscreen: boolean;
   screenShakeScale: ScreenShakePreset;
   showDamageNumbers: boolean;
   reticleShape: ReticleShape;
@@ -21,6 +101,7 @@ export interface GameSettings {
   minimapShowShop: boolean;
   minimapShowTreasure: boolean;
   minimapShowFloorNumber: boolean;
+  keybinds: KeyBinds;
 }
 
 export interface PlayerRecords {
@@ -46,8 +127,14 @@ export const DEFAULT_SETTINGS: GameSettings = {
   language: 'es',
   masterVolume: 0.85,
   sfxVolume: 0.85,
+  uiVolume: 0.85,
   muted: false,
   showFps: false,
+  fpsLimit: 0,
+  brightness: 1,
+  particleIntensity: 'high',
+  resolution: 'auto',
+  fullscreen: false,
   screenShakeScale: 1,
   showDamageNumbers: true,
   reticleShape: 'crosshair',
@@ -59,6 +146,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   minimapShowShop: true,
   minimapShowTreasure: true,
   minimapShowFloorNumber: true,
+  keybinds: { ...DEFAULT_KEYBINDS },
 };
 
 export const DEFAULT_RECORDS: PlayerRecords = {
@@ -79,6 +167,167 @@ export function clampMinimapOpacity(n: number): number {
   return Math.max(0.3, Math.min(1, n));
 }
 
+export function clampBrightness(n: number): number {
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(0.7, Math.min(1.3, Number(n.toFixed(2))));
+}
+
+export function getParticleIntensityMultiplier(level: ParticleIntensity): number {
+  switch (level) {
+    case 'off':
+      return 0;
+    case 'low':
+      return 0.35;
+    case 'medium':
+      return 0.65;
+    case 'high':
+    default:
+      return 1;
+  }
+}
+
+export function parseResolutionPreset(
+  preset: ResolutionPreset
+): { width: number; height: number } | null {
+  switch (preset) {
+    case '1280x720':
+      return { width: 1280, height: 720 };
+    case '1600x900':
+      return { width: 1600, height: 900 };
+    case '1920x1080':
+      return { width: 1920, height: 1080 };
+    case 'auto':
+    default:
+      return null;
+  }
+}
+
+export function isReservedKeyCode(code: string): boolean {
+  return RESERVED_KEYS.has(code);
+}
+
+export function sanitizeKeyBinds(raw?: Partial<Record<KeyAction, string>>): KeyBinds {
+  const result: KeyBinds = { ...DEFAULT_KEYBINDS };
+  const candidate: Partial<Record<KeyAction, string>> = {};
+  const used = new Set<string>();
+
+  for (let i = 0; i < KEY_ACTION_ORDER.length; i++) {
+    const action = KEY_ACTION_ORDER[i];
+    const proposed = raw?.[action];
+    if (
+      typeof proposed === 'string' &&
+      proposed.trim().length > 0 &&
+      !isReservedKeyCode(proposed) &&
+      !used.has(proposed)
+    ) {
+      candidate[action] = proposed;
+      used.add(proposed);
+    }
+  }
+
+  // Assign validated actions first, then fill missing actions cleanly with unused fallback codes.
+  for (let i = 0; i < KEY_ACTION_ORDER.length; i++) {
+    const action = KEY_ACTION_ORDER[i];
+    if (candidate[action]) {
+      result[action] = candidate[action]!;
+      continue;
+    }
+    const def = DEFAULT_KEYBINDS[action];
+    if (!used.has(def)) {
+      result[action] = def;
+      used.add(def);
+    } else {
+      const freeFallback = KEY_ACTION_ORDER.map((a) => DEFAULT_KEYBINDS[a]).find((c) => !used.has(c));
+      const assigned = freeFallback ?? def;
+      result[action] = assigned;
+      used.add(assigned);
+    }
+  }
+
+  return result;
+}
+
+export type RebindKeyResult =
+  | { ok: true; keybinds: KeyBinds; swappedWith?: KeyAction }
+  | { ok: false; reason: 'reserved' | 'invalid' };
+
+export function rebindKeyAction(
+  current: KeyBinds,
+  action: KeyAction,
+  newCode: string
+): RebindKeyResult {
+  const code = newCode.trim();
+  if (!code || code === 'Unidentified') {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (isReservedKeyCode(code)) {
+    return { ok: false, reason: 'reserved' };
+  }
+
+  const next: KeyBinds = { ...current };
+  if (next[action] === code) {
+    return { ok: true, keybinds: next };
+  }
+
+  let swappedWith: KeyAction | undefined;
+  for (let i = 0; i < KEY_ACTION_ORDER.length; i++) {
+    const other = KEY_ACTION_ORDER[i];
+    if (other !== action && next[other] === code) {
+      next[other] = current[action];
+      swappedWith = other;
+      break;
+    }
+  }
+  next[action] = code;
+  return { ok: true, keybinds: next, swappedWith };
+}
+
+export function formatKeyCode(code: string, lang: Language = 'es'): string {
+  if (code.startsWith('Key') && code.length === 4) {
+    return code.slice(3).toUpperCase();
+  }
+  if (code.startsWith('Digit') && code.length === 6) {
+    return code.slice(5);
+  }
+  if (code.startsWith('Numpad')) {
+    return `NUM ${code.slice(6).toUpperCase()}`;
+  }
+  switch (code) {
+    case 'Space':
+      return lang === 'es' ? 'ESPACIO' : 'SPACE';
+    case 'ShiftLeft':
+      return 'L-SHIFT';
+    case 'ShiftRight':
+      return 'R-SHIFT';
+    case 'ControlLeft':
+      return 'L-CTRL';
+    case 'ControlRight':
+      return 'R-CTRL';
+    case 'AltLeft':
+      return 'L-ALT';
+    case 'AltRight':
+      return 'R-ALT';
+    case 'ArrowUp':
+      return '↑';
+    case 'ArrowDown':
+      return '↓';
+    case 'ArrowLeft':
+      return '←';
+    case 'ArrowRight':
+      return '→';
+    case 'Tab':
+      return 'TAB';
+    case 'Enter':
+      return 'ENTER';
+    case 'Backspace':
+      return 'BACK';
+    case 'Escape':
+      return 'ESC';
+    default:
+      return code.toUpperCase();
+  }
+}
+
 function getSafeStorage(storage?: Storage): Storage | null {
   if (storage) return storage;
   try {
@@ -93,11 +342,11 @@ function getSafeStorage(storage?: Storage): Storage | null {
 
 export function loadSettings(storage?: Storage): GameSettings {
   const s = getSafeStorage(storage);
-  if (!s) return { ...DEFAULT_SETTINGS };
+  if (!s) return { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
 
   const raw = s.getItem(SETTINGS_STORAGE_KEY);
   if (!raw) {
-    const settings = { ...DEFAULT_SETTINGS };
+    const settings: GameSettings = { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
     // Fallback to legacy muted key
     const legacyMuted = s.getItem(LEGACY_MUTED_KEY);
     if (legacyMuted !== null) {
@@ -108,7 +357,7 @@ export function loadSettings(storage?: Storage): GameSettings {
 
   try {
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
-    const settings: GameSettings = { ...DEFAULT_SETTINGS };
+    const settings: GameSettings = { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
 
     if (parsed.language === 'es' || parsed.language === 'en') {
       settings.language = parsed.language;
@@ -119,11 +368,39 @@ export function loadSettings(storage?: Storage): GameSettings {
     if (typeof parsed.sfxVolume === 'number') {
       settings.sfxVolume = clampUnit(parsed.sfxVolume);
     }
+    if (typeof parsed.uiVolume === 'number') {
+      settings.uiVolume = clampUnit(parsed.uiVolume);
+    }
     if (typeof parsed.muted === 'boolean') {
       settings.muted = parsed.muted;
     }
     if (typeof parsed.showFps === 'boolean') {
       settings.showFps = parsed.showFps;
+    }
+    if (parsed.fpsLimit === 0 || parsed.fpsLimit === 30 || parsed.fpsLimit === 60 || parsed.fpsLimit === 120) {
+      settings.fpsLimit = parsed.fpsLimit;
+    }
+    if (typeof parsed.brightness === 'number') {
+      settings.brightness = clampBrightness(parsed.brightness);
+    }
+    if (
+      parsed.particleIntensity === 'off' ||
+      parsed.particleIntensity === 'low' ||
+      parsed.particleIntensity === 'medium' ||
+      parsed.particleIntensity === 'high'
+    ) {
+      settings.particleIntensity = parsed.particleIntensity;
+    }
+    if (
+      parsed.resolution === 'auto' ||
+      parsed.resolution === '1280x720' ||
+      parsed.resolution === '1600x900' ||
+      parsed.resolution === '1920x1080'
+    ) {
+      settings.resolution = parsed.resolution;
+    }
+    if (typeof parsed.fullscreen === 'boolean') {
+      settings.fullscreen = parsed.fullscreen;
     }
     if (parsed.screenShakeScale === 1 || parsed.screenShakeScale === 0.5 || parsed.screenShakeScale === 0) {
       settings.screenShakeScale = parsed.screenShakeScale;
@@ -158,10 +435,13 @@ export function loadSettings(storage?: Storage): GameSettings {
     if (typeof parsed.minimapShowFloorNumber === 'boolean') {
       settings.minimapShowFloorNumber = parsed.minimapShowFloorNumber;
     }
+    if (typeof parsed.keybinds === 'object' && parsed.keybinds !== null) {
+      settings.keybinds = sanitizeKeyBinds(parsed.keybinds);
+    }
 
     return settings;
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
   }
 }
 
@@ -170,7 +450,10 @@ export function saveSettings(settings: GameSettings, storage?: Storage): GameSet
     ...settings,
     masterVolume: clampUnit(settings.masterVolume),
     sfxVolume: clampUnit(settings.sfxVolume),
+    uiVolume: clampUnit(settings.uiVolume),
+    brightness: clampBrightness(settings.brightness),
     minimapOpacity: clampMinimapOpacity(settings.minimapOpacity),
+    keybinds: sanitizeKeyBinds(settings.keybinds),
   };
 
   const s = getSafeStorage(storage);
@@ -187,7 +470,7 @@ export function saveSettings(settings: GameSettings, storage?: Storage): GameSet
 }
 
 export function resetSettings(storage?: Storage): GameSettings {
-  return saveSettings(DEFAULT_SETTINGS, storage);
+  return saveSettings({ ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } }, storage);
 }
 
 export function loadPlayerRecords(storage?: Storage): PlayerRecords {
