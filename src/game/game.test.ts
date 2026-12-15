@@ -9,6 +9,17 @@ import { advanceFpsBudget, GameEngine } from './engine';
 import { InputController } from './input';
 import { buildGitHubIssueUrl, getAppVersion, isDesktopApp } from './issueReport';
 import {
+  isStandaloneDisplayMode,
+  shouldRegisterServiceWorker,
+  shouldShowInstallButton,
+} from './pwa';
+import {
+  computeStickVector,
+  isTouchDeviceEnvironment,
+  projectTouchAimToWorld,
+  shouldAutoFireFromStick,
+} from './touch';
+import {
   canCheckForUpdates,
   canInstallUpdate,
   clampUpdateProgress,
@@ -52,8 +63,10 @@ import {
   EnemyUpdateCallbacks,
   findClearMinionSpot,
   ParticlePool,
+  PlayerUpdateCallbacks,
   triggerPlayerReloadInput,
   updateEnemies,
+  updatePlayer,
 } from './entities';
 import { buildHudSnapshot } from './hud';
 import {
@@ -4091,6 +4104,227 @@ test('Phase 4 audit regression: monotonic revision guards stale snapshots and ma
   const mainSource = readFileSync(new URL('../../electron/main.cjs', import.meta.url), 'utf8');
   assert.match(mainSource, /before-quit[\s\S]*clearInterval\(updateCheckInterval\)/);
   assert.match(mainSource, /try\s*\{\s*autoUpdater\.quitAndInstall\(false,\s*true\);\s*\}\s*catch/);
+});
+
+test('Phase 5 PWA & Mobile: SW isolation, virtual stick math, world aim projection, and proportional analog movement', () => {
+  // 1) Service Worker registration guard (Web HTTPS/localhost only, NEVER Electron or file://)
+  assert.equal(
+    shouldRegisterServiceWorker({
+      isDesktop: false,
+      protocol: 'https:',
+      hostname: 'neon-crypt-liard.vercel.app',
+      hasServiceWorker: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldRegisterServiceWorker({
+      isDesktop: false,
+      protocol: 'http:',
+      hostname: 'localhost',
+      hasServiceWorker: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldRegisterServiceWorker({
+      isDesktop: false,
+      protocol: 'http:',
+      hostname: '127.0.0.1',
+      hasServiceWorker: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldRegisterServiceWorker({
+      isDesktop: true,
+      protocol: 'https:',
+      hostname: 'localhost',
+      hasServiceWorker: true,
+    }),
+    false,
+    'Electron desktop must never register a Service Worker'
+  );
+  assert.equal(
+    shouldRegisterServiceWorker({
+      isDesktop: false,
+      protocol: 'file:',
+      hostname: '',
+      hasServiceWorker: true,
+    }),
+    false,
+    'file:// protocol must never register a Service Worker'
+  );
+  assert.equal(
+    shouldRegisterServiceWorker({
+      isDesktop: false,
+      protocol: 'https:',
+      hostname: 'example.com',
+      hasServiceWorker: false,
+    }),
+    false
+  );
+
+  // Install button & standalone checks
+  assert.equal(
+    shouldShowInstallButton({
+      isDesktop: false,
+      isStandalone: false,
+      hasDeferredPrompt: true,
+      isTouchDevice: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowInstallButton({
+      isDesktop: false,
+      isStandalone: false,
+      hasDeferredPrompt: true,
+      isTouchDevice: false,
+    }),
+    false,
+    'Non-touch PC must not render the PWA install button'
+  );
+  assert.equal(
+    shouldShowInstallButton({
+      isDesktop: true,
+      isStandalone: false,
+      hasDeferredPrompt: true,
+      isTouchDevice: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowInstallButton({
+      isDesktop: false,
+      isStandalone: true,
+      hasDeferredPrompt: true,
+      isTouchDevice: true,
+    }),
+    false
+  );
+  assert.equal(
+    isStandaloneDisplayMode({
+      matchMedia: (q) => ({ matches: q === '(display-mode: standalone)' }),
+    }),
+    true
+  );
+  assert.equal(isStandaloneDisplayMode({ navigator: { standalone: true } }), true);
+  assert.equal(isStandaloneDisplayMode(undefined), false);
+
+  // 2) Virtual joystick math, auto-fire threshold, and wall-safe aim projection
+  const dead = computeStickVector(100, 100, 105, 102, 50, 0.15);
+  assert.equal(dead.active, false);
+  assert.equal(dead.magnitude, 0);
+  assert.equal(dead.x, 0);
+  assert.equal(dead.y, 0);
+
+  const partial = computeStickVector(100, 100, 125, 100, 50, 0.15);
+  assert.equal(partial.active, true);
+  assert.ok(partial.magnitude > 0.35 && partial.magnitude < 0.5, `Expected ~0.412, got ${partial.magnitude}`);
+  assert.ok(Math.abs(partial.x - partial.magnitude) < 1e-6);
+  assert.equal(partial.y, 0);
+
+  const clamped = computeStickVector(100, 100, 300, 100, 50, 0.15);
+  assert.equal(clamped.active, true);
+  assert.equal(clamped.magnitude, 1);
+  assert.ok(Math.abs(Math.hypot(clamped.x, clamped.y) - 1) < 1e-6);
+
+  const invalid = computeStickVector(0, 0, Number.NaN, 10, 0, 0.15);
+  assert.equal(invalid.active, false);
+  assert.equal(invalid.magnitude, 0);
+
+  assert.equal(shouldAutoFireFromStick(0.1), false);
+  assert.equal(shouldAutoFireFromStick(0.22), true);
+  assert.equal(shouldAutoFireFromStick(0.85), true);
+  assert.equal(shouldAutoFireFromStick(Number.NaN), false);
+
+  const projCenter = projectTouchAimToWorld({ playerX: 540, playerY: 330, aimAngle: Math.PI / 4, aimDistance: 170 });
+  assert.ok(Number.isFinite(projCenter.worldX) && Number.isFinite(projCenter.worldY));
+  assert.ok(Math.abs(Math.atan2(projCenter.worldY - 330, projCenter.worldX - 540) - Math.PI / 4) < 1e-5);
+
+  const projNearWall = projectTouchAimToWorld({ playerX: 1020, playerY: 600, aimAngle: 0.25, aimDistance: 200 });
+  assert.ok(projNearWall.worldX <= WORLD.ROOM_WIDTH - 8 && projNearWall.worldY <= WORLD.ROOM_HEIGHT - 8);
+  assert.ok(Math.abs(Math.atan2(projNearWall.worldY - 600, projNearWall.worldX - 1020) - 0.25) < 1e-4);
+
+  // Device detection isolates PC & Electron
+  assert.equal(
+    isTouchDeviceEnvironment({
+      neonCryptDesktop: { isDesktop: true },
+      matchMedia: () => ({ matches: true }),
+    }),
+    false
+  );
+  assert.equal(
+    isTouchDeviceEnvironment({
+      matchMedia: () => ({ matches: false }),
+    }),
+    false
+  );
+  assert.equal(
+    isTouchDeviceEnvironment({
+      matchMedia: (q) => ({ matches: q === '(pointer: coarse)' }),
+    }),
+    true
+  );
+
+  // 3) Analog movement in updatePlayer: proportional walk speed at mag < 1, unit cap at mag > 1, full unit dash
+  const callbacks: PlayerUpdateCallbacks = {
+    particles: new ParticlePool(16),
+    onDash: () => {},
+    onDoorExit: () => {},
+    onFire: () => {},
+  };
+  const emptyDoors = { north: false, south: false, east: false, west: false };
+
+  const slowPlayer = createPlayer();
+  for (let i = 0; i < 30; i++) {
+    updatePlayer(
+      slowPlayer,
+      { moveX: 0.4, moveY: 0, aimWorldX: slowPlayer.x + 120, aimWorldY: slowPlayer.y, firing: false },
+      [],
+      emptyDoors,
+      true,
+      1 / 60,
+      callbacks
+    );
+  }
+  const expectedSlowSpeed = slowPlayer.stats.moveSpeed * 0.4;
+  assert.ok(
+    Math.abs(slowPlayer.vx - expectedSlowSpeed) < 12,
+    `Expected proportional speed ~${expectedSlowSpeed}, got ${slowPlayer.vx}`
+  );
+
+  // Dashing from partial stick input still dashes along full unit direction (1, 0)
+  slowPlayer.dashBufferTimer = 0.14;
+  updatePlayer(
+    slowPlayer,
+    { moveX: 0.4, moveY: 0, aimWorldX: slowPlayer.x + 120, aimWorldY: slowPlayer.y, firing: false },
+    [],
+    emptyDoors,
+    true,
+    1 / 60,
+    callbacks
+  );
+  assert.ok(Math.abs(slowPlayer.dashDirX - 1) < 1e-6 && Math.abs(slowPlayer.dashDirY) < 1e-6);
+
+  // Diagonal keyboard input (1, 1) with mag > 1 normalizes cleanly to moveSpeed
+  const diagPlayer = createPlayer();
+  for (let i = 0; i < 30; i++) {
+    updatePlayer(
+      diagPlayer,
+      { moveX: 1, moveY: 1, aimWorldX: diagPlayer.x + 120, aimWorldY: diagPlayer.y, firing: false },
+      [],
+      emptyDoors,
+      true,
+      1 / 60,
+      callbacks
+    );
+  }
+  assert.ok(
+    Math.abs(Math.hypot(diagPlayer.vx, diagPlayer.vy) - diagPlayer.stats.moveSpeed) < 14,
+    'Diagonal keyboard movement must stay capped at moveSpeed'
+  );
 });
 
 

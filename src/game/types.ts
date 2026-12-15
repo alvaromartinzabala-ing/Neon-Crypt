@@ -593,6 +593,7 @@ export interface HudSnapshot {
   bossIntro?: { name: string; subtitle: string; accent: string; alpha: number } | null;
   floorTransition?: { stage: 'fade_out' | 'title_hold' | 'fade_in'; floorNumber: FloorNumber; alpha: number } | null;
   floorPortalReady?: boolean;
+  canInteract?: boolean;
 }
 
 export const WORLD = {

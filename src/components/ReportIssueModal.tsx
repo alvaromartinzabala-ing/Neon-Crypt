@@ -108,7 +108,7 @@ export function ReportIssueModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="cyber-panel w-full max-w-lg rounded-lg overflow-hidden border border-sky-500/35 text-slate-100 shadow-2xl"
+        className="cyber-panel w-full max-w-lg max-h-[calc(100dvh-1.5rem)] flex flex-col rounded-lg overflow-hidden border border-sky-500/35 text-slate-100 shadow-2xl"
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-sky-500/20 bg-slate-950/70">
           <div>
@@ -136,7 +136,7 @@ export function ReportIssueModal({
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-4">
+        <div className="px-6 py-4 space-y-4 overflow-y-auto flex-1">
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold uppercase tracking-wide text-sky-300">
               {t.categoryLabel}

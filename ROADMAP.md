@@ -88,6 +88,7 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 ---
 
-## Próximos pasos (`v1.2.1`)
+## Próximos pasos (`v1.2.1`+)
 
 - **Rebalanceo de armas especiales en Pisos 2 y 3:** ajustar daño, cadencia o economía de munición de las armas especiales frente al escalado de vida y las mecánicas de Reactor y Vacío.
+- **Móvil y PWA (en desarrollo):** soporte de PWA instalable offline en Web (`manifest.webmanifest` + Service Worker aislado de Electron), desbloqueo táctil de audio WebKit/Chrome, controles *twin-stick* flotantes multi-touch, aviso de orientación vertical y adaptación compacta de HUD, portada y modales para pantallas móviles horizontales.

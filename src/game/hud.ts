@@ -1,6 +1,6 @@
 import { GameSettings, PlayerRecords, DEFAULT_SETTINGS, DEFAULT_RECORDS } from './settings';
 import { getLocalizedWeapon, getLocalizedUpgrade, getStrings } from './i18n';
-import { clamp } from './physics';
+import { clamp, dist } from './physics';
 import {
   ActiveUpgradeEntry,
   BossId,
@@ -218,5 +218,29 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     bossIntro,
     floorTransition: input.floorTransition ?? null,
     floorPortalReady: Boolean(input.currentRoom.floorExitPortal?.active),
+    canInteract: computeCanInteract(input.phase, input.currentRoom, input.player),
   };
+}
+
+function computeCanInteract(
+  phase: GamePhase,
+  room: RoomData,
+  player: PlayerEntity
+): boolean {
+  if (phase !== 'playing') return false;
+  const portal = room.floorExitPortal;
+  if (
+    portal?.active &&
+    dist(player.x, player.y, portal.x, portal.y) <= portal.radius + player.radius + 16
+  ) {
+    return true;
+  }
+  for (let i = 0; i < room.pedestals.length; i++) {
+    const ped = room.pedestals[i];
+    if (ped.collected || ped.cost <= 0) continue;
+    if (dist(player.x, player.y, ped.x, ped.y) <= ped.radius + player.radius + 10) {
+      return true;
+    }
+  }
+  return false;
 }

@@ -20,7 +20,12 @@ export interface InputCallbacks {
   onResizeCanvas: (width: number, height: number, dpr: number) => void;
   onToggleFps?: () => void;
   onToggleMinimap?: () => void;
+  onPointerKindChange?: (kind: 'mouse' | 'touch') => void;
   isModalOpen?: () => boolean;
+}
+
+interface SyntheticMouseInfo {
+  firesTouchEvents?: boolean;
 }
 
 export class InputController {
@@ -31,6 +36,16 @@ export class InputController {
   private keybinds: KeyBinds = { ...DEFAULT_KEYBINDS };
   private resolution: ResolutionPreset = 'auto';
   private fireBuffered = false;
+
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchAimActive = false;
+  private touchAimAngle = 0;
+  private hasTouchAimAngle = false;
+  private touchFiring = false;
+  private touchMode = false;
+  private pointerKind: 'mouse' | 'touch' = 'mouse';
+  private lastTouchTimestamp = 0;
 
   public mouseDown = false;
   public mouseWorldX = WORLD.ROOM_WIDTH / 2 + 120;
@@ -52,10 +67,88 @@ export class InputController {
     this.bind();
   }
 
+  public clearTouch(): void {
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchAimActive = false;
+    this.touchFiring = false;
+  }
+
   public clear(): void {
     this.keysHeld.clear();
     this.mouseDown = false;
     this.fireBuffered = false;
+    this.clearTouch();
+    this.hasTouchAimAngle = false;
+  }
+
+  public setTouchMove(x: number, y: number): void {
+    this.touchMoveX = Number.isFinite(x) ? clamp(x, -1, 1) : 0;
+    this.touchMoveY = Number.isFinite(y) ? clamp(y, -1, 1) : 0;
+  }
+
+  public setTouchAim(angle: number, active: boolean, firing: boolean): void {
+    this.touchAimActive = active;
+    if (active && Number.isFinite(angle)) {
+      this.touchAimAngle = angle;
+      this.hasTouchAimAngle = true;
+    }
+    this.touchFiring = firing;
+  }
+
+  public setTouchFiring(firing: boolean): void {
+    this.touchFiring = firing;
+  }
+
+  public setTouchMode(active: boolean): void {
+    this.touchMode = active;
+    this.setPointerKind(active ? 'touch' : 'mouse');
+    if (!active) {
+      this.clearTouch();
+    }
+  }
+
+  public isTouchMode(): boolean {
+    return this.touchMode || this.pointerKind === 'touch';
+  }
+
+  public getPointerKind(): 'mouse' | 'touch' {
+    return this.pointerKind;
+  }
+
+  public getTouchAimState(): {
+    active: boolean;
+    hasAngle: boolean;
+    angle: number;
+    firing: boolean;
+  } {
+    return {
+      active: this.touchAimActive,
+      hasAngle: this.hasTouchAimAngle,
+      angle: this.touchAimAngle,
+      firing: this.touchFiring,
+    };
+  }
+
+  private setPointerKind(kind: 'mouse' | 'touch'): void {
+    if (this.pointerKind === kind) return;
+    this.pointerKind = kind;
+    this.cb.onPointerKindChange?.(kind);
+  }
+
+  private markTouchInteraction(): void {
+    this.lastTouchTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.touchMode = true;
+    this.setPointerKind('touch');
+  }
+
+  private isSyntheticMouseEvent(e: MouseEvent): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (this.lastTouchTimestamp > 0 && now - this.lastTouchTimestamp < 700) {
+      return true;
+    }
+    const caps = (e as MouseEvent & { sourceCapabilities?: SyntheticMouseInfo }).sourceCapabilities;
+    return caps?.firesTouchEvents === true;
   }
 
   public setKeybinds(keybinds: KeyBinds): void {
@@ -78,13 +171,20 @@ export class InputController {
   }
 
   public getMoveVector(): { x: number; y: number } {
-    let x = 0;
-    let y = 0;
-    if (this.keysHeld.has(this.keybinds.moveUp) || (!this.isSecondaryBound('ArrowUp') && this.keysHeld.has('ArrowUp'))) y -= 1;
-    if (this.keysHeld.has(this.keybinds.moveDown) || (!this.isSecondaryBound('ArrowDown') && this.keysHeld.has('ArrowDown'))) y += 1;
-    if (this.keysHeld.has(this.keybinds.moveLeft) || (!this.isSecondaryBound('ArrowLeft') && this.keysHeld.has('ArrowLeft'))) x -= 1;
-    if (this.keysHeld.has(this.keybinds.moveRight) || (!this.isSecondaryBound('ArrowRight') && this.keysHeld.has('ArrowRight'))) x += 1;
-    return { x, y };
+    let kx = 0;
+    let ky = 0;
+    if (this.keysHeld.has(this.keybinds.moveUp) || (!this.isSecondaryBound('ArrowUp') && this.keysHeld.has('ArrowUp'))) ky -= 1;
+    if (this.keysHeld.has(this.keybinds.moveDown) || (!this.isSecondaryBound('ArrowDown') && this.keysHeld.has('ArrowDown'))) ky += 1;
+    if (this.keysHeld.has(this.keybinds.moveLeft) || (!this.isSecondaryBound('ArrowLeft') && this.keysHeld.has('ArrowLeft'))) kx -= 1;
+    if (this.keysHeld.has(this.keybinds.moveRight) || (!this.isSecondaryBound('ArrowRight') && this.keysHeld.has('ArrowRight'))) kx += 1;
+
+    if (kx === 0 && ky === 0) {
+      return { x: this.touchMoveX, y: this.touchMoveY };
+    }
+    return {
+      x: clamp(kx + this.touchMoveX, -1, 1),
+      y: clamp(ky + this.touchMoveY, -1, 1),
+    };
   }
 
   public destroy(): void {
@@ -96,6 +196,8 @@ export class InputController {
     window.removeEventListener('blur', this.onWindowBlur);
     window.removeEventListener('resize', this.handleResize);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
+    document.removeEventListener('touchstart', this.onDocumentTouchStart, true);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.resizeObserver?.disconnect();
@@ -111,6 +213,14 @@ export class InputController {
     window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    document.addEventListener('pointerdown', this.onDocumentPointerDown, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener('touchstart', this.onDocumentTouchStart, {
+      capture: true,
+      passive: true,
+    });
     this.canvas.addEventListener('mousedown', this.onMouseDown);
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
 
@@ -275,21 +385,43 @@ export class InputController {
   };
 
   private onMouseMove = (e: MouseEvent): void => {
+    if (this.isSyntheticMouseEvent(e)) return;
+    this.touchMode = false;
+    this.setPointerKind('mouse');
     this.updateWorldPointer(e.clientX, e.clientY);
   };
 
   private onMouseDown = (e: MouseEvent): void => {
+    if (this.isSyntheticMouseEvent(e)) return;
     if (e.button !== 0 || this.cb.getPhase() !== 'playing') return;
     this.cb.onUnlockAudio();
+    this.touchMode = false;
+    this.setPointerKind('mouse');
     this.mouseDown = true;
     this.fireBuffered = true;
     this.updateWorldPointer(e.clientX, e.clientY);
   };
 
   private onMouseUp = (e: MouseEvent): void => {
+    if (this.isSyntheticMouseEvent(e)) return;
     if (e.button === 0) {
       this.mouseDown = false;
     }
+  };
+
+  private onDocumentPointerDown = (e: PointerEvent): void => {
+    this.cb.onUnlockAudio();
+    if (e.pointerType === 'touch') {
+      this.markTouchInteraction();
+    } else if (e.pointerType === 'mouse') {
+      this.touchMode = false;
+      this.setPointerKind('mouse');
+    }
+  };
+
+  private onDocumentTouchStart = (): void => {
+    this.cb.onUnlockAudio();
+    this.markTouchInteraction();
   };
 
   private onWindowBlur = (): void => {
@@ -302,6 +434,7 @@ export class InputController {
       this.clear();
       this.cb.onAutoPause?.();
     } else {
+      this.cb.onUnlockAudio();
       this.cb.onResumeFocus();
     }
   };
