@@ -121,34 +121,27 @@ export class InputController {
   }
 
   public handleResize = (): void => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const fixedRes = parseResolutionPreset(this.resolution);
     if (fixedRes) {
       this.viewport = computeViewportTransform(fixedRes.width, fixedRes.height);
-      this.cb.onResizeCanvas(fixedRes.width, fixedRes.height, 1);
+      this.cb.onResizeCanvas(fixedRes.width, fixedRes.height, dpr);
+      this.projectPointerToWorld(this.pointerNormX, this.pointerNormY);
       return;
     }
 
     const parent = this.canvas.parentElement;
     const width = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
     const height = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     this.viewport = computeViewportTransform(width, height);
     this.cb.onResizeCanvas(width, height, dpr);
+    this.projectPointerToWorld(this.pointerNormX, this.pointerNormY);
   };
 
-  private updateWorldPointer(clientX: number, clientY: number): void {
-    const rect = this.canvas.getBoundingClientRect();
-    let normX = this.pointerNormX;
-    let normY = this.pointerNormY;
-    if (rect.width > 0 && rect.height > 0) {
-      normX = clamp((clientX - rect.left) / rect.width, 0, 1);
-      normY = clamp((clientY - rect.top) / rect.height, 0, 1);
-      this.pointerNormX = normX;
-      this.pointerNormY = normY;
-    }
-    const logicalW = this.viewport.width || Math.max(1, rect.width);
-    const logicalH = this.viewport.height || Math.max(1, rect.height);
+  private projectPointerToWorld(normX: number, normY: number): void {
+    const logicalW = this.viewport.width || 1;
+    const logicalH = this.viewport.height || 1;
     const canvasX = normX * logicalW;
     const canvasY = normY * logicalH;
     const safeScale = this.viewport.scale > 0.001 ? this.viewport.scale : 1;
@@ -156,7 +149,31 @@ export class InputController {
     this.mouseWorldY = (canvasY - this.viewport.offsetY) / safeScale;
   }
 
+  private updateWorldPointer(clientX: number, clientY: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      this.pointerNormX = clamp((clientX - rect.left) / rect.width, 0, 1);
+      this.pointerNormY = clamp((clientY - rect.top) / rect.height, 0, 1);
+    }
+    this.projectPointerToWorld(this.pointerNormX, this.pointerNormY);
+  }
+
+  private isEditableTarget(target: EventTarget | null): boolean {
+    if (!target || typeof target !== 'object') return false;
+    const el = target as { tagName?: unknown; isContentEditable?: unknown };
+    if (typeof el.tagName === 'string') {
+      const tag = el.tagName.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        return true;
+      }
+    }
+    return el.isContentEditable === true;
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.isEditableTarget(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
     const code = e.code;
     this.cb.onUnlockAudio();
 

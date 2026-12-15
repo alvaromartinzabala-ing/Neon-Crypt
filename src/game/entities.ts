@@ -705,6 +705,8 @@ export interface BestiaryEntry {
   hp: number;
   damage: number;
   isBoss: boolean;
+  scalesWithFloor: boolean;
+  ecoSplitHp?: number;
 }
 
 const BESTIARY_SPECS: ReadonlyArray<{ kind: EnemyKind; bossId?: BossId; floor: FloorNumber }> = [
@@ -729,6 +731,10 @@ const BESTIARY_SPECS: ReadonlyArray<{ kind: EnemyKind; bossId?: BossId; floor: F
 /** Derived from live `createEnemy` factory values so card stats never drift from gameplay constants. */
 export const BESTIARY_ENTRIES: readonly BestiaryEntry[] = BESTIARY_SPECS.map((spec) => {
   const sample = createEnemy(0, spec.kind, 0, 0, spec.floor);
+  const ecoSplitHp =
+    spec.kind === 'eco'
+      ? createEnemy(0, 'eco', 0, 0, spec.floor, undefined, { isEchoSplit: true }).maxHp
+      : undefined;
   return {
     key: spec.bossId ? `boss:${spec.bossId}` : spec.kind,
     kind: spec.kind,
@@ -737,6 +743,8 @@ export const BESTIARY_ENTRIES: readonly BestiaryEntry[] = BESTIARY_SPECS.map((sp
     hp: sample.maxHp,
     damage: 1,
     isBoss: spec.kind === 'boss',
+    scalesWithFloor: spec.kind !== 'boss' && spec.floor < 3,
+    ecoSplitHp,
   };
 });
 

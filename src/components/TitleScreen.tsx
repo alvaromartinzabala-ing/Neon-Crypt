@@ -80,13 +80,21 @@ export function TitleScreen({
         onPlayHover();
         setSelectedIndex((prev) => (prev + 1) % actions.length);
       } else if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
         const target = e.target instanceof HTMLElement ? e.target : null;
         if (target?.dataset.langToggle === 'true') {
+          e.preventDefault();
           onPlayClick();
           onToggleLanguage();
           return;
         }
+        if (
+          target &&
+          (target.tagName === 'BUTTON' || target.tagName === 'A') &&
+          target.dataset.titleAction !== 'true'
+        ) {
+          return;
+        }
+        e.preventDefault();
         actions[selectedIndex]();
       }
     };
@@ -179,6 +187,7 @@ export function TitleScreen({
               <button
                 key={index}
                 type="button"
+                data-title-action="true"
                 data-testid={isQuit ? 'quit-desktop-btn' : undefined}
                 onClick={actions[index]}
                 onMouseEnter={() => {

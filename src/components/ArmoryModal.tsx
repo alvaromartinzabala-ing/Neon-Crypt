@@ -61,7 +61,7 @@ export function ArmoryModal({
         e.stopPropagation();
         onPlayClick();
         onClose();
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' && !e.repeat) {
         e.preventDefault();
         onPlayClick();
         setActiveTab((prev) => {
@@ -69,7 +69,7 @@ export function ArmoryModal({
           if (prev === 'enemies') return 'weapons';
           return 'controls';
         });
-      } else if (e.key === 'ArrowRight') {
+      } else if (e.key === 'ArrowRight' && !e.repeat) {
         e.preventDefault();
         onPlayClick();
         setActiveTab((prev) => {
@@ -151,10 +151,19 @@ export function ArmoryModal({
     }
   };
 
+  const boundSet = new Set(Object.values(keybinds));
+  const arrowsFree =
+    !boundSet.has('ArrowUp') &&
+    !boundSet.has('ArrowDown') &&
+    !boundSet.has('ArrowLeft') &&
+    !boundSet.has('ArrowRight');
+  const shiftFree = !boundSet.has('ShiftLeft') && !boundSet.has('ShiftRight');
+
+  const moveKeys = `${formatKeyCode(keybinds.moveUp, language)} / ${formatKeyCode(keybinds.moveLeft, language)} / ${formatKeyCode(keybinds.moveDown, language)} / ${formatKeyCode(keybinds.moveRight, language)}`;
   const controlRows: Array<{ action: string; keys: string }> = [
     {
       action: t.controls[0]?.action ?? 'Move',
-      keys: `${formatKeyCode(keybinds.moveUp, language)} / ${formatKeyCode(keybinds.moveLeft, language)} / ${formatKeyCode(keybinds.moveDown, language)} / ${formatKeyCode(keybinds.moveRight, language)}`,
+      keys: arrowsFree ? `${moveKeys} / ${t.arrowsLabel}` : moveKeys,
     },
     t.controls[1],
     {
@@ -167,7 +176,7 @@ export function ArmoryModal({
     },
     {
       action: t.controls[4]?.action ?? 'Dash',
-      keys: formatKeyCode(keybinds.dash, language),
+      keys: shiftFree ? `${formatKeyCode(keybinds.dash, language)} / ${t.shiftLabel}` : formatKeyCode(keybinds.dash, language),
     },
     {
       action: t.controls[5]?.action ?? 'Interact',
@@ -350,6 +359,16 @@ export function ArmoryModal({
                         <span>
                           {t.dmg}: <strong className="text-rose-300">{entry.damage} (0.5 ♥)</strong>
                         </span>
+                        {entry.ecoSplitHp && (
+                          <span className="text-teal-300">
+                            {t.ecoSplitFmt.replace('{hp}', String(entry.ecoSplitHp))}
+                          </span>
+                        )}
+                        {entry.scalesWithFloor && (
+                          <span className="text-slate-500">
+                            {entry.floor === 1 ? t.scalesFloor1Note : t.scalesFloor2Note}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>

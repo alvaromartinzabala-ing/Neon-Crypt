@@ -48,7 +48,28 @@ export const KEY_ACTION_ORDER: readonly KeyAction[] = [
   'mute',
 ];
 
-export const RESERVED_KEYS = new Set<string>(['Escape', 'F3', 'F11']);
+export const RESERVED_KEYS = new Set<string>([
+  'Escape',
+  'Tab',
+  'CapsLock',
+  'ContextMenu',
+  'MetaLeft',
+  'MetaRight',
+  'OSLeft',
+  'OSRight',
+  'F1',
+  'F2',
+  'F3',
+  'F4',
+  'F5',
+  'F6',
+  'F7',
+  'F8',
+  'F9',
+  'F10',
+  'F11',
+  'F12',
+]);
 
 export const RESOLUTION_PRESETS: readonly ResolutionPreset[] = [
   'auto',

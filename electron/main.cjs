@@ -37,9 +37,18 @@ function createWindow() {
     }
   });
 
-  // The game never navigates; external links open in the system browser.
+  // The game never navigates; only explicit GitHub HTTPS URLs open in the system browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) shell.openExternal(url);
+    let allowed = false;
+    try {
+      const parsed = new URL(url);
+      allowed =
+        parsed.protocol === 'https:' &&
+        (parsed.hostname === 'github.com' || parsed.hostname === 'www.github.com');
+    } catch {
+      allowed = false;
+    }
+    if (allowed) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -98,10 +107,22 @@ function registerIpcHandlers() {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || win.isDestroyed() || win.isFullScreen()) return false;
     if (!payload || typeof payload !== 'object') return false;
-    const reqW = Number(payload.width);
-    const reqH = Number(payload.height);
-    if (!Number.isFinite(reqW) || !Number.isFinite(reqH)) return false;
+    const reqW = payload.width;
+    const reqH = payload.height;
+    if (
+      typeof reqW !== 'number' ||
+      typeof reqH !== 'number' ||
+      !Number.isInteger(reqW) ||
+      !Number.isInteger(reqH) ||
+      reqW < 960 ||
+      reqW > 7680 ||
+      reqH < 540 ||
+      reqH > 4320
+    ) {
+      return false;
+    }
 
+    if (win.isMinimized()) win.restore();
     const display = screen.getDisplayMatching(win.getBounds());
     const workW = Math.max(960, display.workAreaSize.width);
     const workH = Math.max(540, display.workAreaSize.height);

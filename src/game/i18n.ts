@@ -48,6 +48,11 @@ export interface I18nStrings {
     hpLabel: string;
     floorLabel: string;
     bossTag: string;
+    scalesFloor2Note: string;
+    scalesFloor1Note: string;
+    ecoSplitFmt: string;
+    arrowsLabel: string;
+    shiftLabel: string;
     controls: Array<{ action: string; keys: string }>;
     enemies: Record<EnemyKind, { name: string; role: string }>;
     bosses: Record<BossId, { name: string; subtitle: string; role: string }>;
@@ -293,6 +298,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hpLabel: 'Vida',
       floorLabel: 'Piso',
       bossTag: 'Jefe',
+      scalesFloor2Note: 'P3: ×2.8 base',
+      scalesFloor1Note: 'P2–P3: ×1.8 / ×2.8',
+      ecoSplitFmt: 'División: 2×{hp} Vida',
+      arrowsLabel: 'Flechas',
+      shiftLabel: 'Shift',
       controls: [
         { action: 'Moverse', keys: 'WASD / Flechas' },
         { action: 'Apuntar y Disparar', keys: 'Ratón' },
@@ -355,9 +365,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       particlesMedium: 'Media',
       particlesHigh: 'Alta',
       controlsSection: 'Teclas y Controles',
-      controlsHint: 'Pulsa una acción para reasignar su tecla (Esc cancela; Esc, F3 y F11 son teclas reservadas).',
+      controlsHint: 'Pulsa una acción para reasignar su tecla (Esc cancela; Esc, Tab, F1–F12, Meta y CapsLock están reservadas).',
       pressKeyHint: 'Pulsa una tecla...',
-      reservedKeyError: 'Tecla reservada del sistema (Esc, F3, F11). Elige otra.',
+      reservedKeyError: 'Tecla reservada del sistema (Esc, Tab, F1–F12, Meta, CapsLock). Elige otra.',
       swappedNoticeFmt: 'Tecla intercambiada con: {action}',
       resetControls: 'Restablecer controles',
       keyActions: {
@@ -644,6 +654,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hpLabel: 'HP',
       floorLabel: 'Floor',
       bossTag: 'Boss',
+      scalesFloor2Note: 'F3: ×2.8 base',
+      scalesFloor1Note: 'F2–F3: ×1.8 / ×2.8',
+      ecoSplitFmt: 'Split: 2×{hp} HP',
+      arrowsLabel: 'Arrows',
+      shiftLabel: 'Shift',
       controls: [
         { action: 'Move', keys: 'WASD / Arrows' },
         { action: 'Aim & Fire', keys: 'Mouse' },
@@ -706,9 +721,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       particlesMedium: 'Medium',
       particlesHigh: 'High',
       controlsSection: 'Keybinds & Controls',
-      controlsHint: 'Click an action to assign a new key (Esc cancels; Esc, F3, and F11 are reserved).',
+      controlsHint: 'Click an action to assign a new key (Esc cancels; Esc, Tab, F1–F12, Meta, and CapsLock are reserved).',
       pressKeyHint: 'Press a key...',
-      reservedKeyError: 'System reserved key (Esc, F3, F11). Choose another.',
+      reservedKeyError: 'System reserved key (Esc, Tab, F1–F12, Meta, CapsLock). Choose another.',
       swappedNoticeFmt: 'Key swapped with: {action}',
       resetControls: 'Reset Controls',
       keyActions: {

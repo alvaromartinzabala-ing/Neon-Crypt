@@ -62,7 +62,6 @@ export interface RenderState {
   reticleColor?: ReticleColorId;
   reticleSpread?: number;
   language?: Language;
-  brightness?: number;
   keybinds?: KeyBinds;
 }
 
@@ -3396,7 +3395,7 @@ export function renderEnemyPreview(
 
   const extent =
     enemy.kind === 'boss'
-      ? enemy.radius + 18
+      ? enemy.radius + 22
       : enemy.shieldArc > 0
         ? enemy.radius + 14
         : enemy.radius + 8;
@@ -3773,30 +3772,6 @@ export function renderGameFrame(
     ctx.fillRect(0, 0, vp.width, vp.height);
     ctx.restore();
   }
-
-  applyBrightnessPass(ctx, vp.width, vp.height, state.brightness ?? 1);
-}
-
-function applyBrightnessPass(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  brightness: number
-): void {
-  if (brightness < 0.99) {
-    const dimAlpha = Math.max(0, Math.min(0.55, (1 - brightness) * 1.15));
-    ctx.save();
-    ctx.fillStyle = `rgba(0, 0, 0, ${dimAlpha})`;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-  } else if (brightness > 1.01) {
-    const liftAlpha = Math.max(0, Math.min(0.18, (brightness - 1) * 0.45));
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = `rgba(210, 230, 255, ${liftAlpha})`;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-  }
 }
 
 export function renderTitleBackdrop(
@@ -3805,8 +3780,7 @@ export function renderTitleBackdrop(
   height: number,
   time: number,
   pointerNormX: number,
-  pointerNormY: number,
-  brightness = 1
+  pointerNormY: number
 ): void {
   ctx.save();
   ctx.fillStyle = COLORS.BG;
@@ -3952,5 +3926,4 @@ export function renderTitleBackdrop(
   ctx.fillRect(0, 0, width, height);
 
   ctx.restore();
-  applyBrightnessPass(ctx, width, height, brightness);
 }

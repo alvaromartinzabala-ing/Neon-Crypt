@@ -34,6 +34,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `recordRunResult` now requires reaching and completing Floor 3 (`Nameless`) to award a victory and mark `completed: true`, preserving pre-existing saved records.
 
 ### Fixed
+- Resolved Phase 3 FPS pacing, input, canvas scaling, Bestiary framing, and Electron IPC edge cases:
+  - Decoupled `advanceFpsBudget` pacing accumulator from simulation `stepDt` (`lastStepTimestamp`) in `engine.ts` so `30`/`60`/`120` FPS caps never double-count frame remainder or drift simulation speed.
+  - Scaled fixed Web resolution `<canvas>` to max 16:9 viewport bounds preserving HiDPI `dpr`, moved `brightness` to CSS `<canvas>` filter to preserve pure blacks in Floor 3 Void zones and margins, and recalculated world pointer coordinates on `handleResize`.
+  - Enforced strict integer bounds (`960..7680` × `540..4320`) and minimized restore in `electron/main.cjs` `set-resolution`, tightened `setWindowOpenHandler` to HTTPS `github.com`, and re-applied saved window resolution when exiting fullscreen in `App.tsx`.
+  - Expanded `RESERVED_KEYS` (`Tab`, `F1`–`F12`, `Meta*`, `CapsLock`, `ContextMenu`), ignored editable targets and modifier chords in `input.ts`, prevented repeat/outside-click/focus conflicts in `SettingsModal`, `TitleScreen`, and `ArmoryModal`, widened boss Bestiary preview extent (`radius + 22`), added Eco split (`2×98`) and floor-scaling notes, and displayed secondary Arrow/`Shift` controls dynamically.
 - Resolved Phase 2.5 boss, combat, portal, and UI edge cases:
   - Re-read `Nameless` phase immediately on phase gate transition so arena-shrinking `void_shrink` zones trigger cleanly without stacking prior strips.
   - Cleared `boss-hz-*` hazards on boss defeat and guarded simultaneous player/boss end-phase races (`isEndPending`).

@@ -3650,14 +3650,14 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   }
 
   // FPS budget pacing
-  const t1 = advanceFpsBudget(0, 0.016, 30);
+  const t1 = advanceFpsBudget(0, 0.016, 30, 0);
   assert.equal(t1.shouldStep, false, '30 FPS limiter skips 16ms tick');
-  const t2 = advanceFpsBudget(t1.nextAccumulated, 0.0175, 30);
+  const t2 = advanceFpsBudget(t1.nextAccumulated, 0.0175, 30, t1.nextUnstepped);
   assert.equal(t2.shouldStep, true, '30 FPS limiter steps at >= ~33.3ms');
-  assert.ok(t2.stepDt <= WORLD.MAX_DT && t2.stepDt > 0.03);
-  const tJitter60 = advanceFpsBudget(0, 0.0158, 60);
+  assert.ok(t2.stepDt <= WORLD.MAX_DT && Math.abs(t2.stepDt - 0.0335) < 1e-6);
+  const tJitter60 = advanceFpsBudget(0, 0.0158, 60, 0);
   assert.equal(tJitter60.shouldStep, true, '60 FPS limiter tolerates slight RAF frame jitter');
-  const tUnlimited = advanceFpsBudget(0, 0.004, 0);
+  const tUnlimited = advanceFpsBudget(0, 0.004, 0, 0);
   assert.equal(tUnlimited.shouldStep, true);
 
   // Issue URL builder & desktop Quit visibility check
@@ -3684,6 +3684,193 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   assert.match(parsed.searchParams.get('body') ?? '', /1\.1\.0/);
   assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
   assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
+});
+
+test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded reserved keys block cleanly, and handleResize updates aim + blocks editable/modifier shortcuts', () => {
+  // 1) Decoupled FPS budget maintains zero simulation drift under 59Hz & 144Hz at 30/60 FPS caps
+  const simulateFpsClock = (monitorHz: number, fpsLimit: 30 | 60, totalSeconds: number) => {
+    const wallStep = 1 / monitorHz;
+    const frames = Math.round(totalSeconds * monitorHz);
+    let phaseAccum = 0;
+    let unstepped = 0;
+    let simTotal = 0;
+    let steppedCount = 0;
+    for (let i = 0; i < frames; i++) {
+      const b = advanceFpsBudget(phaseAccum, wallStep, fpsLimit, unstepped);
+      phaseAccum = b.nextAccumulated;
+      unstepped = b.nextUnstepped;
+      if (b.shouldStep) {
+        steppedCount++;
+        simTotal += b.stepDt;
+      }
+    }
+    simTotal += unstepped;
+    return { realTotal: frames * wallStep, simTotal, steppedCount };
+  };
+
+  const cap60At59Hz = simulateFpsClock(59, 60, 5);
+  assert.ok(
+    Math.abs(cap60At59Hz.simTotal - cap60At59Hz.realTotal) < 1e-6,
+    `60 FPS cap at 59 Hz must not speed up physics (${cap60At59Hz.simTotal} vs ${cap60At59Hz.realTotal})`
+  );
+
+  const cap30At144Hz = simulateFpsClock(144, 30, 5);
+  assert.ok(
+    Math.abs(cap30At144Hz.simTotal - cap30At144Hz.realTotal) < 1e-6,
+    `30 FPS cap at 144 Hz must match real clock (${cap30At144Hz.simTotal} vs ${cap30At144Hz.realTotal})`
+  );
+  assert.ok(
+    cap30At144Hz.steppedCount >= 140 && cap30At144Hz.steppedCount <= 165,
+    `Expected ~150 steps in 5s at 30 FPS (got ${cap30At144Hz.steppedCount})`
+  );
+
+  // 2) Expanded reserved keys blocked across rebind & sanitization
+  const blockedSystemKeys = [
+    'Tab',
+    'F1',
+    'F2',
+    'F3',
+    'F4',
+    'F11',
+    'F12',
+    'MetaLeft',
+    'CapsLock',
+    'ContextMenu',
+  ];
+  for (const key of blockedSystemKeys) {
+    const res = rebindKeyAction(DEFAULT_KEYBINDS, 'interact', key);
+    assert.equal(res.ok, false, `${key} must be rejected as reserved`);
+    if (!res.ok) assert.equal(res.reason, 'reserved');
+  }
+  const unsanitized = sanitizeKeyBinds({
+    interact: 'Tab',
+    dash: 'F4',
+    reload: 'MetaLeft',
+    pause: 'CapsLock',
+    mute: 'ContextMenu',
+  });
+  assert.equal(unsanitized.interact, DEFAULT_KEYBINDS.interact);
+  assert.equal(unsanitized.dash, DEFAULT_KEYBINDS.dash);
+  assert.equal(unsanitized.reload, DEFAULT_KEYBINDS.reload);
+  assert.equal(unsanitized.pause, DEFAULT_KEYBINDS.pause);
+  assert.equal(unsanitized.mute, DEFAULT_KEYBINDS.mute);
+
+  // 3) InputController recalculates mouseWorldX/Y on handleResize and ignores editable targets & modifier chords
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevDocument = (globalThis as { document?: unknown }).document;
+
+  Object.defineProperty(globalThis, 'window', {
+    value: {
+      innerWidth: 1280,
+      innerHeight: 720,
+      devicePixelRatio: 2,
+      addEventListener: (ev: string, fn: (e: unknown) => void) => {
+        const list = winListeners.get(ev) ?? [];
+        list.push(fn);
+        winListeners.set(ev, list);
+      },
+      removeEventListener: () => {},
+    },
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'document', {
+    value: {
+      hidden: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  let canvasLogicalW = 0;
+  let canvasDpr = 0;
+  const mockCanvas = {
+    parentElement: null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  } as unknown as HTMLCanvasElement;
+
+  let fpsToggles = 0;
+  let interactCalls = 0;
+  let muteCalls = 0;
+
+  try {
+    const controller = new InputController(mockCanvas, {
+      getPhase: () => 'playing',
+      onUnlockAudio: () => {},
+      onStartRun: () => {},
+      onSelectUpgradeIndex: () => {},
+      onToggleMute: () => { muteCalls++; },
+      onTogglePause: () => {},
+      onSwitchWeapon: () => {},
+      onSelectWeaponSlot: () => {},
+      onReload: () => {},
+      onInteract: () => { interactCalls++; },
+      onDashBuffer: () => {},
+      onResumeFocus: () => {},
+      onResizeCanvas: (w, _h, dpr) => {
+        canvasLogicalW = w;
+        canvasDpr = dpr;
+      },
+      onToggleFps: () => { fpsToggles++; },
+    });
+
+    // Pointer moved to (x=300px, y=180px) -> stored pointerNorm, then switch resolution without another mousemove
+    for (const fn of winListeners.get('mousemove') ?? []) {
+      fn({ clientX: 300, clientY: 180 });
+    }
+    controller.setResolution('1920x1080');
+    assert.equal(canvasLogicalW, 1920);
+    assert.equal(canvasDpr, 2, 'Fixed Web resolution must preserve clamped HiDPI dpr');
+    const vp = controller.viewport;
+    const expectedWorldX = (controller.pointerNormX * vp.width - vp.offsetX) / vp.scale;
+    const expectedWorldY = (controller.pointerNormY * vp.height - vp.offsetY) / vp.scale;
+    assert.ok(
+      Math.abs(controller.mouseWorldX - expectedWorldX) < 1e-4 &&
+      Math.abs(controller.mouseWorldY - expectedWorldY) < 1e-4,
+      'handleResize must immediately recalculate mouseWorldX/Y from pointerNorm'
+    );
+
+    const dispatchKey = (extra: Record<string, unknown>) => {
+      for (const fn of winListeners.get('keydown') ?? []) {
+        fn({
+          code: 'KeyF',
+          repeat: false,
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          preventDefault: () => {},
+          ...extra,
+        });
+      }
+    };
+
+    // Typing inside <input> or <textarea> must not fire F3 or gameplay keys
+    dispatchKey({ code: 'F3', target: { tagName: 'INPUT' } });
+    dispatchKey({ code: 'KeyF', target: { tagName: 'TEXTAREA' } });
+    assert.equal(fpsToggles, 0);
+    assert.equal(interactCalls, 0);
+
+    // Modifier chords (Ctrl+F, Meta+M) must not fire game shortcuts
+    dispatchKey({ code: 'KeyF', ctrlKey: true });
+    dispatchKey({ code: 'KeyM', metaKey: true });
+    dispatchKey({ code: 'KeyF', altKey: true });
+    assert.equal(interactCalls, 0);
+    assert.equal(muteCalls, 0);
+
+    // Clean unmodified presses still fire normally
+    dispatchKey({ code: 'F3' });
+    dispatchKey({ code: 'KeyF' });
+    assert.equal(fpsToggles, 1);
+    assert.equal(interactCalls, 1);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true, writable: true });
+  }
 });
 
 

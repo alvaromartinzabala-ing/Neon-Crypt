@@ -54,6 +54,7 @@ export function SettingsModal({
       if (listeningAction) {
         e.preventDefault();
         e.stopPropagation();
+        if (e.repeat) return;
         if (e.code === 'Escape') {
           setListeningAction(null);
           onPlayClick();
@@ -86,9 +87,26 @@ export function SettingsModal({
         onClose();
       }
     };
+    const handlePointerCancel = (e: PointerEvent) => {
+      if (!listeningAction) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target?.closest('[data-keybind-action]')) {
+        setListeningAction(null);
+        setBindNotice(null);
+      }
+    };
+    const handleBlurCancel = () => {
+      if (listeningAction) {
+        setListeningAction(null);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('pointerdown', handlePointerCancel, true);
+    window.addEventListener('blur', handleBlurCancel);
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('pointerdown', handlePointerCancel, true);
+      window.removeEventListener('blur', handleBlurCancel);
     };
   }, [open, listeningAction, settings.language, settings.keybinds, onUpdate, onPlayClick, onClose]);
 

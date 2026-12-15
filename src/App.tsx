@@ -80,6 +80,12 @@ export default function App() {
         if (cur && cur.fullscreen !== fs) {
           engineRef.current?.updateSettings({ fullscreen: fs });
         }
+        if (!fs && cur) {
+          const targetRes = parseResolutionPreset(cur.resolution);
+          if (targetRes) {
+            void desktop.setWindowResolution(targetRes.width, targetRes.height);
+          }
+        }
       });
     }
 
@@ -173,10 +179,17 @@ export default function App() {
   }, []);
 
   const applyFullscreenChange = useCallback((next: boolean) => {
-    engineRef.current?.updateSettings({ fullscreen: next });
+    const updated = engineRef.current?.updateSettings({ fullscreen: next });
     const desktop = window.neonCryptDesktop;
     if (desktop?.isDesktop) {
-      void desktop.setFullscreen(next);
+      void desktop.setFullscreen(next).then((effectiveFs) => {
+        if (!effectiveFs && updated) {
+          const target = parseResolutionPreset(updated.resolution);
+          if (target) {
+            void desktop.setWindowResolution(target.width, target.height);
+          }
+        }
+      });
       return;
     }
     if (next) {
@@ -237,9 +250,20 @@ export default function App() {
   const settings = hud?.settings ?? DEFAULT_SETTINGS;
   const records = hud?.records ?? DEFAULT_RECORDS;
   const hasFixedWebRes = !window.neonCryptDesktop?.isDesktop && settings.resolution !== 'auto';
+  const canvasFilter =
+    Math.abs(settings.brightness - 1) > 0.005 ? `brightness(${settings.brightness})` : undefined;
+  const canvasStyle: React.CSSProperties | undefined = hasFixedWebRes
+    ? {
+        width: 'min(100vw, calc(100vh * 16 / 9))',
+        height: 'min(100vh, calc(100vw * 9 / 16))',
+        filter: canvasFilter,
+      }
+    : canvasFilter
+      ? { filter: canvasFilter }
+      : undefined;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#090b10]">
+    <div className="relative w-screen h-screen overflow-hidden bg-[#000000]">
       {/* Isolated Canvas mount */}
       <div
         className={`w-full h-full flex items-center justify-center ${
@@ -249,11 +273,8 @@ export default function App() {
         <canvas
           ref={canvasRef}
           data-testid="game-canvas"
-          className={
-            hasFixedWebRes
-              ? 'block max-w-full max-h-full w-auto h-auto aspect-video shadow-2xl'
-              : 'block w-full h-full'
-          }
+          style={canvasStyle}
+          className={hasFixedWebRes ? 'block shadow-2xl' : 'block w-full h-full'}
         />
       </div>
 

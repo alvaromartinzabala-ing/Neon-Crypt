@@ -14,30 +14,38 @@ import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgr
 import { cycleWeaponIndex, equipOrReplaceSpecialWeapon, WEAPON_CATALOG } from './weapons';
 
 export function advanceFpsBudget(
-  accumulatedSeconds: number,
+  phaseAccumSeconds: number,
   rawElapsedSeconds: number,
-  fpsLimit: FpsLimit
-): { shouldStep: boolean; nextAccumulated: number; stepDt: number } {
+  fpsLimit: FpsLimit,
+  unsteppedSeconds = 0
+): { shouldStep: boolean; nextAccumulated: number; nextUnstepped: number; stepDt: number } {
   const clampedRaw = Math.max(0, Math.min(rawElapsedSeconds, 0.1));
+  const totalUnstepped = unsteppedSeconds + clampedRaw;
   if (fpsLimit <= 0) {
     return {
       shouldStep: true,
       nextAccumulated: 0,
-      stepDt: Math.min(clampedRaw, WORLD.MAX_DT),
+      nextUnstepped: 0,
+      stepDt: Math.min(totalUnstepped, WORLD.MAX_DT),
     };
   }
   const minInterval = 1 / fpsLimit;
-  const total = accumulatedSeconds + clampedRaw;
+  const total = phaseAccumSeconds + clampedRaw;
   const jitterMargin = Math.min(0.0015, minInterval * 0.08);
   if (total + jitterMargin < minInterval) {
-    return { shouldStep: false, nextAccumulated: total, stepDt: 0 };
+    return {
+      shouldStep: false,
+      nextAccumulated: total,
+      nextUnstepped: totalUnstepped,
+      stepDt: 0,
+    };
   }
-  const stepDt = Math.min(total, WORLD.MAX_DT);
   const remainder = Math.max(0, total - minInterval);
   return {
     shouldStep: true,
-    nextAccumulated: Math.min(remainder, minInterval * 0.5),
-    stepDt,
+    nextAccumulated: remainder >= minInterval ? remainder % minInterval : remainder,
+    nextUnstepped: 0,
+    stepDt: Math.min(totalUnstepped, WORLD.MAX_DT),
   };
 }
 
@@ -50,6 +58,7 @@ export class GameEngine {
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
+  private lastStepTimestamp = 0;
   private fpsAccumSeconds = 0;
   private elapsedTime = 0;
   private hudEmitAccum = 0;
@@ -441,7 +450,9 @@ export class GameEngine {
         this.pauseIfPlaying();
       },
       onResumeFocus: () => {
-        this.lastTimestamp = performance.now();
+        const now = performance.now();
+        this.lastTimestamp = now;
+        this.lastStepTimestamp = now;
         this.fpsAccumSeconds = 0;
       },
       onResizeCanvas: (width, height, dpr) => {
@@ -519,7 +530,9 @@ export class GameEngine {
 
   public startLoop(): void {
     if (this.rafId !== null) return;
-    this.lastTimestamp = performance.now();
+    const nowInit = performance.now();
+    this.lastTimestamp = nowInit;
+    this.lastStepTimestamp = nowInit;
     this.fpsAccumSeconds = 0;
     const tick = (now: number) => {
       const rawDt = Math.max(0, (now - this.lastTimestamp) / 1000);
@@ -528,12 +541,15 @@ export class GameEngine {
       this.fpsAccumSeconds = budget.nextAccumulated;
 
       if (budget.shouldStep) {
-        const measured = this.fpsTracker.recordFrame(budget.stepDt);
+        const elapsedSinceStep = Math.max(0, (now - this.lastStepTimestamp) / 1000);
+        this.lastStepTimestamp = now;
+        const measured = this.fpsTracker.recordFrame(elapsedSinceStep);
         if (measured !== null && measured !== this.currentFps) {
           this.currentFps = measured;
           if (this.settings.showFps) this.emitHud();
         }
-        this.update(budget.stepDt);
+        const stepDt = Math.min(elapsedSinceStep, WORLD.MAX_DT);
+        this.update(stepDt);
         this.render();
       }
       this.rafId = window.requestAnimationFrame(tick);
@@ -567,7 +583,10 @@ export class GameEngine {
     this.roomTransitionAlpha = 0.65;
 
     this.phase = 'playing';
-    this.lastTimestamp = performance.now();
+    const startTs = performance.now();
+    this.lastTimestamp = startTs;
+    this.lastStepTimestamp = startTs;
+    this.fpsAccumSeconds = 0;
     this.showBanner(getLocalizedFloor(1, this.settings.language).banner, 'gold', 2.4);
     this.syncBodyState();
     this.emitHud();
@@ -615,7 +634,10 @@ export class GameEngine {
     this.syncSharedContexts();
     this.roomTransitionAlpha = 0.65;
     this.phase = 'playing';
-    this.lastTimestamp = performance.now();
+    const devStartTs = performance.now();
+    this.lastTimestamp = devStartTs;
+    this.lastStepTimestamp = devStartTs;
+    this.fpsAccumSeconds = 0;
     this.showBanner(getLocalizedFloor(floor, this.settings.language).banner, 'gold', 2.4);
     this.syncBodyState();
     this.emitHud();
@@ -652,7 +674,10 @@ export class GameEngine {
       this.phase = 'paused';
     } else if (this.phase === 'paused') {
       this.clearInputs();
-      this.lastTimestamp = performance.now();
+      const resumeTs = performance.now();
+      this.lastTimestamp = resumeTs;
+      this.lastStepTimestamp = resumeTs;
+      this.fpsAccumSeconds = 0;
       this.phase = 'playing';
     } else {
       return;
@@ -1295,8 +1320,7 @@ export class GameEngine {
         this.input.viewport.height,
         this.elapsedTime,
         this.input.pointerNormX,
-        this.input.pointerNormY,
-        this.settings.brightness
+        this.input.pointerNormY
       );
       return;
     }
@@ -1346,7 +1370,6 @@ export class GameEngine {
       lowHpPulse: this.player.stats.hp <= 2 ? 0.55 + Math.sin(this.elapsedTime * 7) * 0.45 : 0,
       floorNumber: this.floor.floorNumber,
       floorTheme: this.floor.theme,
-      brightness: this.settings.brightness,
       keybinds: this.settings.keybinds,
     });
   }
