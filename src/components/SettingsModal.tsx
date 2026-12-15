@@ -17,10 +17,22 @@ import {
   ScreenShakePreset,
 } from '../game/settings';
 import { getStrings } from '../game/i18n';
+import { getAppVersion } from '../game/issueReport';
+import {
+  formatAppVersion,
+  resolveUpdaterPresentation,
+  shouldShowDesktopUpdater,
+  UpdateStateSnapshot,
+} from '../game/updater';
 
 interface SettingsModalProps {
   open: boolean;
   settings: GameSettings;
+  appVersion?: string;
+  updateState?: UpdateStateSnapshot;
+  inActiveRun?: boolean;
+  onCheckUpdates?: () => void;
+  onInstallUpdate?: () => void;
   onUpdate: (partial: Partial<GameSettings>) => void;
   onToggleFullscreen?: (next: boolean) => void;
   onReset: () => void;
@@ -33,6 +45,11 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   settings,
+  appVersion,
+  updateState,
+  inActiveRun = false,
+  onCheckUpdates,
+  onInstallUpdate,
   onUpdate,
   onToggleFullscreen,
   onReset,
@@ -43,6 +60,20 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [listeningAction, setListeningAction] = React.useState<KeyAction | null>(null);
   const [bindNotice, setBindNotice] = React.useState<{ tone: 'error' | 'info'; text: string } | null>(null);
+  const [confirmInstall, setConfirmInstall] = React.useState(false);
+  const confirmBoxRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open || !inActiveRun || updateState?.status !== 'downloaded') {
+      setConfirmInstall(false);
+    }
+  }, [open, inActiveRun, updateState?.status]);
+
+  React.useEffect(() => {
+    if (confirmInstall) {
+      confirmBoxRef.current?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+    }
+  }, [confirmInstall]);
 
   React.useEffect(() => {
     if (!open) {
@@ -112,7 +143,17 @@ export function SettingsModal({
 
   if (!open) return null;
 
-  const t = getStrings(settings.language).settings;
+  const fullStrings = getStrings(settings.language);
+  const t = fullStrings.settings;
+  const updaterStrings = fullStrings.updater;
+  const resolvedVersion = formatAppVersion(
+    appVersion ?? updateState?.currentVersion ?? getAppVersion()
+  );
+  const showDesktopUpdater = shouldShowDesktopUpdater() && updateState !== undefined;
+  const updaterUi =
+    showDesktopUpdater && updateState
+      ? resolveUpdaterPresentation(updateState, updaterStrings, false)
+      : null;
 
   const handleMasterChange = (val: number) => {
     onUpdate({ masterVolume: val });
@@ -162,6 +203,12 @@ export function SettingsModal({
             <h2 className="text-xl font-bold tracking-wider font-display uppercase text-sky-400">
               {t.title}
             </h2>
+            <span
+              data-testid="settings-version-badge"
+              className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700/70 font-mono text-[11px] font-bold text-cyan-300"
+            >
+              {resolvedVersion}
+            </span>
           </div>
           <button
             type="button"
@@ -821,6 +868,134 @@ export function SettingsModal({
               })}
             </div>
           </div>
+
+          {showDesktopUpdater && updaterUi && (
+            <div
+              className="space-y-3 pt-2 border-t border-slate-800/80"
+              data-testid="settings-updates-section"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+                  {updaterStrings.sectionTitle}
+                </div>
+                <span className="font-mono text-xs text-slate-400">
+                  {updaterStrings.currentVersionLabel}:{' '}
+                  <strong className="text-cyan-300">{resolvedVersion}</strong>
+                </span>
+              </div>
+
+              <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs font-mono">
+                    {updaterUi.statusText ? (
+                      <span
+                        data-testid="settings-updater-status"
+                        className={
+                          updaterUi.tone === 'error'
+                            ? 'text-rose-300'
+                            : updaterUi.tone === 'ready' || updaterUi.tone === 'uptodate'
+                              ? 'text-emerald-300'
+                              : updaterUi.tone === 'unavailable'
+                                ? 'text-slate-400'
+                                : 'text-sky-200'
+                        }
+                      >
+                        {updaterUi.statusText}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">{resolvedVersion}</span>
+                    )}
+                  </div>
+
+                  {updaterUi.actionKind === 'check' && (
+                    <button
+                      type="button"
+                      data-testid="settings-updater-check-btn"
+                      onMouseEnter={onPlayHover}
+                      onClick={() => {
+                        onPlayClick();
+                        onCheckUpdates?.();
+                      }}
+                      className="py-1.5 px-3.5 rounded text-xs font-mono font-semibold text-cyan-200 bg-cyan-500/15 border border-cyan-500/40 hover:bg-cyan-500/25 hover:border-cyan-400 transition-all cursor-pointer"
+                    >
+                      {updaterUi.actionLabel}
+                    </button>
+                  )}
+
+                  {updaterUi.actionKind === 'install' && (
+                    <button
+                      type="button"
+                      data-testid="settings-updater-install-btn"
+                      onMouseEnter={onPlayHover}
+                      onClick={() => {
+                        onPlayClick();
+                        if (inActiveRun) {
+                          setConfirmInstall(true);
+                        } else {
+                          onInstallUpdate?.();
+                        }
+                      }}
+                      className="py-1.5 px-4 rounded text-xs font-mono font-bold text-emerald-100 bg-emerald-500/25 border border-emerald-400/70 hover:bg-emerald-500/35 shadow-[0_0_14px_rgba(16,185,129,0.25)] transition-all cursor-pointer"
+                    >
+                      {updaterUi.actionLabel}
+                    </button>
+                  )}
+                </div>
+
+                {updaterUi.progressPct !== null && updaterUi.tone === 'downloading' && (
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={updaterUi.progressPct}
+                    className="w-full h-2 rounded-full bg-slate-800 overflow-hidden"
+                  >
+                    <div
+                      className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200"
+                      style={{ width: `${updaterUi.progressPct}%` }}
+                    />
+                  </div>
+                )}
+
+                {confirmInstall && inActiveRun && updaterUi.actionKind === 'install' && (
+                  <div
+                    ref={confirmBoxRef}
+                    data-testid="settings-updater-confirm"
+                    className="p-2.5 rounded border border-amber-500/50 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <span className="text-xs text-amber-200 font-medium">
+                      {updaterStrings.confirmRunWarning}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onMouseEnter={onPlayHover}
+                        onClick={() => {
+                          onPlayClick();
+                          setConfirmInstall(false);
+                        }}
+                        className="py-1 px-2.5 rounded text-[11px] font-mono text-slate-300 bg-slate-900 border border-slate-700 hover:border-slate-500 transition-colors cursor-pointer"
+                      >
+                        {updaterStrings.cancelConfirm}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="settings-updater-confirm-btn"
+                        onMouseEnter={onPlayHover}
+                        onClick={() => {
+                          onPlayClick();
+                          onInstallUpdate?.();
+                        }}
+                        className="py-1 px-3 rounded text-[11px] font-mono font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 transition-colors cursor-pointer"
+                      >
+                        {updaterStrings.confirmRestart}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer */}

@@ -1,3 +1,5 @@
+import type { UpdateStateSnapshot } from '../game/updater';
+
 export interface DesktopSystemInfo {
   appVersion: string;
   electronVersion: string;
@@ -13,7 +15,13 @@ export interface NeonCryptDesktopAPI {
   onFullscreenChange: (callback: (fullscreen: boolean) => void) => () => void;
   setWindowResolution: (width: number, height: number) => Promise<boolean>;
   getSystemInfo: () => Promise<DesktopSystemInfo>;
+  getUpdateState: () => Promise<UpdateStateSnapshot>;
+  checkForUpdates: () => Promise<UpdateStateSnapshot>;
+  installUpdate: () => Promise<boolean>;
+  onUpdateStateChange: (cb: (state: UpdateStateSnapshot) => void) => () => void;
 }
+
+export type NeonCryptDesktopApi = NeonCryptDesktopAPI;
 
 declare global {
   const __APP_VERSION__: string | undefined;

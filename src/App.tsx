@@ -8,7 +8,15 @@ import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
+import { getAppVersion, isDesktopApp } from './game/issueReport';
 import { DEFAULT_RECORDS, DEFAULT_SETTINGS, GameSettings, parseResolutionPreset } from './game/settings';
+import {
+  canCheckForUpdates,
+  createInitialUpdateState,
+  sanitizeUpdateSnapshot,
+  shouldApplyUpdateSnapshot,
+  UpdateStateSnapshot,
+} from './game/updater';
 import type { FloorNumber, HudSnapshot, UpgradeId } from './game/types';
 
 export default function App() {
@@ -18,6 +26,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateStateSnapshot>(() =>
+    createInitialUpdateState(getAppVersion())
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -102,6 +113,38 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const desktop = window.neonCryptDesktop;
+    if (!desktop?.isDesktop) return;
+    let active = true;
+    const fallbackVersion = getAppVersion();
+
+    const unsubscribe =
+      typeof desktop.onUpdateStateChange === 'function'
+        ? desktop.onUpdateStateChange((snap) => {
+            if (!active) return;
+            const next = sanitizeUpdateSnapshot(snap, fallbackVersion);
+            setUpdateState((prev) => (shouldApplyUpdateSnapshot(prev, next) ? next : prev));
+          })
+        : undefined;
+
+    if (typeof desktop.getUpdateState === 'function') {
+      void desktop
+        .getUpdateState()
+        .then((snap) => {
+          if (!active) return;
+          const next = sanitizeUpdateSnapshot(snap, fallbackVersion);
+          setUpdateState((prev) => (shouldApplyUpdateSnapshot(prev, next) ? next : prev));
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
   const handleStartNewRun = useCallback(() => {
     setSettingsOpen(false);
     setArmoryOpen(false);
@@ -178,6 +221,28 @@ export default function App() {
     void window.neonCryptDesktop?.quit();
   }, []);
 
+  const handleCheckUpdates = useCallback(() => {
+    const desktop = window.neonCryptDesktop;
+    if (!desktop?.isDesktop || typeof desktop.checkForUpdates !== 'function') return;
+    const fallbackVersion = getAppVersion();
+    setUpdateState((prev) =>
+      canCheckForUpdates(prev) ? { ...prev, status: 'checking', errorMessage: null } : prev
+    );
+    void desktop
+      .checkForUpdates()
+      .then((snap) => {
+        const next = sanitizeUpdateSnapshot(snap, fallbackVersion);
+        setUpdateState((prev) => (shouldApplyUpdateSnapshot(prev, next) ? next : prev));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleInstallUpdate = useCallback(() => {
+    const desktop = window.neonCryptDesktop;
+    if (!desktop?.isDesktop || typeof desktop.installUpdate !== 'function') return;
+    void desktop.installUpdate().catch(() => false);
+  }, []);
+
   const applyFullscreenChange = useCallback((next: boolean) => {
     const updated = engineRef.current?.updateSettings({ fullscreen: next });
     const desktop = window.neonCryptDesktop;
@@ -247,9 +312,13 @@ export default function App() {
   }, []);
 
   const isPlaying = hud?.phase === 'playing';
+  const inActiveRun =
+    hud !== null && (hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'upgrade');
+  const desktopMode = isDesktopApp();
+  const displayAppVersion = desktopMode ? updateState.currentVersion : getAppVersion();
   const settings = hud?.settings ?? DEFAULT_SETTINGS;
   const records = hud?.records ?? DEFAULT_RECORDS;
-  const hasFixedWebRes = !window.neonCryptDesktop?.isDesktop && settings.resolution !== 'auto';
+  const hasFixedWebRes = !desktopMode && settings.resolution !== 'auto';
   const canvasFilter =
     Math.abs(settings.brightness - 1) > 0.005 ? `brightness(${settings.brightness})` : undefined;
   const canvasStyle: React.CSSProperties | undefined = hasFixedWebRes
@@ -287,6 +356,10 @@ export default function App() {
           onOpenArmory={handleOpenArmory}
           onOpenReportIssue={handleOpenReportIssue}
           onQuitDesktop={handleQuitDesktop}
+          appVersion={displayAppVersion}
+          updateState={desktopMode ? updateState : undefined}
+          onCheckUpdates={desktopMode ? handleCheckUpdates : undefined}
+          onInstallUpdate={desktopMode ? handleInstallUpdate : undefined}
           settings={settings}
           records={records}
           modalOpen={settingsOpen || armoryOpen || reportOpen}
@@ -351,6 +424,11 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        appVersion={displayAppVersion}
+        updateState={desktopMode ? updateState : undefined}
+        inActiveRun={inActiveRun}
+        onCheckUpdates={desktopMode ? handleCheckUpdates : undefined}
+        onInstallUpdate={desktopMode ? handleInstallUpdate : undefined}
         onUpdate={handleUpdateSettings}
         onToggleFullscreen={applyFullscreenChange}
         onReset={handleResetSettings}

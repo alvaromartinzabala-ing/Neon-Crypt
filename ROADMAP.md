@@ -80,8 +80,8 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 ---
 
-## Fase 4 — Botón de actualizar (estilo Discord)
+## Fase 4 — Botón de actualizar (estilo Discord) (implementada)
 
-- **Seguridad Electron (`electron/`):** Implementar `preload` con `contextBridge` e IPC sin activar `nodeIntegration`.
-- **Actualizador en UI:** Botón "Buscar actualizaciones" con estados (`buscando`, `al día`, `descargando` con porcentaje, `listo`). Al pulsar "Actualizar", reinicia e instala la actualización. Mostrar la versión actual. Ocultar todo el flujo en la versión web.
-- **Versión:** Subir la versión en `package.json` (y archivos relacionados) a `1.2.0` sin crear aún el tag git.
+- [x] **Seguridad Electron (`electron/`):** Implementar `preload` con `contextBridge` e IPC sin activar `nodeIntegration`.
+- [x] **Actualizador en UI:** Botón "Buscar actualizaciones" con estados (`buscando`, `al día`, `descargando` con porcentaje, `listo`). Al pulsar "Actualizar", reinicia e instala la actualización. Mostrar la versión actual. Ocultar todo el flujo en la versión web.
+- [x] **Versión:** Subir la versión en `package.json` (y archivos relacionados) a `1.2.0` (pendiente crear y publicar el tag git `v1.2.0` tras fusionar el PR).

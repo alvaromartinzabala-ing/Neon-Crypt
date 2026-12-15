@@ -18,4 +18,17 @@ contextBridge.exposeInMainWorld('neonCryptDesktop', Object.freeze({
   setWindowResolution: (width, height) =>
     ipcRenderer.invoke('neon-crypt:set-resolution', { width, height }),
   getSystemInfo: () => ipcRenderer.invoke('neon-crypt:get-system-info'),
+  getUpdateState: () => ipcRenderer.invoke('neon-crypt:get-update-state'),
+  checkForUpdates: () => ipcRenderer.invoke('neon-crypt:check-updates'),
+  installUpdate: () => ipcRenderer.invoke('neon-crypt:install-update'),
+  onUpdateStateChange: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, state) => {
+      callback(state);
+    };
+    ipcRenderer.on('neon-crypt:update-state', listener);
+    return () => {
+      ipcRenderer.removeListener('neon-crypt:update-state', listener);
+    };
+  },
 }));

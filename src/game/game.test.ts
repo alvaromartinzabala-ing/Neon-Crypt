@@ -1,9 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { SettingsModal } from '../components/SettingsModal';
 import { ProceduralAudio } from './audio';
 import { advanceFpsBudget, GameEngine } from './engine';
 import { InputController } from './input';
-import { buildGitHubIssueUrl, isDesktopApp } from './issueReport';
+import { buildGitHubIssueUrl, getAppVersion, isDesktopApp } from './issueReport';
+import {
+  canCheckForUpdates,
+  canInstallUpdate,
+  clampUpdateProgress,
+  createInitialUpdateState,
+  DEFAULT_APP_VERSION,
+  formatAppVersion,
+  resolveUpdaterPresentation,
+  resolveUpdaterUnavailableReason,
+  sanitizeUpdateErrorMessage,
+  sanitizeUpdateSnapshot,
+  shouldApplyUpdateSnapshot,
+  shouldShowDesktopUpdater,
+  UpdateStateSnapshot,
+} from './updater';
 import {
   CombatContext,
   damageEnemy,
@@ -3669,7 +3688,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
     category: 'controls',
     summary: 'Custom keybind test',
     steps: '1. Open Settings\n2. Rebind dash',
-    appVersion: '1.1.0',
+    appVersion: '1.2.0',
     environmentLabel: 'Desktop (linux/x64, Electron 45.7.0)',
     resolution: '1600x900',
     viewportSize: '1600x900',
@@ -3681,7 +3700,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   assert.equal(`${parsed.origin}${parsed.pathname}`, 'https://github.com/alvaromartinzabala-ing/Neon-Crypt/issues/new');
   assert.equal(parsed.searchParams.get('labels'), 'ui');
   assert.match(parsed.searchParams.get('title') ?? '', /Custom keybind test/);
-  assert.match(parsed.searchParams.get('body') ?? '', /1\.1\.0/);
+  assert.match(parsed.searchParams.get('body') ?? '', /1\.2\.0/);
   assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
   assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
 });
@@ -3871,6 +3890,207 @@ test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded 
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
     Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true, writable: true });
   }
+});
+
+test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and conditional desktop-only UI rendering', () => {
+  // 1) Progress clamping, error sanitization & snapshot validation
+  assert.equal(clampUpdateProgress(-15), 0);
+  assert.equal(clampUpdateProgress(42.4), 42);
+  assert.equal(clampUpdateProgress(145.9), 100);
+  assert.equal(clampUpdateProgress(Number.NaN), null);
+  assert.equal(sanitizeUpdateErrorMessage('  ERR_NET: timeout\n  at stackLine:42  '), 'ERR_NET: timeout');
+  assert.ok((sanitizeUpdateErrorMessage('x'.repeat(200), 60) ?? '').length <= 60);
+
+  const init = createInitialUpdateState();
+  assert.equal(init.status, 'idle');
+  assert.equal(init.currentVersion, '1.2.0');
+  assert.equal(formatAppVersion('1.2.0'), 'v1.2.0');
+  assert.equal(formatAppVersion(' V1.2.0 '), 'v1.2.0');
+  assert.equal(formatAppVersion(''), 'v1.2.0');
+
+  const malformed = sanitizeUpdateSnapshot(null, '1.2.0');
+  assert.equal(malformed.status, 'idle');
+  assert.equal(malformed.currentVersion, '1.2.0');
+
+  const dl = sanitizeUpdateSnapshot({
+    status: 'downloading',
+    currentVersion: 'v1.2.0',
+    targetVersion: 'v1.2.1',
+    progress: 132.4,
+    errorMessage: 'should clear',
+    checkedAt: 123456,
+  });
+  assert.equal(dl.status, 'downloading');
+  assert.equal(dl.currentVersion, '1.2.0');
+  assert.equal(dl.targetVersion, '1.2.1');
+  assert.equal(dl.progress, 100);
+  assert.equal(dl.errorMessage, null);
+
+  const errSnap = sanitizeUpdateSnapshot({
+    status: 'error',
+    currentVersion: '1.2.0',
+    errorMessage: 'Network offline\nError: ECONNRESET',
+    progress: 50,
+  });
+  assert.equal(errSnap.status, 'error');
+  assert.equal(errSnap.progress, null);
+  assert.equal(errSnap.errorMessage, 'Network offline');
+
+  const unavailSnap = sanitizeUpdateSnapshot({
+    status: 'unavailable',
+    reason: 'not-appimage',
+  });
+  assert.equal(unavailSnap.status, 'unavailable');
+  assert.equal(unavailSnap.reason, 'not-appimage');
+
+  // 2) State capability guards & environment availability
+  assert.equal(canCheckForUpdates(createInitialUpdateState()), true);
+  assert.equal(canCheckForUpdates(sanitizeUpdateSnapshot({ status: 'not-available' })), true);
+  assert.equal(canCheckForUpdates(sanitizeUpdateSnapshot({ status: 'error' })), true);
+  assert.equal(canCheckForUpdates(sanitizeUpdateSnapshot({ status: 'checking' })), false);
+  assert.equal(canCheckForUpdates(sanitizeUpdateSnapshot({ status: 'downloading' })), false);
+  assert.equal(canCheckForUpdates(sanitizeUpdateSnapshot({ status: 'downloaded' })), false);
+  assert.equal(canCheckForUpdates(unavailSnap), false);
+
+  assert.equal(canInstallUpdate(sanitizeUpdateSnapshot({ status: 'downloaded' })), true);
+  assert.equal(canInstallUpdate(dl), false);
+  assert.equal(canInstallUpdate(errSnap), false);
+
+  assert.equal(resolveUpdaterUnavailableReason({ isPackaged: false, platform: 'linux', envAppImage: '/app/x.AppImage' }), 'dev');
+  assert.equal(resolveUpdaterUnavailableReason({ isPackaged: true, platform: 'linux', envAppImage: '' }), 'not-appimage');
+  assert.equal(resolveUpdaterUnavailableReason({ isPackaged: true, platform: 'linux', envAppImage: '/tmp/Neon.AppImage' }), null);
+  assert.equal(resolveUpdaterUnavailableReason({ isPackaged: true, platform: 'win32', envAppImage: null }), null);
+
+  // 3) Localized presentation helper (ES & EN)
+  const esCopy = getStrings('es').updater;
+  const enCopy = getStrings('en').updater;
+  const dlUiEs = resolveUpdaterPresentation(
+    sanitizeUpdateSnapshot({ status: 'downloading', targetVersion: '1.3.0', progress: 42 }),
+    esCopy,
+    true
+  );
+  assert.equal(dlUiEs.tone, 'downloading');
+  assert.equal(dlUiEs.progressPct, 42);
+  assert.match(dlUiEs.statusText ?? '', /v1\.3\.0.*42%/);
+
+  const readyUiEn = resolveUpdaterPresentation(
+    sanitizeUpdateSnapshot({ status: 'downloaded', targetVersion: '1.3.0' }),
+    enCopy,
+    false
+  );
+  assert.equal(readyUiEn.actionKind, 'install');
+  assert.equal(readyUiEn.actionLabel, 'Update to v1.3.0');
+
+  // 4) Version coherence with package.json (1.2.0) and Electron security flags preserved
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  };
+  assert.equal(pkg.version, '1.2.0');
+  assert.equal(DEFAULT_APP_VERSION, pkg.version);
+  assert.equal(getAppVersion(), pkg.version);
+
+  const mainSource = readFileSync(new URL('../../electron/main.cjs', import.meta.url), 'utf8');
+  assert.match(mainSource, /contextIsolation:\s*true/);
+  assert.match(mainSource, /nodeIntegration:\s*false/);
+  assert.match(mainSource, /sandbox:\s*true/);
+
+  // 5) Conditional DOM & helper visibility: Web shows version v1.2.0 only; Desktop renders updater controls
+  assert.equal(shouldShowDesktopUpdater(undefined), false);
+  assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: undefined }), false);
+  assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: { isDesktop: true } }), true);
+
+  const titleSource = readFileSync(new URL('../components/TitleScreen.tsx', import.meta.url), 'utf8');
+  assert.match(titleSource, /shouldShowDesktopUpdater\(\) && updateState !== undefined/);
+  assert.match(titleSource, /data-testid="title-version-badge"/);
+
+  const noop = () => {};
+  const prevWindow = globalThis.window;
+  try {
+    Object.defineProperty(globalThis, 'window', { value: undefined, configurable: true, writable: true });
+
+    const webSettingsHtml = renderToStaticMarkup(
+      createElement(SettingsModal, {
+        open: true,
+        settings: DEFAULT_SETTINGS,
+        appVersion: '1.2.0',
+        onUpdate: noop,
+        onReset: noop,
+        onClose: noop,
+        onPlayHover: noop,
+        onPlayClick: noop,
+        onPlaySample: noop,
+      })
+    );
+    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v1\.2\.0</);
+    assert.doesNotMatch(webSettingsHtml, /settings-updates-section/);
+
+    const downloadedState: UpdateStateSnapshot = sanitizeUpdateSnapshot({
+      status: 'downloaded',
+      currentVersion: '1.2.0',
+      targetVersion: '1.2.1',
+    });
+    Object.defineProperty(globalThis, 'window', {
+      value: { neonCryptDesktop: { isDesktop: true } },
+      configurable: true,
+      writable: true,
+    });
+
+    const desktopSettingsHtml = renderToStaticMarkup(
+      createElement(SettingsModal, {
+        open: true,
+        settings: DEFAULT_SETTINGS,
+        appVersion: '1.2.0',
+        updateState: downloadedState,
+        inActiveRun: true,
+        onCheckUpdates: noop,
+        onInstallUpdate: noop,
+        onUpdate: noop,
+        onReset: noop,
+        onClose: noop,
+        onPlayHover: noop,
+        onPlayClick: noop,
+        onPlaySample: noop,
+      })
+    );
+    assert.match(desktopSettingsHtml, /settings-updates-section/);
+    assert.match(desktopSettingsHtml, /settings-updater-install-btn/);
+    assert.match(desktopSettingsHtml, /Actualizar a v1\.2\.1/);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
+  }
+});
+
+test('Phase 4 audit regression: monotonic revision guards stale snapshots and main.cjs cleans interval/quitAndInstall safely', () => {
+  const rev0 = createInitialUpdateState();
+  const rev0Incoming = sanitizeUpdateSnapshot({ revision: 0, status: 'checking' });
+  const rev3Downloading = sanitizeUpdateSnapshot({
+    revision: 3,
+    status: 'downloading',
+    targetVersion: '1.2.1',
+    progress: 65,
+  });
+  const rev1Stale = sanitizeUpdateSnapshot({
+    revision: 1,
+    status: 'checking',
+  });
+  const rev4Downloaded = sanitizeUpdateSnapshot({
+    revision: 4,
+    status: 'downloaded',
+    targetVersion: '1.2.1',
+  });
+  const negativeRev = sanitizeUpdateSnapshot({ revision: -5, status: 'error', errorMessage: 'old' });
+
+  assert.equal(rev0.revision, 0);
+  assert.equal(negativeRev.revision, 0);
+  assert.equal(shouldApplyUpdateSnapshot(rev0, rev0Incoming), true, 'Equal baseline revision 0 is accepted');
+  assert.equal(shouldApplyUpdateSnapshot(rev0Incoming, rev3Downloading), true, 'Higher revision advances state');
+  assert.equal(shouldApplyUpdateSnapshot(rev3Downloading, rev1Stale), false, 'Stale lower revision must be discarded');
+  assert.equal(shouldApplyUpdateSnapshot(rev3Downloading, negativeRev), false, 'Clamped old revision must not overwrite newer state');
+  assert.equal(shouldApplyUpdateSnapshot(rev3Downloading, rev4Downloaded), true, 'Newer downloaded revision overrides downloading state');
+
+  const mainSource = readFileSync(new URL('../../electron/main.cjs', import.meta.url), 'utf8');
+  assert.match(mainSource, /before-quit[\s\S]*clearInterval\(updateCheckInterval\)/);
+  assert.match(mainSource, /try\s*\{\s*autoUpdater\.quitAndInstall\(false,\s*true\);\s*\}\s*catch/);
 });
 
 
