@@ -84,4 +84,10 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 - [x] **Seguridad Electron (`electron/`):** Implementar `preload` con `contextBridge` e IPC sin activar `nodeIntegration`.
 - [x] **Actualizador en UI:** Botón "Buscar actualizaciones" con estados (`buscando`, `al día`, `descargando` con porcentaje, `listo`). Al pulsar "Actualizar", reinicia e instala la actualización. Mostrar la versión actual. Ocultar todo el flujo en la versión web.
-- [x] **Versión:** Subir la versión en `package.json` (y archivos relacionados) a `1.2.0` (pendiente crear y publicar el tag git `v1.2.0` tras fusionar el PR).
+- [x] **Versión y lanzamiento:** Subida de versión a `1.2.0` en `package.json` y archivos relacionados, con el tag `v1.2.0` creado y publicado en [GitHub Releases](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.2.0).
+
+---
+
+## Próximos pasos (`v1.2.1`)
+
+- **Rebalanceo de armas especiales en Pisos 2 y 3:** ajustar daño, cadencia o economía de munición de las armas especiales frente al escalado de vida y las mecánicas de Reactor y Vacío.
