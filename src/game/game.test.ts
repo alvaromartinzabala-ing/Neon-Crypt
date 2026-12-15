@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProceduralAudio } from './audio';
-import { GameEngine } from './engine';
+import { advanceFpsBudget, GameEngine } from './engine';
+import { InputController } from './input';
+import { buildGitHubIssueUrl, isDesktopApp } from './issueReport';
 import {
   CombatContext,
   damageEnemy,
@@ -24,6 +26,8 @@ import {
   isRoomNavigable,
 } from './dungeon';
 import {
+  BESTIARY_ENTRIES,
+  createBestiaryPreviewEntity,
   createEnemy,
   createPlayer,
   EnemyUpdateCallbacks,
@@ -72,6 +76,7 @@ import {
   equipOrReplaceSpecialWeapon,
 } from './weapons';
 import {
+  DEFAULT_KEYBINDS,
   DEFAULT_SETTINGS,
   DEFAULT_RECORDS,
   FpsTracker,
@@ -79,8 +84,10 @@ import {
   saveSettings,
   resetSettings,
   loadPlayerRecords,
+  rebindKeyAction,
   recordRunResult,
   RECORDS_STORAGE_KEY,
+  sanitizeKeyBinds,
   SETTINGS_STORAGE_KEY,
 } from './settings';
 import {
@@ -3374,6 +3381,309 @@ test('Phase 2.5 audit regression: GameEngine clears boss-hz-* traps, guards pend
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
     Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true, writable: true });
   }
+});
+
+test('Phase 3 settings migration, audio uiGain separation, ParticlePool scaling, and Bestiary catalog integrity', () => {
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+
+  // Legacy pre-Phase-3 settings payload migrates safely preserving prior preferences
+  mockStorage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({
+      language: 'en',
+      masterVolume: 0.7,
+      sfxVolume: 0.5,
+      muted: false,
+      showFps: true,
+      screenShakeScale: 0.5,
+    })
+  );
+
+  const migrated = loadSettings(mockStorage);
+  assert.equal(migrated.language, 'en');
+  assert.equal(migrated.masterVolume, 0.7);
+  assert.equal(migrated.sfxVolume, 0.5);
+  assert.equal(migrated.showFps, true);
+  assert.equal(migrated.uiVolume, DEFAULT_SETTINGS.uiVolume);
+  assert.equal(migrated.particleIntensity, 'high');
+  assert.equal(migrated.brightness, 1);
+  assert.equal(migrated.fpsLimit, 0);
+  assert.equal(migrated.resolution, 'auto');
+  assert.equal(migrated.fullscreen, false);
+  assert.deepEqual(migrated.keybinds, DEFAULT_KEYBINDS);
+
+  // Persist custom Phase 3 settings with clamping and reset cleanly to defaults
+  const saved = saveSettings(
+    {
+      ...migrated,
+      uiVolume: 0.25,
+      brightness: 1.8, // clamped to 1.3
+      fpsLimit: 60,
+      particleIntensity: 'low',
+      resolution: '1600x900',
+      fullscreen: true,
+    },
+    mockStorage
+  );
+  assert.equal(saved.brightness, 1.3);
+  const reloaded = loadSettings(mockStorage);
+  assert.equal(reloaded.uiVolume, 0.25);
+  assert.equal(reloaded.brightness, 1.3);
+  assert.equal(reloaded.fpsLimit, 60);
+  assert.equal(reloaded.particleIntensity, 'low');
+  assert.equal(reloaded.resolution, '1600x900');
+  assert.equal(reloaded.fullscreen, true);
+
+  const reset = resetSettings(mockStorage);
+  assert.deepEqual(reset, DEFAULT_SETTINGS);
+
+  // Audio uiGain separates UI volume from combat SFX gain
+  const audio = new ProceduralAudio();
+  audio.setMuted(false);
+  audio.setVolumes(0.8, 0.5, 0.2);
+  assert.ok(Math.abs(audio.getEffectiveGain() - 0.4) < 1e-6);
+  assert.ok(Math.abs(audio.getEffectiveUiGain() - 0.16) < 1e-6);
+  audio.setVolumes(0.8, 0.9, 0.2);
+  assert.ok(Math.abs(audio.getEffectiveUiGain() - 0.16) < 1e-6, 'SFX volume change must not affect UI gain');
+
+  // ParticlePool density scaling (0%, 50%, 100%)
+  const pool = new ParticlePool(120);
+  pool.setIntensityScale(0);
+  pool.burst(100, 100, '#38bdf8', 20, 40, 80);
+  assert.equal(pool.items.filter((p) => p.active).length, 0, '0% particle intensity emits 0 particles');
+
+  pool.clear();
+  pool.setIntensityScale(0.5);
+  pool.burst(100, 100, '#38bdf8', 20, 40, 80);
+  assert.equal(pool.items.filter((p) => p.active).length, 10, '50% particle intensity emits half count');
+
+  pool.clear();
+  for (let i = 0; i < 10; i++) {
+    pool.spawn(100, 100, 10, 10, '#38bdf8', 4, 0.5);
+  }
+  assert.equal(pool.items.filter((p) => p.active).length, 5, '50% single spawn emits half count');
+
+  pool.clear();
+  pool.setIntensityScale(1);
+  pool.burst(100, 100, '#38bdf8', 20, 40, 80);
+  assert.equal(pool.items.filter((p) => p.active).length, 20, '100% particle intensity emits full count');
+
+  // Bestiary catalog derives directly from live enemies & bosses (all 13 common + 3 bosses)
+  assert.equal(BESTIARY_ENTRIES.length, 16);
+  for (const entry of BESTIARY_ENTRIES) {
+    const sample = createBestiaryPreviewEntity(entry.kind, entry.bossId);
+    assert.equal(sample.maxHp, entry.hp, `${entry.key} HP must match factory maxHp`);
+    assert.equal(sample.bossInvulnTimer ?? 0, 0, 'Preview boss should render without shield mask');
+    assert.ok(entry.damage >= 1);
+  }
+});
+
+test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputController binding, FPS throttling, and Issue/Desktop helpers', () => {
+  // Reserved keys Escape, F3, F11 cannot be bound
+  for (const reserved of ['Escape', 'F3', 'F11']) {
+    const blocked = rebindKeyAction(DEFAULT_KEYBINDS, 'interact', reserved);
+    assert.equal(blocked.ok, false);
+    if (!blocked.ok) {
+      assert.equal(blocked.reason, 'reserved');
+    }
+  }
+
+  // Rebinding to free key succeeds cleanly
+  const reboundFree = rebindKeyAction(DEFAULT_KEYBINDS, 'interact', 'KeyG');
+  assert.equal(reboundFree.ok, true);
+  if (reboundFree.ok) {
+    assert.equal(reboundFree.keybinds.interact, 'KeyG');
+    assert.equal(reboundFree.swappedWith, undefined);
+
+    // Rebinding another action onto an already bound key swaps without duplicates
+    const swapped = rebindKeyAction(reboundFree.keybinds, 'reload', 'KeyG');
+    assert.equal(swapped.ok, true);
+    if (swapped.ok) {
+      assert.equal(swapped.keybinds.reload, 'KeyG');
+      assert.equal(swapped.keybinds.interact, 'KeyR');
+      assert.equal(swapped.swappedWith, 'interact');
+      assert.equal(new Set(Object.values(swapped.keybinds)).size, Object.keys(DEFAULT_KEYBINDS).length);
+    }
+  }
+
+  // sanitizeKeyBinds strips reserved/duplicate values cleanly
+  const sanitized = sanitizeKeyBinds({ interact: 'Escape', reload: 'KeyW', dash: 'KeyW' });
+  assert.equal(sanitized.interact, DEFAULT_KEYBINDS.interact);
+  assert.equal(new Set(Object.values(sanitized)).size, Object.keys(DEFAULT_KEYBINDS).length);
+
+  // InputController live rebind + FPS throttling without dropping short click or dash inputs
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const canvasListeners = new Map<string, Array<(e: unknown) => void>>();
+
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevDocument = (globalThis as { document?: unknown }).document;
+
+  Object.defineProperty(globalThis, 'window', {
+    value: {
+      innerWidth: 1280,
+      innerHeight: 720,
+      devicePixelRatio: 1,
+      addEventListener: (ev: string, fn: (e: unknown) => void) => {
+        const list = winListeners.get(ev) ?? [];
+        list.push(fn);
+        winListeners.set(ev, list);
+      },
+      removeEventListener: () => {},
+    },
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'document', {
+    value: {
+      hidden: false,
+      addEventListener: (ev: string, fn: (e: unknown) => void) => {
+        const list = docListeners.get(ev) ?? [];
+        list.push(fn);
+        docListeners.set(ev, list);
+      },
+      removeEventListener: () => {},
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  const mockCanvas = {
+    parentElement: null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    addEventListener: (ev: string, fn: (e: unknown) => void) => {
+      const list = canvasListeners.get(ev) ?? [];
+      list.push(fn);
+      canvasListeners.set(ev, list);
+    },
+    removeEventListener: () => {},
+  } as unknown as HTMLCanvasElement;
+
+  let interactCount = 0;
+  let fpsToggles = 0;
+  let pauseToggles = 0;
+
+  try {
+    const controller = new InputController(mockCanvas, {
+      getPhase: () => 'playing',
+      onUnlockAudio: () => {},
+      onStartRun: () => {},
+      onSelectUpgradeIndex: () => {},
+      onToggleMute: () => {},
+      onTogglePause: () => { pauseToggles++; },
+      onSwitchWeapon: () => {},
+      onSelectWeaponSlot: () => {},
+      onReload: () => {},
+      onInteract: () => { interactCount++; },
+      onDashBuffer: () => {},
+      onResumeFocus: () => {},
+      onResizeCanvas: () => {},
+      onToggleFps: () => { fpsToggles++; },
+    });
+
+    const rebound = rebindKeyAction(DEFAULT_KEYBINDS, 'interact', 'KeyG');
+    assert.equal(rebound.ok, true);
+    if (rebound.ok) {
+      const nextBinds = rebindKeyAction(rebound.keybinds, 'moveUp', 'KeyI');
+      if (nextBinds.ok) controller.setKeybinds(nextBinds.keybinds);
+    }
+
+    const fireKeyDown = (code: string) => {
+      for (const fn of winListeners.get('keydown') ?? []) {
+        fn({ code, repeat: false, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      }
+    };
+
+    fireKeyDown('KeyF'); // old key no longer interacts
+    assert.equal(interactCount, 0);
+    fireKeyDown('KeyG'); // new bound key interacts
+    assert.equal(interactCount, 1);
+
+    fireKeyDown('KeyI'); // new moveUp
+    assert.equal(controller.getMoveVector().y, -1);
+
+    fireKeyDown('F3');
+    assert.equal(fpsToggles, 1, 'F3 global shortcut stays functional after rebinds');
+    fireKeyDown('Escape');
+    assert.equal(pauseToggles, 1, 'Escape always toggles pause even after rebinds');
+
+    // Quick mousedown -> mouseup while frame is skipped stays buffered until next simulation step
+    for (const fn of canvasListeners.get('mousedown') ?? []) {
+      fn({ button: 0, clientX: 640, clientY: 360 });
+    }
+    for (const fn of winListeners.get('mouseup') ?? []) {
+      fn({ button: 0 });
+    }
+    assert.equal(controller.mouseDown, false);
+    assert.equal(controller.consumeFireBuffered(), true, 'Click buffered across skipped FPS frames must not be lost');
+    assert.equal(controller.consumeFireBuffered(), false);
+
+    // Non-auto resolution scales viewport & keeps pointer world projection exact
+    controller.setResolution('1920x1080');
+    assert.equal(controller.viewport.width, 1920);
+    assert.equal(controller.viewport.height, 1080);
+    const vp = controller.viewport;
+    const roomCenterCssX = ((vp.offsetX + WORLD.ROOM_WIDTH * 0.5 * vp.scale) / vp.width) * 1280;
+    const roomCenterCssY = ((vp.offsetY + WORLD.ROOM_HEIGHT * 0.5 * vp.scale) / vp.height) * 720;
+    for (const fn of winListeners.get('mousemove') ?? []) {
+      fn({ clientX: roomCenterCssX, clientY: roomCenterCssY });
+    }
+    assert.ok(Math.abs(controller.mouseWorldX - WORLD.ROOM_WIDTH * 0.5) < 1e-3);
+    assert.ok(Math.abs(controller.mouseWorldY - WORLD.ROOM_HEIGHT * 0.5) < 1e-3);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true, writable: true });
+  }
+
+  // FPS budget pacing
+  const t1 = advanceFpsBudget(0, 0.016, 30);
+  assert.equal(t1.shouldStep, false, '30 FPS limiter skips 16ms tick');
+  const t2 = advanceFpsBudget(t1.nextAccumulated, 0.0175, 30);
+  assert.equal(t2.shouldStep, true, '30 FPS limiter steps at >= ~33.3ms');
+  assert.ok(t2.stepDt <= WORLD.MAX_DT && t2.stepDt > 0.03);
+  const tJitter60 = advanceFpsBudget(0, 0.0158, 60);
+  assert.equal(tJitter60.shouldStep, true, '60 FPS limiter tolerates slight RAF frame jitter');
+  const tUnlimited = advanceFpsBudget(0, 0.004, 0);
+  assert.equal(tUnlimited.shouldStep, true);
+
+  // Issue URL builder & desktop Quit visibility check
+  assert.equal(isDesktopApp(undefined), false);
+  assert.equal(isDesktopApp({ neonCryptDesktop: undefined }), false);
+  assert.equal(isDesktopApp({ neonCryptDesktop: { isDesktop: true } }), true);
+
+  const issueUrl = buildGitHubIssueUrl({
+    category: 'controls',
+    summary: 'Custom keybind test',
+    steps: '1. Open Settings\n2. Rebind dash',
+    appVersion: '1.1.0',
+    environmentLabel: 'Desktop (linux/x64, Electron 45.7.0)',
+    resolution: '1600x900',
+    viewportSize: '1600x900',
+    language: 'en',
+    fpsLimit: 60,
+    particleIntensity: 'medium',
+  });
+  const parsed = new URL(issueUrl);
+  assert.equal(`${parsed.origin}${parsed.pathname}`, 'https://github.com/alvaromartinzabala-ing/Neon-Crypt/issues/new');
+  assert.equal(parsed.searchParams.get('labels'), 'ui');
+  assert.match(parsed.searchParams.get('title') ?? '', /Custom keybind test/);
+  assert.match(parsed.searchParams.get('body') ?? '', /1\.1\.0/);
+  assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
+  assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
 });
 
 

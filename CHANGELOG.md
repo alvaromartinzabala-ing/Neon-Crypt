@@ -5,6 +5,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Phase 3 — Menus, Bestiary, Advanced Settings & Desktop Bridge**:
+  - Animated `<canvas>` previews inside the `ArmoryModal` Bestiary tab reusing `renderer.ts` entity geometry (`renderEnemyPreview`), paired with a live-derived `BESTIARY_ENTRIES` catalog displaying floor, HP, damage (`0.5 ♥`), and behavior in ES/EN.
+  - Persistent settings for UI volume (`uiVolume` routed through an independent `uiGain` node in `audio.ts`), particle density (`particleIntensity` in `ParticlePool`), brightness (`brightness` viewport pass), FPS cap (`fpsLimit`: `30`/`60`/`120`/unlimited with buffered single-press/click input safety), resolution presets (`auto`, `1280x720`, `1600x900`, `1920x1080`), fullscreen sync, and customizable keybinds across all gameplay actions (`SettingsModal`, `input.ts`, `ArmoryModal`, `PauseModal`, `GameHud`, and floor prompts).
+  - Secure Electron preload bridge (`electron/preload.cjs` via `contextBridge` with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`), exposing desktop-only **Quit** button on `TitleScreen`, **Report an issue** modal pre-filling app version & system metadata into GitHub Issues, **Project GitHub** link, and corner **Zstudio** signature.
+  - Unit tests covering Phase 3 settings migration/reset, `uiGain` isolation, `ParticlePool` scaling, Bestiary stats parity, keybind rebinding/reserved-key blocking/collision swap, `fpsLimit` click buffering, resolution pointer mapping, GitHub issue URL generation, and desktop-only detection.
 - `ROADMAP.md` now includes **Phase 2.5: Progression & Bosses** ahead of Phases 3 & 4.
 - Diminishing returns (50% per repeated stack) for duplicate upgrades collected from Floor 2 onward while preserving all Floor 1 stats and existing upgrades.
 - Enemy HP scaling tuned to `×1.8` on Floor 2 (`Reactor`) and `×2.8` on Floor 3 (`Void`) to meet balanced Floor 2 (`1.5×–2.0×`) and Floor 3 (`2.0×–2.5×`) TTK pacing targets.

@@ -1,4 +1,5 @@
-import { Language } from './settings';
+import { KeyAction, Language } from './settings';
+import { IssueCategory } from './issueReport';
 import { BossId, EliteModifier, EnemyKind, FloorNumber, RoomType, UpgradeId, WeaponId } from './types';
 
 export interface I18nStrings {
@@ -6,6 +7,10 @@ export interface I18nStrings {
     play: string;
     settings: string;
     armory: string;
+    quit: string;
+    reportIssue: string;
+    githubRepo: string;
+    studioSignature: string;
     bestFloor: string;
     bestRoomsCleared: string;
     completed: string;
@@ -14,6 +19,20 @@ export interface I18nStrings {
     noRecord: string;
     langToggle: string;
     devStartFloor: string;
+  };
+  reportModal: {
+    title: string;
+    subtitle: string;
+    categoryLabel: string;
+    categories: Record<IssueCategory, string>;
+    summaryLabel: string;
+    summaryPlaceholder: string;
+    stepsLabel: string;
+    stepsPlaceholder: string;
+    envLabel: string;
+    openGithub: string;
+    cancel: string;
+    missingSummary: string;
   };
   floors: Record<FloorNumber, { name: string; banner: string; subtitle: string }>;
   armory: {
@@ -26,6 +45,9 @@ export interface I18nStrings {
     mag: string;
     reserve: string;
     dmg: string;
+    hpLabel: string;
+    floorLabel: string;
+    bossTag: string;
     controls: Array<{ action: string; keys: string }>;
     enemies: Record<EnemyKind, { name: string; role: string }>;
     bosses: Record<BossId, { name: string; subtitle: string; role: string }>;
@@ -38,12 +60,32 @@ export interface I18nStrings {
     audioSection: string;
     masterVolume: string;
     sfxVolume: string;
+    uiVolume: string;
     muteAll: string;
     on: string;
     off: string;
+    displaySection: string;
+    resolution: string;
+    resolutionAuto: string;
+    fullscreen: string;
+    brightness: string;
     performanceSection: string;
     showFps: string;
     showFpsHint: string;
+    fpsLimit: string;
+    fpsUnlimited: string;
+    particleIntensity: string;
+    particlesOff: string;
+    particlesLow: string;
+    particlesMedium: string;
+    particlesHigh: string;
+    controlsSection: string;
+    controlsHint: string;
+    pressKeyHint: string;
+    reservedKeyError: string;
+    swappedNoticeFmt: string;
+    resetControls: string;
+    keyActions: Record<KeyAction, string>;
     gameFeelSection: string;
     screenShake: string;
     shake100: string;
@@ -200,6 +242,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       play: 'INICIAR PARTIDA',
       settings: 'CONFIGURACIÓN',
       armory: 'ARMERÍA Y BESTIARIO',
+      quit: 'SALIR',
+      reportIssue: 'Reportar un problema',
+      githubRepo: 'GitHub del proyecto',
+      studioSignature: 'Zstudio',
       bestFloor: 'Mejor piso',
       bestRoomsCleared: 'Salas completadas (récord)',
       completed: 'Completado',
@@ -208,6 +254,26 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       noRecord: 'Sin registros',
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Piso',
+    },
+    reportModal: {
+      title: 'REPORTAR UN PROBLEMA',
+      subtitle: 'Prepara un issue en GitHub con versión del juego y datos del sistema',
+      categoryLabel: 'Tipo',
+      categories: {
+        bug: 'Error / Bug',
+        balance: 'Balance',
+        controls: 'Controles / UI',
+        performance: 'Rendimiento / FPS',
+        other: 'Otro',
+      },
+      summaryLabel: 'Resumen breve',
+      summaryPlaceholder: 'Ej. El sonido de interfaz no se guarda tras reiniciar',
+      stepsLabel: 'Pasos para reproducirlo (opcional)',
+      stepsPlaceholder: '1. Abrir configuración\n2. ...\n3. Observar resultado',
+      envLabel: 'Entorno adjunto automáticamente',
+      openGithub: 'Abrir Issue en GitHub',
+      cancel: 'Cancelar',
+      missingSummary: 'Escribe un resumen breve antes de abrir GitHub.',
     },
     floors: {
       1: { name: 'Cripta', banner: 'PISO 1 · CRIPTA', subtitle: 'Cajas y barriles explosivos' },
@@ -224,6 +290,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       mag: 'Cargador',
       reserve: 'Reserva',
       dmg: 'Daño',
+      hpLabel: 'Vida',
+      floorLabel: 'Piso',
+      bossTag: 'Jefe',
       controls: [
         { action: 'Moverse', keys: 'WASD / Flechas' },
         { action: 'Apuntar y Disparar', keys: 'Ratón' },
@@ -266,12 +335,44 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       audioSection: 'Audio',
       masterVolume: 'Volumen Maestro',
       sfxVolume: 'Volumen Efectos',
+      uiVolume: 'Volumen de Interfaz',
       muteAll: 'Silenciar Todo',
       on: 'Activado',
       off: 'Desactivado',
+      displaySection: 'Pantalla',
+      resolution: 'Resolución',
+      resolutionAuto: 'Automática',
+      fullscreen: 'Pantalla Completa',
+      brightness: 'Brillo',
       performanceSection: 'Rendimiento',
       showFps: 'Mostrar FPS',
       showFpsHint: 'Muestra contador de fotogramas por segundo',
+      fpsLimit: 'Límite de FPS',
+      fpsUnlimited: 'Ilimitado',
+      particleIntensity: 'Intensidad de Partículas',
+      particlesOff: 'Sin partículas',
+      particlesLow: 'Baja',
+      particlesMedium: 'Media',
+      particlesHigh: 'Alta',
+      controlsSection: 'Teclas y Controles',
+      controlsHint: 'Pulsa una acción para reasignar su tecla (Esc cancela; Esc, F3 y F11 son teclas reservadas).',
+      pressKeyHint: 'Pulsa una tecla...',
+      reservedKeyError: 'Tecla reservada del sistema (Esc, F3, F11). Elige otra.',
+      swappedNoticeFmt: 'Tecla intercambiada con: {action}',
+      resetControls: 'Restablecer controles',
+      keyActions: {
+        moveUp: 'Mover arriba',
+        moveDown: 'Mover abajo',
+        moveLeft: 'Mover izquierda',
+        moveRight: 'Mover derecha',
+        dash: 'Dash',
+        reload: 'Recargar',
+        interact: 'Interactuar',
+        prevWeapon: 'Arma anterior',
+        nextWeapon: 'Arma siguiente',
+        pause: 'Pausa',
+        mute: 'Silenciar',
+      },
       gameFeelSection: 'Sensación de Juego',
       screenShake: 'Vibración de Pantalla',
       shake100: 'Completa',
@@ -351,7 +452,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       bossPhase2: '¡FASE 2 - SOBRECARGA CRÍTICA!',
       bossPhaseFmt: 'FASE {phase}/{max}',
       bossInvulnerable: 'BARRERA',
-      floorPortalPrompt: '[F] DESCENDER AL PISO {floor}',
+      floorPortalPrompt: '[{key}] DESCENDER AL PISO {floor}',
       fpsLabel: 'FPS',
       weaponInventoryLabel: 'Inventario de armas',
       empoweredShotsTitle: 'Disparos potenciados',
@@ -482,7 +583,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       descent: 'DESCENDIENDO AL SIGUIENTE PISO...',
       portalUsed: 'TELETRANSPORTE',
       floorPortalReady: 'PORTAL AL PISO {floor} ACTIVO',
-      floorPortalPrompt: '[F] DESCENDER AL PISO {floor}',
+      floorPortalPrompt: '[{key}] DESCENDER AL PISO {floor}',
       bossPhaseFmt: '¡FASE {phase} ACTIVADA!',
       invulnerable: 'INVULNERABLE',
     },
@@ -492,6 +593,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       play: 'START RUN',
       settings: 'SETTINGS',
       armory: 'ARMORY & BESTIARY',
+      quit: 'QUIT',
+      reportIssue: 'Report an issue',
+      githubRepo: 'Project GitHub',
+      studioSignature: 'Zstudio',
       bestFloor: 'Best Floor',
       bestRoomsCleared: 'Rooms Cleared (Best)',
       completed: 'Completed',
@@ -500,6 +605,26 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       noRecord: 'No records yet',
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Floor',
+    },
+    reportModal: {
+      title: 'REPORT AN ISSUE',
+      subtitle: 'Opens a pre-filled GitHub issue with app version and system metadata',
+      categoryLabel: 'Category',
+      categories: {
+        bug: 'Bug / Defect',
+        balance: 'Balance',
+        controls: 'Controls / UI',
+        performance: 'Performance / FPS',
+        other: 'Other',
+      },
+      summaryLabel: 'Short summary',
+      summaryPlaceholder: 'E.g. UI volume slider resets after closing',
+      stepsLabel: 'Steps to reproduce (optional)',
+      stepsPlaceholder: '1. Open Settings\n2. ...\n3. Observe behavior',
+      envLabel: 'Automatically attached metadata',
+      openGithub: 'Open GitHub Issue',
+      cancel: 'Cancel',
+      missingSummary: 'Please enter a short summary before opening GitHub.',
     },
     floors: {
       1: { name: 'Crypt', banner: 'FLOOR 1 · CRYPT', subtitle: 'Crates and chain-exploding barrels' },
@@ -516,6 +641,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       mag: 'Mag',
       reserve: 'Reserve',
       dmg: 'Dmg',
+      hpLabel: 'HP',
+      floorLabel: 'Floor',
+      bossTag: 'Boss',
       controls: [
         { action: 'Move', keys: 'WASD / Arrows' },
         { action: 'Aim & Fire', keys: 'Mouse' },
@@ -558,12 +686,44 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       audioSection: 'Audio',
       masterVolume: 'Master Volume',
       sfxVolume: 'SFX Volume',
+      uiVolume: 'UI Volume',
       muteAll: 'Mute All',
       on: 'Enabled',
       off: 'Disabled',
+      displaySection: 'Display',
+      resolution: 'Resolution',
+      resolutionAuto: 'Auto',
+      fullscreen: 'Fullscreen',
+      brightness: 'Brightness',
       performanceSection: 'Performance',
       showFps: 'Show FPS',
       showFpsHint: 'Displays current frames per second counter',
+      fpsLimit: 'FPS Limit',
+      fpsUnlimited: 'Unlimited',
+      particleIntensity: 'Particle Intensity',
+      particlesOff: 'Off',
+      particlesLow: 'Low',
+      particlesMedium: 'Medium',
+      particlesHigh: 'High',
+      controlsSection: 'Keybinds & Controls',
+      controlsHint: 'Click an action to assign a new key (Esc cancels; Esc, F3, and F11 are reserved).',
+      pressKeyHint: 'Press a key...',
+      reservedKeyError: 'System reserved key (Esc, F3, F11). Choose another.',
+      swappedNoticeFmt: 'Key swapped with: {action}',
+      resetControls: 'Reset Controls',
+      keyActions: {
+        moveUp: 'Move Up',
+        moveDown: 'Move Down',
+        moveLeft: 'Move Left',
+        moveRight: 'Move Right',
+        dash: 'Dash',
+        reload: 'Reload',
+        interact: 'Interact',
+        prevWeapon: 'Previous Weapon',
+        nextWeapon: 'Next Weapon',
+        pause: 'Pause',
+        mute: 'Mute Audio',
+      },
       gameFeelSection: 'Game Feel',
       screenShake: 'Screen Shake',
       shake100: 'Full',
@@ -643,7 +803,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       bossPhase2: 'PHASE 2 - CRITICAL OVERLOAD!',
       bossPhaseFmt: 'PHASE {phase}/{max}',
       bossInvulnerable: 'SHIELDED',
-      floorPortalPrompt: '[F] DESCEND TO FLOOR {floor}',
+      floorPortalPrompt: '[{key}] DESCEND TO FLOOR {floor}',
       fpsLabel: 'FPS',
       weaponInventoryLabel: 'Weapon inventory',
       empoweredShotsTitle: 'Empowered shots',
@@ -774,7 +934,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       descent: 'DESCENDING TO NEXT FLOOR...',
       portalUsed: 'WARPED',
       floorPortalReady: 'PORTAL TO FLOOR {floor} OPENED',
-      floorPortalPrompt: '[F] DESCEND TO FLOOR {floor}',
+      floorPortalPrompt: '[{key}] DESCEND TO FLOOR {floor}',
       bossPhaseFmt: 'PHASE {phase} ACTIVATED!',
       invulnerable: 'INVULNERABLE',
     },

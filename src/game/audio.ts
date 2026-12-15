@@ -7,6 +7,7 @@ interface ToneOptions {
   gain: number;
   duration: number;
   delay?: number;
+  channel?: 'sfx' | 'ui';
 }
 
 interface NoiseOptions {
@@ -17,16 +18,19 @@ interface NoiseOptions {
   gain: number;
   duration: number;
   delay?: number;
+  channel?: 'sfx' | 'ui';
 }
 
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted: boolean = false;
   private masterVolume: number = 0.8;
   private sfxVolume: number = 0.9;
+  private uiVolume: number = 0.85;
 
   constructor() {
     try {
@@ -34,10 +38,12 @@ export class ProceduralAudio {
       this.muted = settings.muted;
       this.masterVolume = clampUnit(settings.masterVolume);
       this.sfxVolume = clampUnit(settings.sfxVolume);
+      this.uiVolume = clampUnit(settings.uiVolume);
     } catch {
       this.muted = false;
       this.masterVolume = 0.8;
       this.sfxVolume = 0.9;
+      this.uiVolume = 0.85;
     }
   }
 
@@ -68,12 +74,15 @@ export class ProceduralAudio {
     return this.muted;
   }
 
-  public setVolumes(masterVolume: number, sfxVolume: number): void {
+  public setVolumes(masterVolume: number, sfxVolume: number, uiVolume?: number): void {
     if (Number.isFinite(masterVolume)) {
       this.masterVolume = clampUnit(masterVolume);
     }
     if (Number.isFinite(sfxVolume)) {
       this.sfxVolume = clampUnit(sfxVolume);
+    }
+    if (uiVolume !== undefined && Number.isFinite(uiVolume)) {
+      this.uiVolume = clampUnit(uiVolume);
     }
     this.updateGains();
   }
@@ -86,8 +95,16 @@ export class ProceduralAudio {
     return this.sfxVolume;
   }
 
+  public getUiVolume(): number {
+    return this.uiVolume;
+  }
+
   public getEffectiveGain(): number {
     return this.muted ? 0 : this.masterVolume * this.sfxVolume;
+  }
+
+  public getEffectiveUiGain(): number {
+    return this.muted ? 0 : this.masterVolume * this.uiVolume;
   }
 
   private updateGains(): void {
@@ -101,6 +118,9 @@ export class ProceduralAudio {
       if (this.sfxGain) {
         this.sfxGain.gain.setValueAtTime(this.sfxVolume, t);
       }
+      if (this.uiGain) {
+        this.uiGain.gain.setValueAtTime(this.uiVolume, t);
+      }
     } catch {
       // Ignore audio parameter errors
     }
@@ -113,6 +133,7 @@ export class ProceduralAudio {
       endFreq: 960,
       gain: 0.03,
       duration: 0.03,
+      channel: 'ui',
     });
   }
 
@@ -123,6 +144,7 @@ export class ProceduralAudio {
       endFreq: 780,
       gain: 0.07,
       duration: 0.055,
+      channel: 'ui',
     });
   }
 
@@ -133,6 +155,7 @@ export class ProceduralAudio {
       endFreq: 660,
       gain: 0.08,
       duration: 0.07,
+      channel: 'ui',
     });
   }
 
@@ -156,6 +179,14 @@ export class ProceduralAudio {
   }
 
   public dispose(): void {
+    if (this.uiGain) {
+      try {
+        this.uiGain.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      this.uiGain = null;
+    }
     if (this.sfxGain) {
       try {
         this.sfxGain.disconnect();
@@ -209,10 +240,15 @@ export class ProceduralAudio {
         this.sfxGain = this.ctx.createGain();
         this.sfxGain.gain.setValueAtTime(this.sfxVolume, this.ctx.currentTime);
         this.sfxGain.connect(this.masterGain);
+
+        this.uiGain = this.ctx.createGain();
+        this.uiGain.gain.setValueAtTime(this.uiVolume, this.ctx.currentTime);
+        this.uiGain.connect(this.masterGain);
       } catch {
         this.ctx = null;
         this.masterGain = null;
         this.sfxGain = null;
+        this.uiGain = null;
         return null;
       }
     }
@@ -262,7 +298,7 @@ export class ProceduralAudio {
 
   private playTone(opts: ToneOptions): void {
     const ctx = this.ensureContext();
-    const out = this.sfxGain ?? this.masterGain;
+    const out = (opts.channel === 'ui' ? this.uiGain : this.sfxGain) ?? this.masterGain;
     if (!ctx || !out) return;
 
     try {
@@ -292,7 +328,7 @@ export class ProceduralAudio {
 
   private playNoise(opts: NoiseOptions): void {
     const ctx = this.ensureContext();
-    const out = this.sfxGain ?? this.masterGain;
+    const out = (opts.channel === 'ui' ? this.uiGain : this.sfxGain) ?? this.masterGain;
     if (!ctx || !out || !this.noiseBuffer) return;
 
     try {

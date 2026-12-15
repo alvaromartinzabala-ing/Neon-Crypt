@@ -1,13 +1,16 @@
-import { useState, useEffect } from 'react';
-import { Language } from '../game/settings';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { DEFAULT_KEYBINDS, formatKeyCode, KeyBinds, Language } from '../game/settings';
 import { getStrings } from '../game/i18n';
+import { BESTIARY_ENTRIES, createBestiaryPreviewEntity } from '../game/entities';
+import { renderEnemyPreview } from '../game/renderer';
 import { WEAPON_CATALOG } from '../game/weapons';
-import { WeaponId, EnemyKind, BossId } from '../game/types';
+import { WeaponId, EnemyEntity, EnemyKind, BossId } from '../game/types';
 import { WeaponIcon } from './Icons';
 
 interface ArmoryModalProps {
   open: boolean;
   language: Language;
+  keybinds?: KeyBinds;
   onClose: () => void;
   onPlayHover: () => void;
   onPlayClick: () => void;
@@ -41,6 +44,7 @@ const BOSS_ACCENT_COLORS: Record<BossId, string> = {
 export function ArmoryModal({
   open,
   language,
+  keybinds = DEFAULT_KEYBINDS,
   onClose,
   onPlayHover,
   onPlayClick,
@@ -81,7 +85,104 @@ export function ArmoryModal({
     };
   }, [open, onPlayClick, onClose]);
 
+  const commonEntries = useMemo(() => BESTIARY_ENTRIES.filter((entry) => !entry.isBoss), []);
+  const bossEntries = useMemo(() => BESTIARY_ENTRIES.filter((entry) => entry.isBoss), []);
+  const previewEntitiesRef = useRef<Map<string, EnemyEntity>>(new Map());
+  const previewCanvasesRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+
+  useEffect(() => {
+    if (!open || activeTab !== 'enemies') return;
+
+    const entities = previewEntitiesRef.current;
+    for (let i = 0; i < BESTIARY_ENTRIES.length; i++) {
+      const entry = BESTIARY_ENTRIES[i];
+      if (!entities.has(entry.key)) {
+        entities.set(entry.key, createBestiaryPreviewEntity(entry.kind, entry.bossId));
+      }
+    }
+
+    let rafId = 0;
+    const startMs = performance.now();
+
+    const drawPreviews = (now: number) => {
+      const t = (now - startMs) / 1000;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      for (let i = 0; i < BESTIARY_ENTRIES.length; i++) {
+        const entry = BESTIARY_ENTRIES[i];
+        const canvas = previewCanvasesRef.current.get(entry.key);
+        const entity = entities.get(entry.key);
+        if (!canvas || !entity) continue;
+
+        const cssW = canvas.clientWidth || 72;
+        const cssH = canvas.clientHeight || 72;
+        const targetW = Math.round(cssW * dpr);
+        const targetH = Math.round(cssH * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        entity.angle = entry.isBoss ? t * 0.72 : t * 0.95;
+        entity.aimAngle = entity.shieldArc > 0 ? entity.angle + Math.sin(t * 1.4) * 0.32 : entity.angle;
+        const accent = entry.bossId ? BOSS_ACCENT_COLORS[entry.bossId] : ENEMY_ACCENT_COLORS[entry.kind];
+        renderEnemyPreview(ctx, cssW, cssH, entity, t, accent);
+      }
+
+      rafId = window.requestAnimationFrame(drawPreviews);
+    };
+
+    rafId = window.requestAnimationFrame(drawPreviews);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [open, activeTab]);
+
   if (!open) return null;
+
+  const registerCanvas = (key: string) => (el: HTMLCanvasElement | null) => {
+    if (el) {
+      previewCanvasesRef.current.set(key, el);
+    } else {
+      previewCanvasesRef.current.delete(key);
+    }
+  };
+
+  const controlRows: Array<{ action: string; keys: string }> = [
+    {
+      action: t.controls[0]?.action ?? 'Move',
+      keys: `${formatKeyCode(keybinds.moveUp, language)} / ${formatKeyCode(keybinds.moveLeft, language)} / ${formatKeyCode(keybinds.moveDown, language)} / ${formatKeyCode(keybinds.moveRight, language)}`,
+    },
+    t.controls[1],
+    {
+      action: t.controls[2]?.action ?? 'Reload',
+      keys: formatKeyCode(keybinds.reload, language),
+    },
+    {
+      action: t.controls[3]?.action ?? 'Switch Weapon',
+      keys: `${formatKeyCode(keybinds.prevWeapon, language)} / ${formatKeyCode(keybinds.nextWeapon, language)} / 1-2`,
+    },
+    {
+      action: t.controls[4]?.action ?? 'Dash',
+      keys: formatKeyCode(keybinds.dash, language),
+    },
+    {
+      action: t.controls[5]?.action ?? 'Interact',
+      keys: formatKeyCode(keybinds.interact, language),
+    },
+    {
+      action: t.controls[6]?.action ?? 'Pause',
+      keys: `${formatKeyCode(keybinds.pause, language)} / Esc`,
+    },
+    {
+      action: t.controls[7]?.action ?? 'Mute',
+      keys: formatKeyCode(keybinds.mute, language),
+    },
+    ...t.controls.slice(8),
+  ].filter(Boolean);
 
   const weaponIds: WeaponId[] = [
     'pulse',
@@ -93,24 +194,6 @@ export function ArmoryModal({
     'arc_cannon',
     'sonic_wave',
   ];
-
-  const enemyKinds: EnemyKind[] = [
-    'rusher',
-    'sniper',
-    'shotgunner',
-    'orbiter',
-    'shieldbearer',
-    'predictor',
-    'hex_caster',
-    'chispa',
-    'artillero',
-    'blindado',
-    'sombra',
-    'devorador',
-    'eco',
-  ];
-
-  const bossIds: BossId[] = ['warden', 'ibera_lord', 'nameless'];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
@@ -228,54 +311,98 @@ export function ArmoryModal({
           {/* Tab 2: Enemies */}
           {activeTab === 'enemies' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {enemyKinds.map((kind) => {
-                const enemyInfo = t.enemies[kind];
-                const accent = ENEMY_ACCENT_COLORS[kind];
+              {commonEntries.map((entry) => {
+                const enemyInfo = t.enemies[entry.kind];
+                const accent = ENEMY_ACCENT_COLORS[entry.kind];
                 return (
                   <div
-                    key={kind}
-                    className="p-4 rounded-lg bg-slate-950/70 border transition-all hover:bg-slate-900/80 flex items-start gap-3.5"
-                    style={{ borderColor: `${accent}40` }}
+                    key={entry.key}
+                    data-bestiary-card={entry.key}
+                    className="p-3.5 rounded-lg bg-slate-950/70 border transition-all hover:bg-slate-900/80 flex items-center gap-3.5"
+                    style={{ borderColor: `${accent}45` }}
                   >
                     <div
-                      className="w-3 h-3 rounded-full mt-1.5 shrink-0 shadow-sm"
-                      style={{ backgroundColor: accent, boxShadow: `0 0 10px ${accent}` }}
-                    />
-                    <div className="flex-1">
-                      <div className="font-bold text-sm tracking-wide text-slate-100 font-display uppercase">
-                        {enemyInfo?.name || kind}
+                      className="w-[72px] h-[72px] shrink-0 rounded-md bg-slate-900/85 border border-slate-800/90 flex items-center justify-center overflow-hidden"
+                      style={{ boxShadow: `inset 0 0 18px ${accent}1a` }}
+                    >
+                      <canvas
+                        ref={registerCanvas(entry.key)}
+                        className="w-[72px] h-[72px] block"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-bold text-sm tracking-wide text-slate-100 font-display uppercase truncate">
+                          {enemyInfo?.name || entry.kind}
+                        </div>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/80 text-slate-300 shrink-0">
+                          {t.floorLabel} {entry.floor}
+                        </span>
                       </div>
                       <div className="text-xs text-slate-400 mt-1 leading-relaxed">
                         {enemyInfo?.role || ''}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] font-mono text-slate-400">
+                        <span>
+                          {t.hpLabel}: <strong className="text-emerald-300">{entry.hp}</strong>
+                        </span>
+                        <span>
+                          {t.dmg}: <strong className="text-rose-300">{entry.damage} (0.5 ♥)</strong>
+                        </span>
                       </div>
                     </div>
                   </div>
                 );
               })}
-              {bossIds.map((bossId) => {
+              {bossEntries.map((entry) => {
+                const bossId = entry.bossId ?? 'warden';
                 const bossInfo = t.bosses[bossId];
                 const accent = BOSS_ACCENT_COLORS[bossId];
                 return (
                   <div
-                    key={bossId}
-                    className="p-4 rounded-lg bg-slate-950/85 border transition-all hover:bg-slate-900/90 flex items-start gap-3.5 md:col-span-2"
-                    style={{ borderColor: `${accent}55` }}
+                    key={entry.key}
+                    data-bestiary-card={entry.key}
+                    className="p-4 rounded-lg bg-slate-950/85 border transition-all hover:bg-slate-900/90 flex items-center gap-4 md:col-span-2"
+                    style={{ borderColor: `${accent}60` }}
                   >
                     <div
-                      className="w-3.5 h-3.5 rotate-45 mt-1.5 shrink-0 shadow-sm"
-                      style={{ backgroundColor: accent, boxShadow: `0 0 12px ${accent}` }}
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm tracking-wide text-slate-100 font-display uppercase">
-                          {bossInfo.name}
-                        </span>
-                        <span className="text-[11px] font-mono text-slate-400">
-                          · {bossInfo.subtitle}
+                      className="w-[88px] h-[88px] shrink-0 rounded-md bg-slate-900/90 border border-slate-800 flex items-center justify-center overflow-hidden"
+                      style={{ boxShadow: `inset 0 0 22px ${accent}24` }}
+                    >
+                      <canvas
+                        ref={registerCanvas(entry.key)}
+                        className="w-[88px] h-[88px] block"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm tracking-wide text-slate-100 font-display uppercase">
+                            {bossInfo.name}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            · {bossInfo.subtitle}
+                          </span>
+                        </div>
+                        <span
+                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border uppercase"
+                          style={{ borderColor: `${accent}66`, color: accent }}
+                        >
+                          {t.bossTag} · {t.floorLabel} {entry.floor}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">
                         {bossInfo.role}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 mt-2.5 text-[11px] font-mono text-slate-400">
+                        <span>
+                          {t.hpLabel}: <strong className="text-emerald-300">{entry.hp}</strong>
+                        </span>
+                        <span>
+                          {t.dmg}: <strong className="text-rose-300">{entry.damage} (0.5 ♥)</strong>
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -287,7 +414,7 @@ export function ArmoryModal({
           {/* Tab 3: Controls */}
           {activeTab === 'controls' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-3xl mx-auto">
-              {t.controls.map((ctrl, index) => (
+              {controlRows.map((ctrl, index) => (
                 <div
                   key={index}
                   className="flex items-center justify-between p-3.5 rounded-lg bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-colors"

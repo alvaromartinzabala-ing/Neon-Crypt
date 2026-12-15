@@ -1,11 +1,28 @@
 import React from 'react';
-import { GameSettings, RETICLE_COLORS, ScreenShakePreset, ReticleShape, ReticleColorId, MinimapSize } from '../game/settings';
+import {
+  DEFAULT_KEYBINDS,
+  formatKeyCode,
+  FpsLimit,
+  GameSettings,
+  KEY_ACTION_ORDER,
+  KeyAction,
+  MinimapSize,
+  ParticleIntensity,
+  rebindKeyAction,
+  RESOLUTION_PRESETS,
+  ResolutionPreset,
+  RETICLE_COLORS,
+  ReticleColorId,
+  ReticleShape,
+  ScreenShakePreset,
+} from '../game/settings';
 import { getStrings } from '../game/i18n';
 
 interface SettingsModalProps {
   open: boolean;
   settings: GameSettings;
   onUpdate: (partial: Partial<GameSettings>) => void;
+  onToggleFullscreen?: (next: boolean) => void;
   onReset: () => void;
   onClose: () => void;
   onPlayHover: () => void;
@@ -17,15 +34,51 @@ export function SettingsModal({
   open,
   settings,
   onUpdate,
+  onToggleFullscreen,
   onReset,
   onClose,
   onPlayHover,
   onPlayClick,
   onPlaySample,
 }: SettingsModalProps) {
+  const [listeningAction, setListeningAction] = React.useState<KeyAction | null>(null);
+  const [bindNotice, setBindNotice] = React.useState<{ tone: 'error' | 'info'; text: string } | null>(null);
+
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setListeningAction(null);
+      setBindNotice(null);
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (listeningAction) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.code === 'Escape') {
+          setListeningAction(null);
+          onPlayClick();
+          return;
+        }
+        const strings = getStrings(settings.language).settings;
+        const result = rebindKeyAction(settings.keybinds, listeningAction, e.code);
+        if (!result.ok) {
+          setBindNotice({ tone: 'error', text: strings.reservedKeyError });
+          return;
+        }
+        onPlayClick();
+        onUpdate({ keybinds: result.keybinds });
+        if (result.swappedWith) {
+          setBindNotice({
+            tone: 'info',
+            text: strings.swappedNoticeFmt.replace('{action}', strings.keyActions[result.swappedWith]),
+          });
+        } else {
+          setBindNotice(null);
+        }
+        setListeningAction(null);
+        return;
+      }
+
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -37,7 +90,7 @@ export function SettingsModal({
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [open, onPlayClick, onClose]);
+  }, [open, listeningAction, settings.language, settings.keybinds, onUpdate, onPlayClick, onClose]);
 
   if (!open) return null;
 
@@ -49,6 +102,10 @@ export function SettingsModal({
 
   const handleSfxChange = (val: number) => {
     onUpdate({ sfxVolume: val });
+  };
+
+  const handleUiVolumeChange = (val: number) => {
+    onUpdate({ uiVolume: val });
   };
 
   const renderReticleSvg = (shape: ReticleShape, colorHex: string) => {
@@ -187,6 +244,25 @@ export function SettingsModal({
               />
             </div>
 
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-300">{t.uiVolume}</span>
+                <span className="font-mono text-sky-400">{Math.round(settings.uiVolume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                aria-label={t.uiVolume}
+                value={settings.uiVolume}
+                onChange={(e) => handleUiVolumeChange(parseFloat(e.target.value))}
+                onMouseUp={onPlaySample}
+                onTouchEnd={onPlaySample}
+                className="w-full accent-sky-400 bg-slate-800 h-2 rounded cursor-pointer"
+              />
+            </div>
+
             <div className="flex items-center justify-between pt-1">
               <span className="text-sm text-slate-300">{t.muteAll}</span>
               <button
@@ -207,8 +283,86 @@ export function SettingsModal({
             </div>
           </div>
 
-          {/* Performance / Telemetry Section */}
-          <div className="space-y-3 pt-2 border-t border-slate-800/80">
+          {/* Display Section */}
+          <div className="space-y-4 pt-2 border-t border-slate-800/80">
+            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+              {t.displaySection}
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-sm text-slate-300">{t.resolution}</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {RESOLUTION_PRESETS.map((preset: ResolutionPreset) => {
+                  const active = settings.resolution === preset;
+                  const label = preset === 'auto' ? t.resolutionAuto : preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      data-resolution-preset={preset}
+                      onMouseEnter={onPlayHover}
+                      onClick={() => {
+                        onPlayClick();
+                        onUpdate({ resolution: preset });
+                      }}
+                      className={`py-2 px-2 rounded text-xs font-mono font-medium transition-all border ${
+                        active
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                          : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-slate-300">{t.fullscreen}</span>
+              <button
+                type="button"
+                data-testid="toggle-fullscreen-btn"
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  const next = !settings.fullscreen;
+                  if (onToggleFullscreen) {
+                    onToggleFullscreen(next);
+                  } else {
+                    onUpdate({ fullscreen: next });
+                  }
+                }}
+                className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
+                  settings.fullscreen
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                }`}
+              >
+                {settings.fullscreen ? t.on : t.off}
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-300">{t.brightness}</span>
+                <span className="font-mono text-sky-400">{Math.round(settings.brightness * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0.7"
+                max="1.3"
+                step="0.05"
+                aria-label={t.brightness}
+                value={settings.brightness}
+                onChange={(e) => onUpdate({ brightness: parseFloat(e.target.value) })}
+                className="w-full accent-sky-400 bg-slate-800 h-2 rounded cursor-pointer"
+              />
+            </div>
+          </div>
+
+          {/* Performance & Particles Section */}
+          <div className="space-y-4 pt-2 border-t border-slate-800/80">
             <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
               {t.performanceSection}
             </div>
@@ -232,6 +386,69 @@ export function SettingsModal({
               >
                 {settings.showFps ? t.on : t.off}
               </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-sm text-slate-300">{t.fpsLimit}</div>
+              <div className="grid grid-cols-4 gap-2">
+                {([30, 60, 120, 0] as FpsLimit[]).map((limit) => {
+                  const active = settings.fpsLimit === limit;
+                  return (
+                    <button
+                      key={limit}
+                      type="button"
+                      data-fps-limit={limit}
+                      onMouseEnter={onPlayHover}
+                      onClick={() => {
+                        onPlayClick();
+                        onUpdate({ fpsLimit: limit });
+                      }}
+                      className={`py-2 px-2 rounded text-xs font-mono font-medium transition-all border ${
+                        active
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                          : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                      }`}
+                    >
+                      {limit === 0 ? t.fpsUnlimited : `${limit} FPS`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-sm text-slate-300">{t.particleIntensity}</div>
+              <div className="grid grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'off' as ParticleIntensity, label: t.particlesOff },
+                    { id: 'low' as ParticleIntensity, label: t.particlesLow },
+                    { id: 'medium' as ParticleIntensity, label: t.particlesMedium },
+                    { id: 'high' as ParticleIntensity, label: t.particlesHigh },
+                  ]
+                ).map((item) => {
+                  const active = settings.particleIntensity === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-particle-level={item.id}
+                      onMouseEnter={onPlayHover}
+                      onClick={() => {
+                        onPlayClick();
+                        onUpdate({ particleIntensity: item.id });
+                      }}
+                      className={`py-2 px-2 rounded text-xs font-medium transition-all border ${
+                        active
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                          : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -520,6 +737,70 @@ export function SettingsModal({
               >
                 {settings.minimapShowFloorNumber ? t.on : t.off}
               </button>
+            </div>
+          </div>
+
+          {/* Keybinds Section */}
+          <div className="space-y-3 pt-2 border-t border-slate-800/80" data-testid="settings-keybinds-section">
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+                {t.controlsSection}
+              </div>
+              <button
+                type="button"
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  setListeningAction(null);
+                  setBindNotice(null);
+                  onUpdate({ keybinds: { ...DEFAULT_KEYBINDS } });
+                }}
+                className="py-1 px-3 rounded text-[11px] font-mono uppercase tracking-wider text-slate-300 bg-slate-900 border border-slate-700 hover:border-sky-400/60 hover:text-sky-200 transition-colors"
+              >
+                {t.resetControls}
+              </button>
+            </div>
+            <div className="text-xs text-slate-500 leading-relaxed">{t.controlsHint}</div>
+            {bindNotice && (
+              <div
+                className={`px-3 py-2 rounded text-xs font-mono border ${
+                  bindNotice.tone === 'error'
+                    ? 'bg-rose-500/15 border-rose-500/50 text-rose-200'
+                    : 'bg-amber-500/15 border-amber-500/50 text-amber-200'
+                }`}
+              >
+                {bindNotice.text}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {KEY_ACTION_ORDER.map((action) => {
+                const isListening = listeningAction === action;
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    data-keybind-action={action}
+                    onMouseEnter={onPlayHover}
+                    onClick={() => {
+                      onPlayClick();
+                      setBindNotice(null);
+                      setListeningAction((prev) => (prev === action ? null : action));
+                    }}
+                    className={`flex items-center justify-between px-3 py-2 rounded border text-xs transition-all cursor-pointer ${
+                      isListening
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-100 ring-1 ring-sky-400/50'
+                        : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    <span className="font-medium truncate mr-2">{t.keyActions[action]}</span>
+                    <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[11px] text-cyan-300 shrink-0">
+                      {isListening
+                        ? t.pressKeyHint
+                        : formatKeyCode(settings.keybinds[action], settings.language)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

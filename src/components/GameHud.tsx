@@ -1,6 +1,6 @@
 import type { HudSnapshot, FloorNumber, FloorTheme, MinimapRoomCell, WeaponHudSlot } from '../game/types';
 import { getLocalizedFloor, getLocalizedRoomLabel, getStrings } from '../game/i18n';
-import { GameSettings, Language, MinimapSize } from '../game/settings';
+import { formatKeyCode, GameSettings, Language, MinimapSize } from '../game/settings';
 import {
   HeartSocketIcon,
   PauseIcon,
@@ -633,7 +633,7 @@ export function GameHud({
                 onTogglePause();
               }}
               aria-label={strings.pause}
-              title={`${strings.pause} [P / Esc]`}
+              title={`${strings.pause} [${formatKeyCode(hud.settings.keybinds.pause, hud.settings.language)} / Esc]`}
               className="cyber-hud-cluster w-9 h-9 rounded-md flex items-center justify-center text-slate-200 hover:text-sky-300 hover:border-sky-400/60 transition-colors cursor-pointer"
             >
               <PauseIcon />
