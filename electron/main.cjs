@@ -1,8 +1,22 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, screen, shell } = require('electron');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
 
 const UPDATE_INTERVAL_MS = 60 * 60 * 1000;
+
+let updateState = {
+  status: 'idle',
+  currentVersion: '1.2.0',
+  targetVersion: null,
+  progress: null,
+  reason: null,
+  errorMessage: null,
+  checkedAt: null,
+};
+let updaterInitialized = false;
+let activeUpdateCheck = null;
+let updateCheckInterval = null;
+let installingUpdate = false;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -56,31 +70,214 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 
-function setupAutoUpdate() {
-  if (!app.isPackaged) return;
-  const es = app.getLocale().startsWith('es');
+function sanitizeUpdaterError(error) {
+  const raw =
+    error && typeof error.message === 'string'
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : 'Update check failed';
+  const firstLine = raw.split(/\r?\n/, 1)[0].replace(/\s+/g, ' ').trim();
+  if (!firstLine) return 'Update check failed';
+  return firstLine.length > 120 ? `${firstLine.slice(0, 119).trimEnd()}…` : firstLine;
+}
 
-  autoUpdater.logger = console;
-  autoUpdater.on('error', (error) => console.error('Update failed:', error.message));
-  autoUpdater.once('update-downloaded', async ({ version }) => {
-    console.log(`Update downloaded: ${version}`);
-    const { response } = await dialog.showMessageBox({
-      type: 'info',
-      title: 'Neon Crypt',
-      message: es ? `La versión ${version} está lista.` : `Version ${version} is ready.`,
-      detail: es
-        ? 'Reiniciar ahora cierra la partida en curso. Si eliges "Después", se instala al salir.'
-        : 'Restarting now ends the current run. If you choose "Later", it installs when you quit.',
-      buttons: es ? ['Después', 'Reiniciar ahora'] : ['Later', 'Restart now'],
-      defaultId: 0,
-      cancelId: 0,
+function getUpdaterUnavailableReason() {
+  if (!app.isPackaged) return 'dev';
+  if (process.platform === 'linux' && !process.env.APPIMAGE) return 'not-appimage';
+  return null;
+}
+
+function getUpdateSnapshot() {
+  return {
+    ...updateState,
+    currentVersion: app.getVersion(),
+  };
+}
+
+function setUpdateState(patch) {
+  updateState = {
+    ...updateState,
+    ...patch,
+    currentVersion: app.getVersion(),
+  };
+  const snapshot = getUpdateSnapshot();
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.send('neon-crypt:update-state', snapshot);
+    }
+  }
+  return snapshot;
+}
+
+async function triggerUpdateCheck() {
+  const unavailableReason = getUpdaterUnavailableReason();
+  if (unavailableReason) {
+    return setUpdateState({
+      status: 'unavailable',
+      targetVersion: null,
+      progress: null,
+      reason: unavailableReason,
+      errorMessage: null,
+      checkedAt: null,
     });
-    if (response === 1) autoUpdater.quitAndInstall();
+  }
+
+  if (activeUpdateCheck) {
+    await activeUpdateCheck;
+    return getUpdateSnapshot();
+  }
+
+  if (
+    updateState.status === 'checking' ||
+    updateState.status === 'available' ||
+    updateState.status === 'downloading' ||
+    updateState.status === 'downloaded'
+  ) {
+    return getUpdateSnapshot();
+  }
+
+  setUpdateState({
+    status: 'checking',
+    progress: null,
+    reason: null,
+    errorMessage: null,
   });
 
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
-  check();
-  setInterval(check, UPDATE_INTERVAL_MS);
+  activeUpdateCheck = (async () => {
+    try {
+      const result = await autoUpdater.checkForUpdates();
+      if (result == null) {
+        setUpdateState({
+          status: 'unavailable',
+          targetVersion: null,
+          progress: null,
+          reason: getUpdaterUnavailableReason() || 'unsupported',
+          errorMessage: null,
+          checkedAt: Date.now(),
+        });
+      } else if (result.downloadPromise && typeof result.downloadPromise.catch === 'function') {
+        result.downloadPromise.catch(() => {});
+      }
+    } catch (error) {
+      console.error('Update failed:', sanitizeUpdaterError(error));
+      setUpdateState({
+        status: 'error',
+        progress: null,
+        reason: null,
+        errorMessage: sanitizeUpdaterError(error),
+        checkedAt: Date.now(),
+      });
+    } finally {
+      activeUpdateCheck = null;
+    }
+  })();
+
+  await activeUpdateCheck;
+  return getUpdateSnapshot();
+}
+
+function setupAutoUpdate() {
+  const unavailableReason = getUpdaterUnavailableReason();
+  if (unavailableReason) {
+    setUpdateState({
+      status: 'unavailable',
+      targetVersion: null,
+      progress: null,
+      reason: unavailableReason,
+      errorMessage: null,
+      checkedAt: null,
+    });
+    return;
+  }
+
+  if (!updaterInitialized) {
+    updaterInitialized = true;
+    autoUpdater.logger = console;
+
+    autoUpdater.on('checking-for-update', () => {
+      setUpdateState({
+        status: 'checking',
+        progress: null,
+        reason: null,
+        errorMessage: null,
+      });
+    });
+
+    autoUpdater.on('update-available', (info) => {
+      setUpdateState({
+        status: 'available',
+        targetVersion: info && typeof info.version === 'string' ? info.version : null,
+        progress: 0,
+        reason: null,
+        errorMessage: null,
+        checkedAt: Date.now(),
+      });
+    });
+
+    autoUpdater.on('update-not-available', () => {
+      setUpdateState({
+        status: 'not-available',
+        targetVersion: null,
+        progress: null,
+        reason: null,
+        errorMessage: null,
+        checkedAt: Date.now(),
+      });
+    });
+
+    autoUpdater.on('download-progress', (progressObj) => {
+      const rawPct = progressObj && typeof progressObj.percent === 'number' ? progressObj.percent : 0;
+      const pct = Number.isFinite(rawPct) ? Math.min(100, Math.max(0, Math.round(rawPct))) : 0;
+      setUpdateState({
+        status: 'downloading',
+        progress: pct,
+        reason: null,
+        errorMessage: null,
+      });
+    });
+
+    autoUpdater.on('update-downloaded', (info) => {
+      setUpdateState({
+        status: 'downloaded',
+        targetVersion:
+          info && typeof info.version === 'string' ? info.version : updateState.targetVersion,
+        progress: 100,
+        reason: null,
+        errorMessage: null,
+        checkedAt: Date.now(),
+      });
+    });
+
+    autoUpdater.on('update-cancelled', () => {
+      setUpdateState({
+        status: 'idle',
+        targetVersion: null,
+        progress: null,
+        reason: null,
+        errorMessage: null,
+      });
+    });
+
+    autoUpdater.on('error', (error) => {
+      const safeMsg = sanitizeUpdaterError(error);
+      console.error('Update failed:', safeMsg);
+      setUpdateState({
+        status: 'error',
+        progress: null,
+        reason: null,
+        errorMessage: safeMsg,
+        checkedAt: Date.now(),
+      });
+    });
+  }
+
+  void triggerUpdateCheck();
+  if (!updateCheckInterval) {
+    updateCheckInterval = setInterval(() => {
+      void triggerUpdateCheck();
+    }, UPDATE_INTERVAL_MS);
+  }
 }
 
 function registerIpcHandlers() {
@@ -139,6 +336,21 @@ function registerIpcHandlers() {
     platform: process.platform,
     arch: process.arch,
   }));
+
+  ipcMain.handle('neon-crypt:get-update-state', () => getUpdateSnapshot());
+
+  ipcMain.handle('neon-crypt:check-updates', () => triggerUpdateCheck());
+
+  ipcMain.handle('neon-crypt:install-update', () => {
+    if (updateState.status !== 'downloaded' || installingUpdate) {
+      return false;
+    }
+    installingUpdate = true;
+    setImmediate(() => {
+      autoUpdater.quitAndInstall(false, true);
+    });
+    return true;
+  });
 }
 
 if (!app.requestSingleInstanceLock()) {

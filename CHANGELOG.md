@@ -4,7 +4,14 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-14
+
 ### Added
+- **Phase 4 — Discord-Style Desktop Updater & `v1.2.0` Release Prep**:
+  - Pure updater state module (`src/game/updater.ts`) and extended Electron preload/IPC bridge (`neon-crypt:get-update-state`, `neon-crypt:check-updates`, `neon-crypt:install-update`, `neon-crypt:update-state`) keeping `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`.
+  - Complete `autoUpdater` lifecycle integration (`checking-for-update`, `update-available`, `update-not-available`, `download-progress`, `update-downloaded`, `update-cancelled`, `error`) with explicit `unavailable` state for unpackaged dev runs (`reason: 'dev'`) and Linux non-AppImage runs (`reason: 'not-appimage'`), concurrency guards, and zero blocking native dialogs.
+  - Current version pill (`v1.2.0`) visible across both Web and Desktop (`TitleScreen` and `SettingsModal`), paired with a Discord-style update check/download progress/restart control hidden cleanly in Web builds and guarding active runs with an inline restart confirmation in `SettingsModal`.
+  - Unit tests covering updater state sanitization, progress clamping, availability guards, version consistency (`1.2.0` vs `package.json`), and conditional Web vs Desktop visibility rules.
 - **Phase 3 — Menus, Bestiary, Advanced Settings & Desktop Bridge**:
   - Animated `<canvas>` previews inside the `ArmoryModal` Bestiary tab reusing `renderer.ts` entity geometry (`renderEnemyPreview`), paired with a live-derived `BESTIARY_ENTRIES` catalog displaying floor, HP, damage (`0.5 ♥`), and behavior in ES/EN.
   - Persistent settings for UI volume (`uiVolume` routed through an independent `uiGain` node in `audio.ts`), particle density (`particleIntensity` in `ParticlePool`), brightness (`brightness` viewport pass), FPS cap (`fpsLimit`: `30`/`60`/`120`/unlimited with buffered single-press/click input safety), resolution presets (`auto`, `1280x720`, `1600x900`, `1920x1080`), fullscreen sync, and customizable keybinds across all gameplay actions (`SettingsModal`, `input.ts`, `ArmoryModal`, `PauseModal`, `GameHud`, and floor prompts).
@@ -29,6 +36,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Regression tests protecting Floor 1 enemies, Warden, rooms, shop prices, drops, and upgrade feel against `main`, alongside Phase 2.5 scaling/TTK, enemy/boss, portal, and records tests.
 
 ### Changed
+- Bumped application version metadata from `1.1.0` to `1.2.0` across `package.json`, `package-lock.json`, `vite.config.ts`, and `issueReport.ts` ahead of tagging.
 - Higher shop prices and reduced free half-heart drops from urns and crates on Floors 2 and 3.
 - Updated `ArmoryModal` Bestiary (ES/EN) to document all six new enemies and all three bosses.
 - `recordRunResult` now requires reaching and completing Floor 3 (`Nameless`) to award a victory and mark `completed: true`, preserving pre-existing saved records.
@@ -105,5 +113,6 @@ First public release.
 ### Fixed
 - The title screen menu was rendered outside the visible window.
 
+[1.2.0]: https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.2.0
 [1.1.0]: https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.1.0
 [1.0.0]: https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.0.0

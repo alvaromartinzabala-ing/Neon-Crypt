@@ -20,6 +20,27 @@ export interface I18nStrings {
     langToggle: string;
     devStartFloor: string;
   };
+  updater: {
+    sectionTitle: string;
+    currentVersionLabel: string;
+    checkButton: string;
+    retryButton: string;
+    checking: string;
+    checkingShort: string;
+    upToDate: string;
+    downloadingFmt: string;
+    availableFmt: string;
+    updateButtonFmt: string;
+    restartButton: string;
+    readyNote: string;
+    unavailableDev: string;
+    unavailableNotAppImage: string;
+    unavailableUnsupported: string;
+    errorFallback: string;
+    confirmRunWarning: string;
+    confirmRestart: string;
+    cancelConfirm: string;
+  };
   reportModal: {
     title: string;
     subtitle: string;
@@ -259,6 +280,27 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       noRecord: 'Sin registros',
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Piso',
+    },
+    updater: {
+      sectionTitle: 'Actualizaciones',
+      currentVersionLabel: 'Versión actual',
+      checkButton: 'Buscar actualizaciones',
+      retryButton: 'Reintentar búsqueda',
+      checking: 'Buscando actualizaciones...',
+      checkingShort: 'Buscando...',
+      upToDate: 'Al día',
+      downloadingFmt: 'Descargando {version} · {pct}%',
+      availableFmt: 'Actualización {version} disponible',
+      updateButtonFmt: 'Actualizar a {version}',
+      restartButton: 'Reiniciar para actualizar',
+      readyNote: 'Lista para reiniciar e instalar',
+      unavailableDev: 'Actualizaciones solo en build instalado',
+      unavailableNotAppImage: 'Actualizaciones solo disponibles en AppImage',
+      unavailableUnsupported: 'Actualizaciones no disponibles en este entorno',
+      errorFallback: 'No se pudo comprobar actualizaciones',
+      confirmRunWarning: 'Se cerrará la partida actual. ¿Reiniciar y actualizar?',
+      confirmRestart: 'Reiniciar y actualizar',
+      cancelConfirm: 'Cancelar',
     },
     reportModal: {
       title: 'REPORTAR UN PROBLEMA',
@@ -615,6 +657,27 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       noRecord: 'No records yet',
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Floor',
+    },
+    updater: {
+      sectionTitle: 'Updates',
+      currentVersionLabel: 'Current version',
+      checkButton: 'Check for updates',
+      retryButton: 'Retry check',
+      checking: 'Checking for updates...',
+      checkingShort: 'Checking...',
+      upToDate: 'Up to date',
+      downloadingFmt: 'Downloading {version} · {pct}%',
+      availableFmt: 'Update {version} available',
+      updateButtonFmt: 'Update to {version}',
+      restartButton: 'Restart to update',
+      readyNote: 'Ready to restart & install',
+      unavailableDev: 'Updates available in installed build only',
+      unavailableNotAppImage: 'Auto-updates require running the AppImage',
+      unavailableUnsupported: 'Updates unavailable in this environment',
+      errorFallback: 'Could not check for updates',
+      confirmRunWarning: 'Current run will close. Restart and update?',
+      confirmRestart: 'Restart & update',
+      cancelConfirm: 'Cancel',
     },
     reportModal: {
       title: 'REPORT AN ISSUE',
