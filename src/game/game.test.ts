@@ -19,6 +19,7 @@ import {
   resolveUpdaterUnavailableReason,
   sanitizeUpdateErrorMessage,
   sanitizeUpdateSnapshot,
+  shouldApplyUpdateSnapshot,
   shouldShowDesktopUpdater,
   UpdateStateSnapshot,
 } from './updater';
@@ -4057,6 +4058,39 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
   } finally {
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
   }
+});
+
+test('Phase 4 audit regression: monotonic revision guards stale snapshots and main.cjs cleans interval/quitAndInstall safely', () => {
+  const rev0 = createInitialUpdateState();
+  const rev0Incoming = sanitizeUpdateSnapshot({ revision: 0, status: 'checking' });
+  const rev3Downloading = sanitizeUpdateSnapshot({
+    revision: 3,
+    status: 'downloading',
+    targetVersion: '1.2.1',
+    progress: 65,
+  });
+  const rev1Stale = sanitizeUpdateSnapshot({
+    revision: 1,
+    status: 'checking',
+  });
+  const rev4Downloaded = sanitizeUpdateSnapshot({
+    revision: 4,
+    status: 'downloaded',
+    targetVersion: '1.2.1',
+  });
+  const negativeRev = sanitizeUpdateSnapshot({ revision: -5, status: 'error', errorMessage: 'old' });
+
+  assert.equal(rev0.revision, 0);
+  assert.equal(negativeRev.revision, 0);
+  assert.equal(shouldApplyUpdateSnapshot(rev0, rev0Incoming), true, 'Equal baseline revision 0 is accepted');
+  assert.equal(shouldApplyUpdateSnapshot(rev0Incoming, rev3Downloading), true, 'Higher revision advances state');
+  assert.equal(shouldApplyUpdateSnapshot(rev3Downloading, rev1Stale), false, 'Stale lower revision must be discarded');
+  assert.equal(shouldApplyUpdateSnapshot(rev3Downloading, negativeRev), false, 'Clamped old revision must not overwrite newer state');
+  assert.equal(shouldApplyUpdateSnapshot(rev3Downloading, rev4Downloaded), true, 'Newer downloaded revision overrides downloading state');
+
+  const mainSource = readFileSync(new URL('../../electron/main.cjs', import.meta.url), 'utf8');
+  assert.match(mainSource, /before-quit[\s\S]*clearInterval\(updateCheckInterval\)/);
+  assert.match(mainSource, /try\s*\{\s*autoUpdater\.quitAndInstall\(false,\s*true\);\s*\}\s*catch/);
 });
 
 

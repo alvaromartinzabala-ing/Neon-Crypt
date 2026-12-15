@@ -11,6 +11,7 @@ export type UpdateStatus =
 export type UpdateUnavailableReason = 'dev' | 'not-appimage' | 'unsupported';
 
 export interface UpdateStateSnapshot {
+  revision: number;
   status: UpdateStatus;
   currentVersion: string;
   targetVersion: string | null;
@@ -69,6 +70,7 @@ export function sanitizeUpdateErrorMessage(message: unknown, maxLength = 120): s
 /** Builds a clean initial updater snapshot for a given app version. */
 export function createInitialUpdateState(currentVersion: string = DEFAULT_APP_VERSION): UpdateStateSnapshot {
   return {
+    revision: 0,
     status: 'idle',
     currentVersion: normalizeVersionToken(currentVersion) ?? DEFAULT_APP_VERSION,
     targetVersion: null,
@@ -90,6 +92,10 @@ export function sanitizeUpdateSnapshot(
   }
 
   const record = raw as Record<string, unknown>;
+  const revision =
+    typeof record.revision === 'number' && Number.isFinite(record.revision) && record.revision >= 0
+      ? Math.floor(record.revision)
+      : 0;
   const rawStatus = typeof record.status === 'string' ? record.status : '';
   const status: UpdateStatus = VALID_STATUSES.has(rawStatus)
     ? (rawStatus as UpdateStatus)
@@ -122,6 +128,7 @@ export function sanitizeUpdateSnapshot(
       : null;
 
   return {
+    revision,
     status,
     currentVersion,
     targetVersion,
@@ -130,6 +137,14 @@ export function sanitizeUpdateSnapshot(
     errorMessage,
     checkedAt,
   };
+}
+
+/** Discards out-of-order IPC snapshots whose monotonic revision precedes current state. */
+export function shouldApplyUpdateSnapshot(
+  current: UpdateStateSnapshot,
+  incoming: UpdateStateSnapshot
+): boolean {
+  return incoming.revision >= current.revision;
 }
 
 /** Returns true only when running inside the Electron desktop preload bridge. */

@@ -14,6 +14,7 @@ import {
   canCheckForUpdates,
   createInitialUpdateState,
   sanitizeUpdateSnapshot,
+  shouldApplyUpdateSnapshot,
   UpdateStateSnapshot,
 } from './game/updater';
 import type { FloorNumber, HudSnapshot, UpgradeId } from './game/types';
@@ -118,25 +119,25 @@ export default function App() {
     let active = true;
     const fallbackVersion = getAppVersion();
 
+    const unsubscribe =
+      typeof desktop.onUpdateStateChange === 'function'
+        ? desktop.onUpdateStateChange((snap) => {
+            if (!active) return;
+            const next = sanitizeUpdateSnapshot(snap, fallbackVersion);
+            setUpdateState((prev) => (shouldApplyUpdateSnapshot(prev, next) ? next : prev));
+          })
+        : undefined;
+
     if (typeof desktop.getUpdateState === 'function') {
       void desktop
         .getUpdateState()
         .then((snap) => {
-          if (active) {
-            setUpdateState(sanitizeUpdateSnapshot(snap, fallbackVersion));
-          }
+          if (!active) return;
+          const next = sanitizeUpdateSnapshot(snap, fallbackVersion);
+          setUpdateState((prev) => (shouldApplyUpdateSnapshot(prev, next) ? next : prev));
         })
         .catch(() => {});
     }
-
-    const unsubscribe =
-      typeof desktop.onUpdateStateChange === 'function'
-        ? desktop.onUpdateStateChange((snap) => {
-            if (active) {
-              setUpdateState(sanitizeUpdateSnapshot(snap, fallbackVersion));
-            }
-          })
-        : undefined;
 
     return () => {
       active = false;
@@ -230,7 +231,8 @@ export default function App() {
     void desktop
       .checkForUpdates()
       .then((snap) => {
-        setUpdateState(sanitizeUpdateSnapshot(snap, fallbackVersion));
+        const next = sanitizeUpdateSnapshot(snap, fallbackVersion);
+        setUpdateState((prev) => (shouldApplyUpdateSnapshot(prev, next) ? next : prev));
       })
       .catch(() => {});
   }, []);

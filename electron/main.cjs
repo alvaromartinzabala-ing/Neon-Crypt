@@ -5,6 +5,7 @@ const { autoUpdater } = require('electron-updater');
 const UPDATE_INTERVAL_MS = 60 * 60 * 1000;
 
 let updateState = {
+  revision: 0,
   status: 'idle',
   currentVersion: '1.2.0',
   targetVersion: null,
@@ -99,6 +100,7 @@ function setUpdateState(patch) {
   updateState = {
     ...updateState,
     ...patch,
+    revision: updateState.revision + 1,
     currentVersion: app.getVersion(),
   };
   const snapshot = getUpdateSnapshot();
@@ -137,6 +139,8 @@ async function triggerUpdateCheck() {
     return getUpdateSnapshot();
   }
 
+  const checkStartRevision = updateState.revision;
+
   setUpdateState({
     status: 'checking',
     progress: null,
@@ -160,14 +164,21 @@ async function triggerUpdateCheck() {
         result.downloadPromise.catch(() => {});
       }
     } catch (error) {
-      console.error('Update failed:', sanitizeUpdaterError(error));
-      setUpdateState({
-        status: 'error',
-        progress: null,
-        reason: null,
-        errorMessage: sanitizeUpdaterError(error),
-        checkedAt: Date.now(),
-      });
+      const safeMsg = sanitizeUpdaterError(error);
+      const alreadyReportedError =
+        updateState.status === 'error' &&
+        updateState.revision > checkStartRevision &&
+        updateState.errorMessage === safeMsg;
+      if (!alreadyReportedError) {
+        console.error('Update failed:', safeMsg);
+        setUpdateState({
+          status: 'error',
+          progress: null,
+          reason: null,
+          errorMessage: safeMsg,
+          checkedAt: Date.now(),
+        });
+      }
     } finally {
       activeUpdateCheck = null;
     }
@@ -347,7 +358,20 @@ function registerIpcHandlers() {
     }
     installingUpdate = true;
     setImmediate(() => {
-      autoUpdater.quitAndInstall(false, true);
+      try {
+        autoUpdater.quitAndInstall(false, true);
+      } catch (error) {
+        installingUpdate = false;
+        const safeMsg = sanitizeUpdaterError(error);
+        console.error('Install update failed:', safeMsg);
+        setUpdateState({
+          status: 'error',
+          progress: null,
+          reason: null,
+          errorMessage: safeMsg,
+          checkedAt: Date.now(),
+        });
+      }
     });
     return true;
   });
@@ -368,6 +392,13 @@ if (!app.requestSingleInstanceLock()) {
     registerIpcHandlers();
     createWindow();
     setupAutoUpdate();
+  });
+
+  app.on('before-quit', () => {
+    if (updateCheckInterval) {
+      clearInterval(updateCheckInterval);
+      updateCheckInterval = null;
+    }
   });
 
   app.on('window-all-closed', () => app.quit());
