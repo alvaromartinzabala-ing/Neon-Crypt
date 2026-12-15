@@ -1,26 +1,44 @@
-# Contributing · Cómo contribuir
+# Contributing to Neon Crypt
 
-## English
+**English** · [Español](CONTRIBUTING.es.md)
 
-1. Fork the repository and create a branch from `main` (`feat/...`, `fix/...`, `docs/...`).
-2. Install with `npm ci` (Node.js 20.19+ or 22.12+) and run `npm run dev`.
-3. Before opening a pull request, run:
-   ```bash
-   npm run lint && npm test && npm run build
-   ```
-4. For UI changes, check them in the browser (tests do not cover layout) and attach a screenshot.
-5. Use [Conventional Commits](https://www.conventionalcommits.org/) and open a pull request against `main`.
+Thank you for helping improve **Neon Crypt**. Below is the development workflow, testing checklist, and code rules used for `v1.2.x`.
 
-**Code guidelines:** strict TypeScript without `any`; keep game state separate from rendering; clamp delta-time; every user-facing string goes through `src/game/i18n.ts` in both Spanish and English.
+## Prerequisites
 
-Security issues: see [SECURITY.md](SECURITY.md). Contributions are licensed under the [MIT License](LICENSE).
+- **Node.js:** `20.19+` or `22.12+`
+- Clean working tree on an up-to-date branch created from `main` (`feat/...`, `fix/...`, `docs/...`)
 
-## Español
+## Local development & build commands
 
-1. Haz un fork y crea una rama desde `main` (`feat/...`, `fix/...`, `docs/...`).
-2. Instala con `npm ci` (Node.js 20.19+ o 22.12+) y ejecuta `npm run dev`.
-3. Antes de abrir un pull request, ejecuta `npm run lint && npm test && npm run build`.
-4. Si cambias la interfaz, pruébala en el navegador (los tests no cubren la maquetación) y adjunta una captura.
-5. Usa Conventional Commits y abre el pull request contra `main`.
+```bash
+npm ci           # clean dependency install
+npm run dev      # Vite dev server at http://localhost:3000
+npm run lint     # strict TypeScript check (tsc --noEmit)
+npm test         # node:test suite via tsx (src/game/game.test.ts)
+npm run build    # production web bundle in dist/
+npm run desktop  # build dist/ (--base=./) and launch Electron locally
+npm run dist     # package Windows / Linux installers into release/
+```
 
-**Código:** TypeScript estricto sin `any`; estado del juego separado del renderizado; *delta-time* acotado; todo texto visible pasa por `src/game/i18n.ts` en español e inglés.
+### Testing Floors 2 and 3 in development
+
+When running `npm run dev`, the title screen exposes `DEV · Floor 2` and `DEV · Floor 3` quick-launch buttons (or `?autostart=1&floor=2` / `?autostart=1&floor=3` query parameters). Those entry points are guarded by `import.meta.env.DEV`, write no persistent records to `localStorage`, and are stripped from production web and desktop builds.
+
+## Engineering rules
+
+1. **Strict typing (`0 any`):** Never use `any` anywhere in `src/` or `electron/`.
+2. **Engine/renderer separation:** Keep gameplay state, physics, and rules pure and decoupled from Canvas 2D rendering, keeping simulation *delta-time* clamped (`WORLD.MAX_DT = 0.05`).
+3. **Floor 1 protection:** Do **not** alter Floor 1 enemy stats, **The Warden**, rooms, shop prices, drops, or upgrade feel. The Floor 1 regression test in `src/game/game.test.ts` must continue passing unmodified.
+4. **Full ES/EN localization:** Every user-facing string must exist in both Spanish and English inside `src/game/i18n.ts`.
+5. **Electron security boundaries:** Keep `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true` in `electron/main.cjs`, exposing only minimal validated IPC helpers through `electron/preload.cjs`.
+6. **UI & desktop verification:** Automated unit tests do not catch layout bugs. Verify visual changes in a browser (and test `npm run desktop` when changing Electron or desktop UI flows), attaching screenshots to your PR.
+
+## Pull request workflow
+
+1. Run `npm run lint && npm test && npm run build` (and verify `0 any` across `src/` and `electron/`).
+2. Keep commits clean (never commit `.env*`, build artifacts in `dist/` or `release/`, or unrelated changes) using [Conventional Commits](https://www.conventionalcommits.org/).
+3. Update `CHANGELOG.md` under `## [Unreleased]` for user-visible changes.
+4. Open a pull request targeting `main` and fill out the PR template.
+
+Participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md). For security issues, see [SECURITY.md](SECURITY.md). Contributions are licensed under the [MIT License](LICENSE).

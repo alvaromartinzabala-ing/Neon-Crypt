@@ -1,36 +1,29 @@
-# Security Policy · Política de seguridad
+# Security Policy
 
-## English
+**English** · [Español](SECURITY.es.md)
 
-### Supported versions
+## Supported versions
 
 | Version | Supported |
 | :--- | :--- |
-| 1.1.x | Yes |
-| < 1.1 | No |
+| `1.2.x` | Yes |
+| `1.1.x` | No |
+| `< 1.1` | No |
 
-### Reporting a vulnerability
+## Security model (Web & Electron Desktop)
 
-Please **do not open a public issue**. Report it privately through
-[GitHub's vulnerability reporting](https://github.com/alvaromartinzabala-ing/Neon-Crypt/security/advisories/new).
-Include the steps to reproduce, the impact and the version or commit affected.
+- **100% client-side web build:** Neon Crypt uses no backend servers, user accounts, telemetry trackers, or external runtime API keys. Only user settings, keybinds, and local records persist in `localStorage`.
+- **Hardened Electron renderer isolation (`electron/main.cjs`):**
+  - `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true` are enforced on `BrowserWindow`.
+  - In-page navigation (`will-navigate`) is blocked, and external links opened via `setWindowOpenHandler` are parsed with `URL` to permit only `https://` URLs pointing to `github.com` or `www.github.com` via `shell.openExternal`.
+- **Minimal preload bridge (`electron/preload.cjs`):**
+  - Exposes a frozen `window.neonCryptDesktop` API via `contextBridge`, without exposing raw `ipcRenderer` primitives or forwarding IPC `event` objects to callbacks.
+  - All IPC handlers validate inputs strictly (e.g., `setWindowResolution` enforces finite integer bounds `[960..7680] × [540..4320]`; `setFullscreen` coerces booleans).
+- **Auto-updates (`electron-updater`):**
+  - Packaged builds query only official GitHub Releases for `alvaromartinzabala-ing/Neon-Crypt`, verify monotonic update state snapshots via `revision`, and allow `quitAndInstall` only after an update finishes downloading (`status === 'downloaded'`).
 
-This is a personal project: reports are handled on a best-effort basis.
+## Reporting a vulnerability
 
-### Scope
+Please **do not open a public issue**. Report security vulnerabilities privately through [GitHub's private vulnerability reporting](https://github.com/alvaromartinzabala-ing/Neon-Crypt/security/advisories/new).
 
-Neon Crypt runs in the browser or as a desktop app, with no backend, accounts or API keys. The desktop app contacts GitHub to download updates. It stores only game settings and local records in `localStorage`. Relevant reports include script injection, vulnerable dependencies and problems in the build or CI configuration.
-
-## Español
-
-### Versiones con soporte
-
-Solo la serie 1.1.x.
-
-### Cómo reportar una vulnerabilidad
-
-**No abras un issue público.** Repórtala en privado desde
-[el reporte de vulnerabilidades de GitHub](https://github.com/alvaromartinzabala-ing/Neon-Crypt/security/advisories/new),
-indicando los pasos para reproducirla, el impacto y la versión o commit afectado.
-
-Es un proyecto personal: los reportes se atienden según la disponibilidad.
+Include clear steps to reproduce, potential impact, and the affected version or commit. Because this is a personal open-source project, reports are triaged on a best-effort basis.
