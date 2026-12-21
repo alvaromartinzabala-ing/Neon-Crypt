@@ -21,6 +21,8 @@ export interface TitleScreenProps {
   updateState?: UpdateStateSnapshot;
   onCheckUpdates?: () => void;
   onInstallUpdate?: () => void;
+  canInstallPwa?: boolean;
+  onInstallPwa?: () => void;
   settings: GameSettings;
   records: PlayerRecords;
   modalOpen: boolean;
@@ -40,6 +42,8 @@ export function TitleScreen({
   updateState,
   onCheckUpdates,
   onInstallUpdate,
+  canInstallPwa = false,
+  onInstallPwa,
   settings,
   records,
   modalOpen,
@@ -146,23 +150,54 @@ export function TitleScreen({
       : null;
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center absolute inset-0 z-20 select-none text-slate-100 overflow-y-auto px-4 py-14">
+    <div className="h-full w-full flex flex-col items-center absolute inset-0 z-20 select-none text-slate-100 overflow-y-auto px-4 py-14 title-screen-wrap">
       {/* Background ambient glow effects */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
         <div className="w-[500px] h-[500px] bg-cyan-500/10 rounded-full blur-[120px]" />
         <div className="w-[400px] h-[400px] bg-teal-500/10 rounded-full blur-[100px] absolute translate-x-32 translate-y-32" />
       </div>
 
-      {/* Top-Left Version Badge & Discord-style Desktop Updater */}
+      {/* Top-Left Version Badge & Discord-style Desktop Updater / Web Install */}
       <div
         data-testid="title-top-left"
-        className="absolute top-5 left-6 z-30 flex flex-col items-start gap-2 max-w-[270px]"
+        className="absolute z-30 flex flex-col items-start gap-2 max-w-[270px]"
+        style={{
+          top: 'max(0.75rem, env(safe-area-inset-top))',
+          left: 'max(0.75rem, env(safe-area-inset-left))',
+        }}
       >
-        <div
-          data-testid="title-version-badge"
-          className="px-3 py-1.5 rounded bg-slate-900/80 border border-slate-700/60 text-xs font-mono font-bold text-cyan-300 shadow-lg tracking-wider"
-        >
-          {resolvedVersion}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            data-testid="title-version-badge"
+            className="px-3 py-1.5 rounded bg-slate-900/80 border border-slate-700/60 text-xs font-mono font-bold text-cyan-300 shadow-lg tracking-wider"
+          >
+            {resolvedVersion}
+          </div>
+
+          {!isDesktopApp() && canInstallPwa && (
+            <button
+              type="button"
+              data-testid="pwa-install-btn"
+              onMouseEnter={onPlayHover}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPlayClick();
+                onInstallPwa?.();
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[11px] font-mono font-semibold shadow-lg transition-all cursor-pointer"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" fill="none" aria-hidden="true">
+                <path
+                  d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>{strings.installApp}</span>
+            </button>
+          )}
         </div>
 
         {showDesktopUpdater && updaterUi && (
@@ -288,7 +323,13 @@ export function TitleScreen({
       </div>
 
       {/* Top-Right Language Toggle */}
-      <div className="absolute top-5 right-6 z-30">
+      <div
+        className="absolute z-30"
+        style={{
+          top: 'max(0.75rem, env(safe-area-inset-top))',
+          right: 'max(0.75rem, env(safe-area-inset-right))',
+        }}
+      >
         <button
           type="button"
           data-lang-toggle="true"
@@ -311,21 +352,21 @@ export function TitleScreen({
       </div>
 
       {/* Central Content */}
-      <div className="relative z-20 flex flex-col items-center max-w-xl w-full text-center">
+      <div className="relative z-20 my-auto flex flex-col items-center max-w-xl w-full text-center">
         {/* Hero Title & Subtle Divider */}
-        <h1 className="text-5xl sm:text-7xl font-extrabold tracking-widest font-display text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-teal-300 to-cyan-200 drop-shadow-[0_0_25px_rgba(6,182,212,0.5)] uppercase">
+        <h1 className="title-hero-heading text-5xl sm:text-7xl font-extrabold tracking-widest font-display text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-teal-300 to-cyan-200 drop-shadow-[0_0_25px_rgba(6,182,212,0.5)] uppercase">
           NEON CRYPT
         </h1>
-        <div className="w-36 h-[2px] bg-gradient-to-r from-transparent via-cyan-500/70 to-transparent my-6" />
+        <div className="title-hero-divider w-36 h-[2px] bg-gradient-to-r from-transparent via-cyan-500/70 to-transparent my-6" />
 
         {/* Vertical Stack of 3 Centered Menu Buttons */}
-        <div className="flex flex-col items-center gap-3.5 w-full max-w-xs mt-2">
+        <div className="title-menu-stack flex flex-col items-center gap-3.5 w-full max-w-xs mt-2">
           {buttonLabels.map((label, index) => {
             const isSelected = selectedIndex === index;
             const isPrimary = index === 0;
             const isQuit = showDesktopQuit && index === buttonLabels.length - 1;
 
-            let buttonStyles = 'w-full py-3.5 px-6 rounded-lg font-display text-lg tracking-wider transition-all duration-200 cursor-pointer flex items-center justify-center ';
+            let buttonStyles = 'title-menu-btn w-full py-3.5 px-6 rounded-lg font-display text-lg tracking-wider transition-all duration-200 cursor-pointer flex items-center justify-center ';
 
             if (isPrimary) {
               buttonStyles += isSelected
@@ -380,7 +421,7 @@ export function TitleScreen({
           )}
 
           {/* Secondary Utility Links */}
-          <div className="flex items-center justify-center gap-4 pt-3 text-xs font-mono text-slate-400">
+          <div className="title-links-row flex items-center justify-center gap-4 pt-3 text-xs font-mono text-slate-400 w-max whitespace-nowrap">
             <button
               type="button"
               data-testid="report-issue-btn"
@@ -412,14 +453,24 @@ export function TitleScreen({
       {/* Bottom-Left Studio Signature */}
       <div
         data-testid="studio-signature"
-        className="absolute bottom-5 left-6 z-20 pointer-events-none select-none font-mono text-[11px] tracking-[0.22em] text-slate-500/80 uppercase"
+        className="absolute z-20 pointer-events-none select-none font-mono text-[11px] tracking-[0.22em] text-slate-500/80 uppercase"
+        style={{
+          bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+          left: 'max(0.75rem, env(safe-area-inset-left))',
+        }}
       >
         {strings.studioSignature}
       </div>
 
       {/* Bottom-Right Records Card */}
-      <div className="absolute bottom-5 right-6 z-30 pointer-events-none">
-        <div className="px-4 py-2.5 rounded-lg bg-slate-900/60 backdrop-blur-md border border-slate-800/80 shadow-lg text-[11px] font-mono text-slate-400 flex flex-col gap-1 items-end">
+      <div
+        className="absolute z-30 pointer-events-none"
+        style={{
+          bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+          right: 'max(0.75rem, env(safe-area-inset-right))',
+        }}
+      >
+        <div className="title-records-card px-4 py-2.5 rounded-lg bg-slate-900/60 backdrop-blur-md border border-slate-800/80 shadow-lg text-[11px] font-mono text-slate-400 flex flex-col gap-1 items-end">
           {!totalRuns ? (
             <span className="text-slate-400 italic">{strings.noRecord}</span>
           ) : (

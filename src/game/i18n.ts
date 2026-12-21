@@ -19,6 +19,19 @@ export interface I18nStrings {
     noRecord: string;
     langToggle: string;
     devStartFloor: string;
+    installApp: string;
+  };
+  mobile: {
+    rotateTitle: string;
+    rotateSubtitle: string;
+    dash: string;
+    reload: string;
+    activeReload: string;
+    switchWeapon: string;
+    interact: string;
+    pause: string;
+    movePadAria: string;
+    aimPadAria: string;
   };
   updater: {
     sectionTitle: string;
@@ -280,6 +293,19 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       noRecord: 'Sin registros',
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Piso',
+      installApp: 'Instalar app',
+    },
+    mobile: {
+      rotateTitle: 'Gira tu dispositivo para jugar',
+      rotateSubtitle: 'Neon Crypt se juega en orientación horizontal.',
+      dash: 'DASH',
+      reload: 'RECARGAR',
+      activeReload: '¡ACTIVA!',
+      switchWeapon: 'ARMA',
+      interact: 'USAR',
+      pause: 'Pausa',
+      movePadAria: 'Joystick de movimiento',
+      aimPadAria: 'Joystick de apuntado y disparo',
     },
     updater: {
       sectionTitle: 'Actualizaciones',
@@ -657,6 +683,19 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       noRecord: 'No records yet',
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Floor',
+      installApp: 'Install app',
+    },
+    mobile: {
+      rotateTitle: 'Rotate your device to play',
+      rotateSubtitle: 'Neon Crypt plays best in landscape orientation.',
+      dash: 'DASH',
+      reload: 'RELOAD',
+      activeReload: 'ACTIVE!',
+      switchWeapon: 'WEAPON',
+      interact: 'USE',
+      pause: 'Pause',
+      movePadAria: 'Movement joystick',
+      aimPadAria: 'Aim and fire joystick',
     },
     updater: {
       sectionTitle: 'Updates',

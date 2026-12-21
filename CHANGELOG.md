@@ -4,6 +4,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Mobile & Installable PWA Support**:
+  - Added PNG/maskable/Apple touch icons (`public/icons/`), `public/manifest.webmanifest`, `public/sw.js` (network-first navigation + stale-while-revalidate same-origin assets), and `src/game/pwa.ts` isolating Service Worker registration strictly to Web (`https:` / `localhost`) and never Electron desktop.
+  - Added pure touch-stick math (`src/game/touch.ts`), proportional analog stick speed scaling in `updatePlayer` (leaving keyboard & Floor 1 unchanged), multi-touch floating Move/Aim sticks and ≥48 px ergonomic action buttons (`src/components/TouchControls.tsx`), global touch/pointer audio unlock (`src/game/audio.ts`, `src/game/input.ts`), and responsive HUD/Title/Modal layouts plus touch-only portrait rotation overlay.
+  - Added Web-only **Install app** button triggered on `beforeinstallprompt` when not running standalone or in Electron.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

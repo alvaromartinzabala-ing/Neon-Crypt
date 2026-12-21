@@ -160,21 +160,15 @@ export class ProceduralAudio {
   }
 
   public unlock(): void {
-    const ua =
-      typeof navigator !== 'undefined'
-        ? (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation
-        : undefined;
-    if (ua && !ua.hasBeenActive) return;
-
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
+      if ((this.ctx.state as string) !== 'running') {
         void this.ctx.resume().catch(() => {});
       }
       return;
     }
 
     if (!this.muted) {
-      this.ensureContext();
+      this.ensureContext(true);
     }
   }
 
@@ -215,14 +209,14 @@ export class ProceduralAudio {
     }
   }
 
-  private ensureContext(): AudioContext | null {
+  private ensureContext(fromUserGesture = false): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
 
     const ua =
       typeof navigator !== 'undefined'
         ? (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation
         : undefined;
-    if (!this.ctx && ua && !ua.hasBeenActive) return null;
+    if (!fromUserGesture && !this.ctx && ua && !ua.hasBeenActive) return null;
 
     if (!this.ctx) {
       try {
@@ -253,7 +247,7 @@ export class ProceduralAudio {
       }
     }
 
-    if (this.ctx.state === 'suspended') {
+    if ((this.ctx.state as string) !== 'running') {
       try {
         void this.ctx.resume().catch(() => {});
       } catch {

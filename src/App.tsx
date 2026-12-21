@@ -6,10 +6,18 @@ import { PauseModal } from './components/PauseModal';
 import { ReportIssueModal } from './components/ReportIssueModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
+import { TouchControls } from './components/TouchControls';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
+import { getStrings } from './game/i18n';
 import { getAppVersion, isDesktopApp } from './game/issueReport';
+import {
+  BeforeInstallPromptEvent,
+  isStandaloneDisplayMode,
+  shouldShowInstallButton,
+} from './game/pwa';
 import { DEFAULT_RECORDS, DEFAULT_SETTINGS, GameSettings, parseResolutionPreset } from './game/settings';
+import { isTouchDeviceEnvironment } from './game/touch';
 import {
   canCheckForUpdates,
   createInitialUpdateState,
@@ -26,6 +34,19 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [pointerKind, setPointerKind] = useState<'mouse' | 'touch'>(() =>
+    isTouchDeviceEnvironment() ? 'touch' : 'mouse'
+  );
+  const [isCoarseDevice, setIsCoarseDevice] = useState<boolean>(() => isTouchDeviceEnvironment());
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(
+    null
+  );
+  const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(() => isStandaloneDisplayMode());
+  const [viewportDims, setViewportDims] = useState<{ w: number; h: number }>(() =>
+    typeof window !== 'undefined'
+      ? { w: window.innerWidth, h: window.innerHeight }
+      : { w: 1280, h: 720 }
+  );
   const [updateState, setUpdateState] = useState<UpdateStateSnapshot>(() =>
     createInitialUpdateState(getAppVersion())
   );
@@ -34,9 +55,15 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const engine = new GameEngine(canvas, (snapshot) => {
-      setHud(snapshot);
-    });
+    const engine = new GameEngine(
+      canvas,
+      (snapshot) => {
+        setHud(snapshot);
+      },
+      (kind) => {
+        setPointerKind(kind);
+      }
+    );
     engineRef.current = engine;
     engine.startLoop();
 
@@ -142,6 +169,41 @@ export default function App() {
     return () => {
       active = false;
       unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const desktop = isDesktopApp();
+    const updateMedia = () => {
+      setIsCoarseDevice(isTouchDeviceEnvironment());
+      setIsStandalonePwa(isStandaloneDisplayMode());
+    };
+    const handleResize = () => {
+      setViewportDims({ w: window.innerWidth, h: window.innerHeight });
+      updateMedia();
+    };
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      if (!desktop) {
+        setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+      }
+    };
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setIsStandalonePwa(true);
+    };
+
+    window.addEventListener('resize', handleResize);
+    if (!desktop) {
+      window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.addEventListener('appinstalled', handleAppInstalled);
+    }
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (!desktop) {
+        window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+        window.removeEventListener('appinstalled', handleAppInstalled);
+      }
     };
   }, []);
 
@@ -311,13 +373,78 @@ export default function App() {
     engineRef.current?.toggleMinimapExpanded();
   }, []);
 
+  const handleInstallPwa = useCallback(() => {
+    const promptEv = deferredInstallPrompt;
+    if (!promptEv) return;
+    void promptEv
+      .prompt()
+      .then(() => promptEv.userChoice)
+      .then((choice) => {
+        if (choice?.outcome === 'accepted') {
+          setIsStandalonePwa(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setDeferredInstallPrompt(null);
+      });
+  }, [deferredInstallPrompt]);
+
+  const handleUnlockAudio = useCallback(() => {
+    engineRef.current?.unlockAudio();
+  }, []);
+
+  const handleTouchMove = useCallback((x: number, y: number) => {
+    engineRef.current?.setTouchMove(x, y);
+  }, []);
+
+  const handleTouchAim = useCallback((angle: number, active: boolean, firing: boolean) => {
+    engineRef.current?.setTouchAim(angle, active, firing);
+  }, []);
+
+  const handleTouchDash = useCallback(() => {
+    engineRef.current?.triggerDash();
+  }, []);
+
+  const handleTouchReload = useCallback(() => {
+    engineRef.current?.triggerReload();
+  }, []);
+
+  const handleTouchSwitchWeapon = useCallback(() => {
+    engineRef.current?.triggerSwitchWeapon(1);
+  }, []);
+
+  const handleTouchInteract = useCallback(() => {
+    engineRef.current?.triggerInteract();
+  }, []);
+
   const isPlaying = hud?.phase === 'playing';
   const inActiveRun =
     hud !== null && (hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'upgrade');
   const desktopMode = isDesktopApp();
+  const touchUiActive = !desktopMode && (isCoarseDevice || pointerKind === 'touch');
+  const isPortraitTouch = touchUiActive && viewportDims.h > viewportDims.w;
+  const canInstallPwa = shouldShowInstallButton({
+    isDesktop: desktopMode,
+    isStandalone: isStandalonePwa,
+    hasDeferredPrompt: deferredInstallPrompt !== null,
+    isTouchDevice: touchUiActive,
+  });
+
+  useEffect(() => {
+    engineRef.current?.setTouchMode(touchUiActive);
+  }, [touchUiActive]);
+
+  useEffect(() => {
+    if (isPortraitTouch && hud?.phase === 'playing') {
+      engineRef.current?.pauseIfPlaying();
+    }
+  }, [isPortraitTouch, hud?.phase]);
+
   const displayAppVersion = desktopMode ? updateState.currentVersion : getAppVersion();
   const settings = hud?.settings ?? DEFAULT_SETTINGS;
   const records = hud?.records ?? DEFAULT_RECORDS;
+  const mobileStrings = getStrings(settings.language).mobile;
   const hasFixedWebRes = !desktopMode && settings.resolution !== 'auto';
   const canvasFilter =
     Math.abs(settings.brightness - 1) > 0.005 ? `brightness(${settings.brightness})` : undefined;
@@ -332,11 +459,11 @@ export default function App() {
       : undefined;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#000000]">
+    <div className="relative w-screen h-dvh-fallback overflow-hidden bg-[#000000] game-touch-surface">
       {/* Isolated Canvas mount */}
       <div
         className={`w-full h-full flex items-center justify-center ${
-          isPlaying ? 'cursor-none' : 'cursor-default'
+          isPlaying && !touchUiActive ? 'cursor-none' : 'cursor-default'
         }`}
       >
         <canvas
@@ -360,6 +487,8 @@ export default function App() {
           updateState={desktopMode ? updateState : undefined}
           onCheckUpdates={desktopMode ? handleCheckUpdates : undefined}
           onInstallUpdate={desktopMode ? handleInstallUpdate : undefined}
+          canInstallPwa={canInstallPwa}
+          onInstallPwa={handleInstallPwa}
           settings={settings}
           records={records}
           modalOpen={settingsOpen || armoryOpen || reportOpen}
@@ -373,6 +502,7 @@ export default function App() {
       {hud !== null && (
         <GameHud
           hud={hud}
+          touchUiActive={touchUiActive}
           onToggleMute={handleToggleMute}
           onTogglePause={handleTogglePause}
           onTeleportRoom={handleTeleportRoom}
@@ -380,6 +510,63 @@ export default function App() {
           onToggleDamageNumbers={handleToggleDamageNumbers}
           onToggleMinimap={handleToggleMinimap}
         />
+      )}
+
+      {/* Twin-Stick Mobile Touch Controls (playing + touch device only) */}
+      {touchUiActive &&
+        hud !== null &&
+        hud.phase === 'playing' &&
+        !isPortraitTouch &&
+        !settingsOpen &&
+        !armoryOpen &&
+        !reportOpen && (
+          <TouchControls
+            hud={hud}
+            onUnlockAudio={handleUnlockAudio}
+            onTouchMove={handleTouchMove}
+            onTouchAim={handleTouchAim}
+            onDash={handleTouchDash}
+            onReload={handleTouchReload}
+            onSwitchWeapon={handleTouchSwitchWeapon}
+            onInteract={handleTouchInteract}
+          />
+        )}
+
+      {/* Portrait Orientation Prompt (touch devices only) */}
+      {isPortraitTouch && (
+        <div
+          data-testid="rotate-device-overlay"
+          className="fixed inset-0 z-[60] flex flex-col items-center justify-center p-6 bg-slate-950/95 backdrop-blur-md text-center select-none"
+        >
+          <div className="w-16 h-16 rounded-2xl border-2 border-cyan-400/70 bg-cyan-500/10 flex items-center justify-center text-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.25)] mb-4">
+            <svg viewBox="0 0 24 24" className="w-8 h-8" fill="none" aria-hidden="true">
+              <rect
+                x="6"
+                y="3"
+                width="12"
+                height="18"
+                rx="2"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                transform="rotate(-90 12 12)"
+              />
+              <path
+                d="M17 4l2.5 2.5L17 9M19.5 6.5H15a4 4 0 00-4 4"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <h2
+            className="text-2xl font-extrabold tracking-wider uppercase text-cyan-300"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            {mobileStrings.rotateTitle}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300 max-w-xs">{mobileStrings.rotateSubtitle}</p>
+        </div>
       )}
 
       {/* Pause Modal */}

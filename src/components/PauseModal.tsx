@@ -34,7 +34,10 @@ export function PauseModal({
       aria-modal="true"
       aria-labelledby="pause-modal-title"
     >
-      <div className="w-full max-w-sm cyber-panel rounded-lg p-6 sm:p-7">
+      <div
+        data-testid="pause-modal-panel"
+        className="w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto cyber-panel rounded-lg p-5 sm:p-7"
+      >
         <div className="flex items-baseline justify-between gap-3">
           <h2
             id="pause-modal-title"
@@ -48,7 +51,7 @@ export function PauseModal({
           </span>
         </div>
 
-        <div className="mt-6 flex flex-col gap-3">
+        <div className="mt-4 sm:mt-6 flex flex-col gap-2.5 sm:gap-3">
           <button
             type="button"
             onMouseEnter={() => onPlayHover?.()}

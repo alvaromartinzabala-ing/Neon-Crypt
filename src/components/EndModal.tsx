@@ -38,7 +38,8 @@ export function EndModal({
       aria-labelledby="end-modal-title"
     >
       <div
-        className={`w-full max-w-md cyber-panel rounded-lg p-6 sm:p-8 ${
+        data-testid="end-modal-panel"
+        className={`w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto cyber-panel rounded-lg p-5 sm:p-8 ${
           victory ? 'border-amber-400/50' : 'border-rose-500/50'
         }`}
       >
@@ -55,7 +56,7 @@ export function EndModal({
           {victory ? t.victoryDesc : t.defeatDesc}
         </p>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 border-y border-slate-800 py-5">
+        <div className="mt-4 sm:mt-5 grid grid-cols-2 gap-3 border-y border-slate-800 py-3 sm:py-5">
           <div>
             <div className="text-xs font-mono text-slate-400">{t.enemies}</div>
             <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-slate-100">
