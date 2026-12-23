@@ -126,9 +126,11 @@ import {
   sweepCircleRect,
 } from './physics';
 import { computeViewportTransform } from './renderer';
+import { GameHud } from '../components/GameHud';
 import {
   applyUpgradeToStats,
   createBasePlayerStats,
+  MAX_PLAYER_HP,
   rollUpgradeChoices,
 } from './upgrades';
 import {
@@ -3472,7 +3474,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
     category: 'controls',
     summary: 'Custom keybind test',
     steps: '1. Open Settings\n2. Rebind dash',
-    appVersion: '2.0.0',
+    appVersion: '2.0.1',
     environmentLabel: 'Desktop (linux/x64, Electron 45.7.0)',
     resolution: '1600x900',
     viewportSize: '1600x900',
@@ -3484,7 +3486,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   assert.equal(`${parsed.origin}${parsed.pathname}`, 'https://github.com/alvaromartinzabala-ing/Neon-Crypt/issues/new');
   assert.equal(parsed.searchParams.get('labels'), 'ui');
   assert.match(parsed.searchParams.get('title') ?? '', /Custom keybind test/);
-  assert.match(parsed.searchParams.get('body') ?? '', /2\.0\.0/);
+  assert.match(parsed.searchParams.get('body') ?? '', /2\.0\.1/);
   assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
   assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
 });
@@ -3675,7 +3677,7 @@ test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded 
   }
 });
 
-test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and conditional desktop-only UI rendering', () => {
+test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and conditional desktop-only UI rendering', () => {
   // 1) Progress clamping, error sanitization & snapshot validation
   assert.equal(clampUpdateProgress(-15), 0);
   assert.equal(clampUpdateProgress(42.4), 42);
@@ -3686,32 +3688,32 @@ test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and condition
 
   const init = createInitialUpdateState();
   assert.equal(init.status, 'idle');
-  assert.equal(init.currentVersion, '2.0.0');
-  assert.equal(formatAppVersion('2.0.0'), 'v2.0.0');
-  assert.equal(formatAppVersion(' V2.0.0 '), 'v2.0.0');
-  assert.equal(formatAppVersion(''), 'v2.0.0');
+  assert.equal(init.currentVersion, '2.0.1');
+  assert.equal(formatAppVersion('2.0.1'), 'v2.0.1');
+  assert.equal(formatAppVersion(' V2.0.1 '), 'v2.0.1');
+  assert.equal(formatAppVersion(''), 'v2.0.1');
 
-  const malformed = sanitizeUpdateSnapshot(null, '2.0.0');
+  const malformed = sanitizeUpdateSnapshot(null, '2.0.1');
   assert.equal(malformed.status, 'idle');
-  assert.equal(malformed.currentVersion, '2.0.0');
+  assert.equal(malformed.currentVersion, '2.0.1');
 
   const dl = sanitizeUpdateSnapshot({
     status: 'downloading',
-    currentVersion: 'v2.0.0',
-    targetVersion: 'v2.0.1',
+    currentVersion: 'v2.0.1',
+    targetVersion: 'v2.0.2',
     progress: 132.4,
     errorMessage: 'should clear',
     checkedAt: 123456,
   });
   assert.equal(dl.status, 'downloading');
-  assert.equal(dl.currentVersion, '2.0.0');
-  assert.equal(dl.targetVersion, '2.0.1');
+  assert.equal(dl.currentVersion, '2.0.1');
+  assert.equal(dl.targetVersion, '2.0.2');
   assert.equal(dl.progress, 100);
   assert.equal(dl.errorMessage, null);
 
   const errSnap = sanitizeUpdateSnapshot({
     status: 'error',
-    currentVersion: '2.0.0',
+    currentVersion: '2.0.1',
     errorMessage: 'Network offline\nError: ECONNRESET',
     progress: 50,
   });
@@ -3764,11 +3766,11 @@ test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and condition
   assert.equal(readyUiEn.actionKind, 'install');
   assert.equal(readyUiEn.actionLabel, 'Update to v1.3.0');
 
-  // 4) Version coherence with package.json (2.0.0) and Electron security flags preserved
+  // 4) Version coherence with package.json (2.0.1) and Electron security flags preserved
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
     version: string;
   };
-  assert.equal(pkg.version, '2.0.0');
+  assert.equal(pkg.version, '2.0.1');
   assert.equal(DEFAULT_APP_VERSION, pkg.version);
   assert.equal(getAppVersion(), pkg.version);
 
@@ -3777,7 +3779,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and condition
   assert.match(mainSource, /nodeIntegration:\s*false/);
   assert.match(mainSource, /sandbox:\s*true/);
 
-  // 5) Conditional DOM & helper visibility: Web shows version v2.0.0 only; Desktop renders updater controls
+  // 5) Conditional DOM & helper visibility: Web shows version v2.0.1 only; Desktop renders updater controls
   assert.equal(shouldShowDesktopUpdater(undefined), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: undefined }), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: { isDesktop: true } }), true);
@@ -3795,7 +3797,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '2.0.0',
+        appVersion: '2.0.1',
         onUpdate: noop,
         onReset: noop,
         onClose: noop,
@@ -3804,13 +3806,13 @@ test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and condition
         onPlaySample: noop,
       })
     );
-    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v2\.0\.0</);
+    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v2\.0\.1</);
     assert.doesNotMatch(webSettingsHtml, /settings-updates-section/);
 
     const downloadedState: UpdateStateSnapshot = sanitizeUpdateSnapshot({
       status: 'downloaded',
-      currentVersion: '2.0.0',
-      targetVersion: '2.0.1',
+      currentVersion: '2.0.1',
+      targetVersion: '2.0.2',
     });
     Object.defineProperty(globalThis, 'window', {
       value: { neonCryptDesktop: { isDesktop: true } },
@@ -3822,7 +3824,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '2.0.0',
+        appVersion: '2.0.1',
         updateState: downloadedState,
         inActiveRun: true,
         onCheckUpdates: noop,
@@ -3837,7 +3839,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and condition
     );
     assert.match(desktopSettingsHtml, /settings-updates-section/);
     assert.match(desktopSettingsHtml, /settings-updater-install-btn/);
-    assert.match(desktopSettingsHtml, /Actualizar a v2\.0\.1/);
+    assert.match(desktopSettingsHtml, /Actualizar a v2\.0\.2/);
   } finally {
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
   }
@@ -4361,11 +4363,11 @@ test('v2.0.0 pre-release audit regressions: relic overwrite guards, Aegis cooldo
   const reservedLegacy = sanitizeKeyBinds({ prevWeapon: 'Escape' });
   assert.equal(reservedLegacy.useOffhand, DEFAULT_KEYBINDS.useOffhand);
 
-  // 8) Version 2.0.0, SW CACHE_NAME = 'neon-crypt-v3', and ES/EN key parity
+  // 8) Version 2.0.1, SW CACHE_NAME = 'neon-crypt-v4', and ES/EN key parity
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-  assert.equal(pkg.version, '2.0.0');
+  assert.equal(pkg.version, '2.0.1');
   const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
-  assert.ok(swSrc.includes("const CACHE_NAME = 'neon-crypt-v3';"));
+  assert.ok(swSrc.includes("const CACHE_NAME = 'neon-crypt-v4';"));
   const flattenKeys = (obj: Record<string, unknown>, prefix = ''): string[] =>
     Object.keys(obj).flatMap((k) => {
       const val = obj[k];
@@ -4510,7 +4512,7 @@ test('v2.0.0 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
 
   // 3) Static contracts for sw.js v2 & GameHud z-30 interactive layering
   const swSource = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
-  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v3'/);
+  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v4'/);
   assert.match(swSource, /cache\.put\('\/',/);
   assert.match(swSource, /cache\.put\('\/index\.html',/);
   assert.match(swSource, /Response\.error\(\)/);
@@ -4682,6 +4684,205 @@ test('v2.0-B animated sprites: full catalog coverage, animation helpers, flippin
 
   clearSpriteCache();
   assert.equal(getSpriteCacheSize(), 0);
+});
+
+test('v2.0.1 vitality heart cap above 5: Floor 2+ stacking exceeds 5 hearts, HUD renders all wrapped hearts, and heals respect raised maxHp', () => {
+  // Floor 1 remains unchanged (+2 maxHp per stack)
+  let f1Stats = createBasePlayerStats();
+  f1Stats = applyUpgradeToStats(f1Stats, 'vitality', 0, 1);
+  f1Stats = applyUpgradeToStats(f1Stats, 'vitality', 1, 1);
+  f1Stats = applyUpgradeToStats(f1Stats, 'vitality', 2, 1);
+  assert.equal(f1Stats.maxHp, 12);
+
+  // Floor 2+ repeat stacks still grant +1 half-heart (50% of Floor 1) and never stall at 9/10 HP (5 hearts)
+  let stats = createBasePlayerStats();
+  const seenMaxHp: number[] = [stats.maxHp];
+  for (let stack = 0; stack < 16; stack++) {
+    const floor: FloorNumber = stack < 2 ? 1 : stack < 6 ? 2 : 3;
+    stats = applyUpgradeToStats(stats, 'vitality', stack, floor);
+    seenMaxHp.push(stats.maxHp);
+  }
+  assert.ok(seenMaxHp.includes(12), 'must reach 6 full hearts (12 HP)');
+  assert.ok(seenMaxHp.includes(14), 'must reach 7 full hearts (14 HP)');
+  assert.ok(seenMaxHp.includes(16), 'must reach 8 full hearts (16 HP)');
+  assert.equal(stats.maxHp, MAX_PLAYER_HP, 'caps cleanly at MAX_PLAYER_HP (20 = 10 full hearts)');
+
+  // buildHudSnapshot preserves raised maxHp > 10 (e.g. 7 and 8 hearts)
+  const h = createCombatHarness();
+  h.player.stats.maxHp = 16;
+  h.player.stats.hp = 11;
+  const floor = generateDungeonFloor(20261223, 2);
+  const startRoom = floor.rooms.get(floor.startKey);
+  assert.ok(startRoom);
+  const snap = buildHudSnapshot({
+    phase: 'playing',
+    floor,
+    currentRoom: startRoom,
+    player: h.player,
+    enemies: [],
+    bossGhostHp: 0,
+    doorsLocked: false,
+    upgradeStacks: new Map([['vitality', 8]]),
+    upgradeChoices: [],
+    runStats: h.ctx.runStats,
+    muted: false,
+    bannerText: null,
+    bannerTone: 'info',
+    settings: DEFAULT_SETTINGS,
+    fps: 60,
+    records: DEFAULT_RECORDS,
+  });
+  assert.equal(snap.maxHp, 16);
+  assert.equal(snap.hp, 11);
+
+  // Desktop & compact mobile HUD render all 8 heart sockets with flex-wrap
+  const pcHudHtml = renderToStaticMarkup(
+    createElement(GameHud, {
+      hud: snap,
+      touchUiActive: false,
+      onToggleMute: () => {},
+      onTogglePause: () => {},
+      onTeleportRoom: () => {},
+      onUseOffhand: () => {},
+      onToggleDamageNumbers: () => {},
+      onToggleMinimap: () => {},
+    })
+  );
+  const pcHeartsMatch = pcHudHtml.match(/data-testid="hud-hearts"[\s\S]*?<\/div>\s*<div class="flex items-center gap-1 pl-2/);
+  assert.ok(pcHeartsMatch, 'HUD hearts container must render');
+  assert.match(pcHeartsMatch[0], /flex-wrap/);
+  assert.equal((pcHeartsMatch[0].match(/viewBox="0 0 24 24"/g) ?? []).length, 8, 'all 8 hearts must render on PC HUD');
+
+  const mobileHudHtml = renderToStaticMarkup(
+    createElement(GameHud, {
+      hud: snap,
+      touchUiActive: true,
+      onToggleMute: () => {},
+      onTogglePause: () => {},
+      onTeleportRoom: () => {},
+      onUseOffhand: () => {},
+      onToggleDamageNumbers: () => {},
+      onToggleMinimap: () => {},
+    })
+  );
+  const mobileHeartsMatch = mobileHudHtml.match(/data-testid="hud-hearts"[\s\S]*?<\/div>\s*<div class="flex items-center gap-1 pl-2/);
+  assert.ok(mobileHeartsMatch);
+  assert.match(mobileHeartsMatch[0], /w-\[18px\] h-\[18px\]/);
+  assert.equal((mobileHeartsMatch[0].match(/viewBox="0 0 24 24"/g) ?? []).length, 8, 'all 8 hearts must render on mobile HUD');
+
+  // Healing potion heals cleanly above 5 hearts (11 -> 14 out of 16)
+  h.player.offhandRelic = 'healing_potion';
+  assert.equal(useOffhandRelic(h.ctx), 'used');
+  assert.equal(h.player.stats.hp, 11 + HEALING_POTION_AMOUNT);
+  assert.equal(h.player.offhandRelic, null);
+});
+
+test('v2.0.1 Ibera Lord no projectiles: emits 0 boss projectiles across all 3 phases while keeping waves, dashes, and capped Chispas', () => {
+  const h = createCombatHarness();
+  const zones: CombatZoneEffect[] = [];
+  h.room.combatZones = zones;
+  h.ctx.floorNumber = 2;
+  h.player.x = 200;
+  h.player.y = 330;
+
+  const boss = createEnemy(1, 'boss', 680, 330, 2);
+  h.enemies.push(boss);
+
+  let bossProjectiles = 0;
+  let sawWaterWave = false;
+  let sawElectricTrail = false;
+  let chargeImpacts = 0;
+  let maxPhase = 1;
+  let summonCalls = 0;
+
+  const callbacks: EnemyUpdateCallbacks = {
+    spawnProjectile: () => {
+      bossProjectiles++;
+    },
+    spawnMinion: (kind, x, y, opts) => {
+      if (kind === 'chispa') {
+        summonCalls++;
+        const stub = createEnemy(h.ctx.nextId(), kind, x, y, 2, undefined, opts);
+        stub.attackCooldown = 999;
+        stub.telegraphTimer = 0;
+        h.enemies.push(stub);
+      }
+    },
+    spawnCombatZone: (z) => {
+      zones.push(z);
+      if (z.kind === 'water_wave') sawWaterWave = true;
+      if (z.kind === 'electric_trail') sawElectricTrail = true;
+    },
+    clearCombatZonesByKind: (kind) => {
+      for (let i = zones.length - 1; i >= 0; i--) {
+        if (zones[i].kind === kind) zones.splice(i, 1);
+      }
+    },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {
+      chargeImpacts++;
+    },
+    particles: h.ctx.particles,
+    floorNumber: 2,
+  };
+
+  const dt = 0.05;
+  let elapsed = 0;
+  while (!boss.dying && elapsed < 75) {
+    // Only tick Ibera Lord directly (keep spawned Chispas inert so bossProjectiles measures boss exclusively)
+    updateEnemies([boss], h.player, [], dt, callbacks);
+    // Keep accurate live Chispa count inside Ibera Lord's summon logic by running a second check below
+    maxPhase = Math.max(maxPhase, boss.bossPhase ?? 1);
+    damageEnemy(h.ctx, boss, 120, 1, 0);
+    for (let i = zones.length - 1; i >= 0; i--) {
+      zones[i].timer -= dt;
+      if (zones[i].timer <= 0) zones.splice(i, 1);
+    }
+    elapsed += dt;
+  }
+
+  assert.equal(bossProjectiles, 0, 'Ibera Lord must emit 0 projectiles across all 3 phases');
+  assert.equal(maxPhase, 3, 'Ibera Lord must transition through all 3 phases');
+  assert.ok(sawWaterWave, 'Ibera Lord must still launch electrified water waves');
+  assert.ok(chargeImpacts > 0, 'Ibera Lord must still perform telegraphed dashes');
+  assert.ok(sawElectricTrail, 'Ibera Lord dashes must still leave electric trails');
+  assert.ok(summonCalls > 0, 'Ibera Lord must still summon Chispas');
+
+  // Verify simultaneous Chispa summon cap (<= 2 in Phase 1, <= 3 in Phases 2-3)
+  const capBoss = createEnemy(2, 'boss', 540, 330, 2);
+  const existingChispas = [
+    createEnemy(10, 'chispa', 360, 260, 2),
+    createEnemy(11, 'chispa', 720, 260, 2),
+  ];
+  let capSpawned = 0;
+  const capCallbacks: EnemyUpdateCallbacks = {
+    ...callbacks,
+    spawnProjectile: () => {
+      assert.fail('Ibera Lord must not emit projectiles while capped on Chispas');
+    },
+    spawnMinion: (kind) => {
+      if (kind === 'chispa') capSpawned++;
+    },
+  };
+  capBoss.bossPhase = 1;
+  capBoss.bossPattern = 'summon';
+  capBoss.telegraphTimer = 0.01;
+  capBoss.telegraphDuration = 0.72;
+  // Pass boss + 2 existing Chispas with silenced attack cooldowns
+  for (const c of existingChispas) {
+    c.attackCooldown = 999;
+    c.telegraphTimer = 0;
+  }
+  updateEnemies([capBoss, ...existingChispas], h.player, [], 0.05, capCallbacks);
+  assert.equal(capSpawned, 0, 'Phase 1 must not spawn Chispas when 2 are already active');
+  capBoss.bossPhase = 3;
+  capBoss.bossPattern = 'summon';
+  capBoss.telegraphTimer = 0.01;
+  capBoss.telegraphDuration = 0.72;
+  updateEnemies([capBoss, ...existingChispas], h.player, [], 0.05, capCallbacks);
+  assert.equal(capSpawned, 1, 'Phase 3 must cap simultaneous Chispas at 3 (spawning at most 1 when 2 exist)');
 });
 
 

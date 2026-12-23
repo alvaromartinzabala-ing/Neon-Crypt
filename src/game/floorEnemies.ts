@@ -813,50 +813,24 @@ function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
     const centerY = WORLD.ROOM_HEIGHT / 2 + Math.sin(e.bossSpiralAngle * 0.6) * 85;
     e.vx += ((centerX - e.x) * 1.6 - e.vx) * Math.min(1, 3.2 * dt);
     e.vy += ((centerY - e.y) * 1.6 - e.vy) * Math.min(1, 3.2 * dt);
-    e.bossSpiralAngle += dt * (1.6 + phase * 0.4);
-
-    e.attackCooldown -= dt;
-    if (e.attackCooldown <= 0) {
-      const arms = phase >= 3 ? 6 : phase === 2 ? 4 : 3;
-      const spd = phase >= 3 ? 255 : 225;
-      for (let arm = 0; arm < arms; arm++) {
-        const ang = e.bossSpiralAngle + (arm * Math.PI * 2) / arms;
-        callbacks.spawnProjectile({
-          fromPlayer: false,
-          x: e.x + Math.cos(ang) * (e.radius + 5),
-          y: e.y + Math.sin(ang) * (e.radius + 5),
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd,
-          radius: 5.5,
-          damage: 1,
-          color: COLORS.IBERA_LORD,
-          bouncesLeft: 0,
-          pierceLeft: 0,
-          homingStrength: 0,
-          life: 2.9,
-          maxLife: 2.9,
-          trailX: e.x,
-          trailY: e.y,
-        });
-      }
-      e.attackCooldown = phase >= 3 ? 0.34 : 0.44;
-    }
+    e.bossSpiralAngle += dt * (1.2 + phase * 0.3);
 
     e.stateTimer -= dt;
     if (e.stateTimer <= 0) {
       spawnWaterWave(e, phase, e.bossPatternStep % 2 === 0, ctx);
+      callbacks.particles.ring(e.x, e.y, COLORS.IBERA_LORD, e.radius + 14, 0.34);
       e.bossPatternStep++;
       if (e.bossPatternStep >= (phase >= 2 ? 3 : 2)) {
         e.bossPattern = 'charge';
         e.bossPatternStep = 0;
-        e.telegraphDuration = phase >= 3 ? 0.56 : 0.72;
+        e.telegraphDuration = phase >= 3 ? 0.62 : 0.78;
         e.telegraphTimer = e.telegraphDuration;
         e.aimAngle = angleToPlayer;
         e.bossChargeDirX = dirToPlayerX;
         e.bossChargeDirY = dirToPlayerY;
         callbacks.onSniperTelegraph();
       } else {
-        e.stateTimer = phase >= 3 ? 1.5 : 1.9;
+        e.stateTimer = phase >= 3 ? 1.4 : phase === 2 ? 1.65 : 1.9;
       }
     }
     return;
@@ -906,27 +880,7 @@ function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
       e.y + e.radius >= WORLD.ROOM_HEIGHT - wt - 4;
 
     if (hitWall || e.stateTimer <= 0) {
-      const bolts = phase >= 3 ? 10 : 8;
-      for (let k = 0; k < bolts; k++) {
-        const ang = (k / bolts) * Math.PI * 2;
-        callbacks.spawnProjectile({
-          fromPlayer: false,
-          x: e.x + Math.cos(ang) * (e.radius + 5),
-          y: e.y + Math.sin(ang) * (e.radius + 5),
-          vx: Math.cos(ang) * 235,
-          vy: Math.sin(ang) * 235,
-          radius: 5.5,
-          damage: 1,
-          color: '#38bdf8',
-          bouncesLeft: 0,
-          pierceLeft: 0,
-          homingStrength: 0,
-          life: 2.6,
-          maxLife: 2.6,
-          trailX: e.x,
-          trailY: e.y,
-        });
-      }
+      callbacks.particles.ring(e.x, e.y, '#38bdf8', e.radius + 26, 0.36);
       callbacks.onBossChargeImpact(e.x, e.y);
       e.vx *= 0.2;
       e.vy *= 0.2;
@@ -934,7 +888,7 @@ function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
 
       const maxCharges = phase >= 3 ? 3 : 2;
       if (e.bossPatternStep < maxCharges) {
-        e.telegraphDuration = phase >= 3 ? 0.54 : 0.68;
+        e.telegraphDuration = phase >= 3 ? 0.6 : 0.76;
         e.telegraphTimer = e.telegraphDuration;
         e.aimAngle = angleToPlayer;
         e.bossChargeDirX = dirToPlayerX;
@@ -943,8 +897,8 @@ function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
       } else {
         e.bossPattern = 'summon';
         e.bossPatternStep = 0;
-        e.telegraphDuration = 0.65;
-        e.telegraphTimer = 0.65;
+        e.telegraphDuration = 0.72;
+        e.telegraphTimer = 0.72;
       }
     }
     return;
@@ -971,14 +925,14 @@ function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
         callbacks.particles.ring(spot.x, spot.y, COLORS.CHISPA, 16, 0.35);
       }
       spawnWaterWave(e, phase, phase >= 2, ctx);
+      callbacks.particles.ring(e.x, e.y, COLORS.IBERA_LORD, e.radius + 14, 0.34);
       e.bossPattern = 'spiral';
       e.bossPatternStep = 0;
-      e.stateTimer = 1.85;
-      e.attackCooldown = 0.45;
+      e.stateTimer = 1.7;
     }
   } else {
     e.bossPattern = 'spiral';
-    e.stateTimer = 1.8;
+    e.stateTimer = 1.7;
   }
 }
 

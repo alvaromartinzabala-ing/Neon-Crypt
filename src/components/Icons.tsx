@@ -1,10 +1,16 @@
 import type { UpgradeId, WeaponId, OffhandRelicId } from '../game/types';
 
-export function HeartSocketIcon({ state }: { state: 'full' | 'half' | 'empty' }) {
+export function HeartSocketIcon({
+  state,
+  className = 'w-6 h-6 shrink-0',
+}: {
+  state: 'full' | 'half' | 'empty';
+  className?: string;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="w-6 h-6 shrink-0"
+      className={className}
       aria-hidden="true"
     >
       {/* Dark outer silhouette socket */}
@@ -219,9 +225,15 @@ export function ShardIcon({ className = 'w-4 h-4' }: { className?: string }) {
   );
 }
 
-export function ShieldSocketIcon({ active }: { active: boolean }) {
+export function ShieldSocketIcon({
+  active,
+  className = 'w-5 h-5 shrink-0',
+}: {
+  active: boolean;
+  className?: string;
+}) {
   return (
-    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
       <polygon
         points="12,2 20,6.5 20,15.5 12,22 4,15.5 4,6.5"
         fill={active ? '#083344' : '#0b101b'}

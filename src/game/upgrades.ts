@@ -69,6 +69,8 @@ export const ALL_UPGRADE_IDS: UpgradeId[] = [
   'vitality',
 ];
 
+export const MAX_PLAYER_HP = 20; // 10 full hearts (20 half-hearts)
+
 export function createBasePlayerStats(): PlayerStats {
   return {
     maxHp: 6, // 3 full hearts (6 half-hearts)
@@ -144,9 +146,9 @@ export function applyUpgradeToStats(
       next.moveSpeed = Math.min(520, Math.round(next.moveSpeed * (1 + 0.2 * scale)));
       break;
     case 'vitality': {
-      const maxGain = scale >= 1 ? 2 : scale >= 0.5 ? 1 : 0;
+      const maxGain = scale >= 1 ? 2 : 1;
       const healGain = Math.max(1, Math.round(2 * scale));
-      next.maxHp = Math.min(16, next.maxHp + maxGain);
+      next.maxHp = Math.min(MAX_PLAYER_HP, next.maxHp + maxGain);
       next.hp = Math.min(next.maxHp, next.hp + healGain);
       break;
     }
