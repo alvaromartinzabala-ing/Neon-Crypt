@@ -48,6 +48,19 @@ import {
   updateProjectiles,
 } from './combat';
 import { getLightQualityConfig, LightBuffer } from './lighting';
+import {
+  ALL_SPRITE_BOSS_IDS,
+  ALL_SPRITE_ENEMY_KINDS,
+  ALL_SPRITE_WEAPON_IDS,
+  clearSpriteCache,
+  getAllSpriteKeys,
+  getAnimationFrameIndex,
+  getSpriteCacheSize,
+  getSpriteFrameAsset,
+  getSpriteSpec,
+  PLAYER_SPRITE_FRAME_COUNT,
+  shouldFlipSpriteX,
+} from './sprites';
 import { getBiomeTilesetSpec, getRoomWallLights, getThemeForFloor } from './tilesets';
 import {
   COMBAT_LAYOUTS,
@@ -4776,6 +4789,58 @@ test('v2.0-A world & lighting: visualQuality persistence/migration, LightBuffer 
   for (const fx of fixturesA) {
     assert.ok(Number.isFinite(fx.x) && Number.isFinite(fx.y) && fx.radius > 0 && fx.intensity > 0);
   }
+});
+
+test('v2.0-B animated sprites: full catalog coverage, animation helpers, flipping, and DOM-less Node safety', () => {
+  const allKeys = new Set(getAllSpriteKeys());
+  assert.equal(ALL_SPRITE_ENEMY_KINDS.length, 13);
+  assert.equal(ALL_SPRITE_BOSS_IDS.length, 3);
+  assert.equal(ALL_SPRITE_WEAPON_IDS.length, 8);
+  assert.equal(PLAYER_SPRITE_FRAME_COUNT, 4);
+  assert.ok(allKeys.has('player'), 'player sprite spec missing');
+  assert.equal(getSpriteSpec('player').frameCount, 4);
+
+  for (const kind of ALL_SPRITE_ENEMY_KINDS) {
+    assert.ok(allKeys.has(kind), `missing enemy sprite key: ${kind}`);
+    const spec = getSpriteSpec(kind);
+    assert.ok(spec.width >= 48 && spec.height >= 48, `${kind} dimensions too small`);
+    assert.ok(spec.frameCount >= 2, `${kind} must animate across multiple frames`);
+    assert.ok(spec.fps > 0 && Number.isFinite(spec.fps));
+    assert.equal(getSpriteFrameAsset(kind, 0), null, 'DOM-less Node must safely return null');
+  }
+
+  for (const bossId of ALL_SPRITE_BOSS_IDS) {
+    assert.ok(allKeys.has(bossId), `missing boss sprite key: ${bossId}`);
+    const spec = getSpriteSpec(bossId);
+    assert.ok(spec.width >= 120 && spec.height >= 120, `${bossId} should be high-res`);
+    assert.ok(spec.frameCount >= 2, `${bossId} must animate across multiple frames`);
+    assert.equal(getSpriteFrameAsset(bossId, 0), null);
+  }
+
+  for (const weaponId of ALL_SPRITE_WEAPON_IDS) {
+    const key = `weapon:${weaponId}` as const;
+    assert.ok(allKeys.has(key), `missing weapon sprite key: ${key}`);
+    const spec = getSpriteSpec(key);
+    assert.ok(spec.width >= 48 && spec.height >= 24, `${key} dimensions invalid`);
+    assert.equal(spec.frameCount, 1);
+    assert.equal(getSpriteFrameAsset(key, 0), null);
+  }
+
+  assert.equal(shouldFlipSpriteX(0), false);
+  assert.equal(shouldFlipSpriteX(Math.PI), true);
+  assert.equal(shouldFlipSpriteX(Math.PI * 0.75), true);
+  assert.equal(shouldFlipSpriteX(-Math.PI * 0.25), false);
+  assert.equal(shouldFlipSpriteX(Number.NaN), false);
+
+  assert.equal(getAnimationFrameIndex(0, 10, 4), 0);
+  assert.equal(getAnimationFrameIndex(0.25, 10, 4), 2);
+  assert.equal(getAnimationFrameIndex(0.45, 10, 4), 0);
+  assert.equal(getAnimationFrameIndex(-5, 10, 4), 0);
+  assert.equal(getAnimationFrameIndex(Number.NaN, 10, 4), 0);
+  assert.equal(getAnimationFrameIndex(1, 0, 4), 0);
+
+  clearSpriteCache();
+  assert.equal(getSpriteCacheSize(), 0);
 });
 
 
