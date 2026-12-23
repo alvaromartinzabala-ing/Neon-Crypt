@@ -182,6 +182,14 @@ export default function App() {
       setViewportDims({ w: window.innerWidth, h: window.innerHeight });
       updateMedia();
     };
+    let orientTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleOrientationChange = () => {
+      handleResize();
+      if (orientTimer !== null) clearTimeout(orientTimer);
+      orientTimer = setTimeout(() => {
+        handleResize();
+      }, 160);
+    };
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       if (!desktop) {
@@ -194,12 +202,15 @@ export default function App() {
     };
 
     window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleOrientationChange);
     if (!desktop) {
       window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.addEventListener('appinstalled', handleAppInstalled);
     }
     return () => {
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleOrientationChange);
+      if (orientTimer !== null) clearTimeout(orientTimer);
       if (!desktop) {
         window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
         window.removeEventListener('appinstalled', handleAppInstalled);
@@ -436,6 +447,7 @@ export default function App() {
   }, [touchUiActive]);
 
   useEffect(() => {
+    engineRef.current?.setPortraitBlocked(isPortraitTouch);
     if (isPortraitTouch && hud?.phase === 'playing') {
       engineRef.current?.pauseIfPlaying();
     }
@@ -459,10 +471,10 @@ export default function App() {
       : undefined;
 
   return (
-    <div className="relative w-screen h-dvh-fallback overflow-hidden bg-[#000000] game-touch-surface">
+    <div className="relative w-screen h-dvh-fallback overflow-hidden bg-[#000000]">
       {/* Isolated Canvas mount */}
       <div
-        className={`w-full h-full flex items-center justify-center ${
+        className={`w-full h-full flex items-center justify-center game-touch-surface ${
           isPlaying && !touchUiActive ? 'cursor-none' : 'cursor-default'
         }`}
       >

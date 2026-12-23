@@ -98,7 +98,8 @@ function Minimap({
 
   return (
     <div
-      className="cyber-hud-cluster rounded-md p-1.5 pointer-events-auto flex flex-col items-center"
+      data-testid="hud-minimap"
+      className="relative z-30 cyber-hud-cluster rounded-md p-1.5 pointer-events-auto flex flex-col items-center"
       style={{ opacity: settings.minimapOpacity }}
       aria-label={strings.minimapLabel}
     >
@@ -121,7 +122,8 @@ function Minimap({
           title={strings.minimapToggleHint}
           className="text-[10px] font-mono whitespace-nowrap text-sky-400 underline underline-offset-2 decoration-sky-400/40 hover:text-sky-300 hover:decoration-sky-300 transition-colors"
         >
-          [Tab] {minimapExpanded ? strings.minimapExpanded : strings.minimapSimple}
+          {compactMobile ? '' : '[Tab] '}
+          {minimapExpanded ? strings.minimapExpanded : strings.minimapSimple}
         </button>
       </div>
 
@@ -279,7 +281,8 @@ function WeaponDock({
 
   return (
     <div
-      className="flex items-end gap-1.5 sm:gap-2 pointer-events-auto"
+      data-testid="hud-weapon-dock"
+      className="relative z-30 flex items-end gap-1.5 sm:gap-2 pointer-events-auto"
       aria-label={strings.weaponInventoryLabel}
     >
       {[slot1, slot2].map((slot, idx) => {
@@ -432,8 +435,9 @@ export function GameHud({
   }
 
   return (
+    <>
     <div
-      className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2 sm:p-3"
+      className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-2 sm:p-3"
       style={{
         paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
         paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
@@ -443,7 +447,7 @@ export function GameHud({
     >
       {/* Top Row: Left Cluster | Center Boss Bar | Right Utility + Minimap */}
       <div className="flex items-start justify-between gap-2 sm:gap-4">
-        <div className="flex items-start gap-1.5 sm:gap-2">
+        <div className="relative z-10 flex items-start gap-1.5 sm:gap-2">
           <div className="flex flex-col gap-1.5 sm:gap-2 items-start">
             {hud.settings.showFps && (
               <div className={`cyber-hud-cluster px-2 py-1 rounded border text-[11px] font-mono tabular-nums flex items-center gap-1.5 ${fpsColorClass}`}>
@@ -558,13 +562,13 @@ export function GameHud({
           )}
         </div>
 
-        <div className={`flex-1 flex flex-col items-center mx-auto min-w-0 ${touchUiActive ? 'max-w-[200px] sm:max-w-sm' : 'max-w-md'}`}>
+        <div className={`relative z-10 flex-1 flex flex-col items-center mx-auto min-w-0 ${touchUiActive ? 'max-w-[210px] sm:max-w-sm' : 'max-w-md'}`}>
           {hud.boss && (
-            <div className={`w-full cyber-hud-cluster rounded-md border-rose-500/50 ${touchUiActive ? 'px-2.5 py-1.5' : 'px-4 py-2'}`}>
-              <div className="flex items-baseline justify-between gap-3 mb-1">
-                <div className="flex items-center gap-2 flex-wrap">
+            <div className={`w-full cyber-hud-cluster rounded-md border-rose-500/50 ${touchUiActive ? 'px-2 py-1' : 'px-4 py-2'}`}>
+              <div className={`flex items-baseline justify-between gap-2 ${touchUiActive ? 'mb-0.5' : 'gap-3 mb-1'}`}>
+                <div className={`flex items-center flex-wrap ${touchUiActive ? 'gap-1' : 'gap-2'}`}>
                   <span
-                    className={`text-lg font-extrabold tracking-wider ${
+                    className={`${touchUiActive ? 'text-sm leading-tight' : 'text-lg'} font-extrabold tracking-wider ${
                       hud.boss.bossId === 'ibera_lord'
                         ? 'text-cyan-300'
                         : hud.boss.bossId === 'nameless'
@@ -576,7 +580,7 @@ export function GameHud({
                     {hud.boss.name || strings.bossName}
                   </span>
                   {(hud.boss.maxPhases ?? 2) > 2 ? (
-                    <span className="text-[11px] font-mono text-amber-300 font-semibold">
+                    <span className={`${touchUiActive ? 'text-[9px]' : 'text-[11px]'} font-mono text-amber-300 font-semibold`}>
                       ·{' '}
                       {strings.bossPhaseFmt
                         .replace('{phase}', String(hud.boss.phase ?? 1))
@@ -584,18 +588,18 @@ export function GameHud({
                     </span>
                   ) : (
                     hud.boss.enraged && (
-                      <span className="text-[11px] font-mono text-amber-300 font-semibold">
+                      <span className={`${touchUiActive ? 'text-[9px]' : 'text-[11px]'} font-mono text-amber-300 font-semibold`}>
                         · {strings.bossPhase2}
                       </span>
                     )
                   )}
                   {hud.boss.invulnerable && (
-                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-300/60 text-[10px] font-mono text-cyan-200 font-bold tracking-wider">
+                    <span className={`${touchUiActive ? 'px-1 py-0 text-[8px]' : 'px-1.5 py-0.5 text-[10px]'} rounded bg-cyan-500/20 border border-cyan-300/60 font-mono text-cyan-200 font-bold tracking-wider`}>
                       {strings.bossInvulnerable}
                     </span>
                   )}
                 </div>
-                <span className="text-xs font-mono tabular-nums text-slate-300">
+                <span className={`${touchUiActive ? 'text-[10px]' : 'text-xs'} font-mono tabular-nums text-slate-300 whitespace-nowrap`}>
                   {hud.boss.hp} / {hud.boss.maxHp}
                 </span>
               </div>
@@ -641,7 +645,7 @@ export function GameHud({
           )}
         </div>
 
-        <div className="flex items-start gap-1.5 sm:gap-2">
+        <div className="relative z-30 flex items-start gap-1.5 sm:gap-2">
           <div
             className={`flex gap-1.5 pointer-events-auto ${
               touchUiActive ? 'flex-row items-center' : 'flex-col'
@@ -803,29 +807,30 @@ export function GameHud({
           </div>
         </div>
       )}
-
-      {hud.floorTransition && (
-        <div
-          className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-auto px-4"
-          style={{
-            backgroundColor: `rgba(9, 11, 16, ${Math.max(0, Math.min(1, hud.floorTransition.alpha))})`,
-          }}
-        >
-          {hud.floorTransition.stage === 'title_hold' && (
-            <div className="text-center">
-              <div
-                className="text-4xl sm:text-5xl font-black tracking-[0.24em] text-cyan-300 drop-shadow-[0_0_24px_rgba(34,211,238,0.5)] uppercase"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                {getLocalizedFloor(hud.floorTransition.floorNumber, hud.settings.language).banner}
-              </div>
-              <div className="mt-2 text-sm font-mono tracking-wider text-slate-300">
-                {getLocalizedFloor(hud.floorTransition.floorNumber, hud.settings.language).subtitle}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
     </div>
+
+    {hud.floorTransition && (
+      <div
+        className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-auto px-4"
+        style={{
+          backgroundColor: `rgba(9, 11, 16, ${Math.max(0, Math.min(1, hud.floorTransition.alpha))})`,
+        }}
+      >
+        {hud.floorTransition.stage === 'title_hold' && (
+          <div className="text-center">
+            <div
+              className="text-4xl sm:text-5xl font-black tracking-[0.24em] text-cyan-300 drop-shadow-[0_0_24px_rgba(34,211,238,0.5)] uppercase"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {getLocalizedFloor(hud.floorTransition.floorNumber, hud.settings.language).banner}
+            </div>
+            <div className="mt-2 text-sm font-mono tracking-wider text-slate-300">
+              {getLocalizedFloor(hud.floorTransition.floorNumber, hud.settings.language).subtitle}
+            </div>
+          </div>
+        )}
+      </div>
+    )}
+    </>
   );
 }

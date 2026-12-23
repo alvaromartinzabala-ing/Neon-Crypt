@@ -343,7 +343,9 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     }
 
     ctx.player.shards -= ped.cost;
-    refillSpecialWeaponsAmmo(ctx.player.weapons, 0.55);
+    const shopFloorNum = ctx.state.floorNumber ?? 1;
+    const shopAmmoRatio = shopFloorNum === 1 ? 0.55 : shopFloorNum === 2 ? 0.72 : 0.8;
+    refillSpecialWeaponsAmmo(ctx.player.weapons, shopAmmoRatio);
     ped.collected = true;
     ctx.audio.playShopBuy();
     ctx.particles.burst(ped.x, ped.y, COLORS.AMMO, 14, 55, 175, 2.5, 5, 0.18, 0.42, 'square');
@@ -534,7 +536,9 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         swapRemove(pickups, i);
         hudDirty = true;
       } else if (item.kind === 'ammo') {
-        if (refillSpecialWeaponsAmmo(ctx.player.weapons, 0.38)) {
+        const pickupFloorNum = ctx.state.floorNumber ?? 1;
+        const pickupAmmoRatio = pickupFloorNum === 1 ? 0.38 : pickupFloorNum === 2 ? 0.5 : 0.55;
+        if (refillSpecialWeaponsAmmo(ctx.player.weapons, pickupAmmoRatio)) {
           ctx.audio.playReload(false);
           ctx.particles.burst(item.x, item.y, COLORS.AMMO, 8, 40, 145, 2, 4, 0.15, 0.32, 'square');
           ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusAmmo, COLORS.AMMO, 1.0);

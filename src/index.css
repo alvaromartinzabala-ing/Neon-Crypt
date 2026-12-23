@@ -36,6 +36,19 @@
   -webkit-user-select: none;
 }
 
+input,
+textarea,
+select {
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+}
+
+[role="dialog"] .overflow-y-auto,
+.modal-scroll-surface {
+  touch-action: pan-y;
+}
+
 .hud-text-shadow {
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.95);
 }

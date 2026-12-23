@@ -1,5 +1,5 @@
 import { ProceduralAudio } from './audio';
-import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles } from './combat';
+import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlayerWeapon, getRailgunChargeDuration, scaleSpecialWeaponForFloor, updateCombatEffects, updateProjectiles } from './combat';
 import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
 import { createEnemy, createPlayer, EnemyUpdateCallbacks, findClearMinionSpot, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
 import { buildHudSnapshot } from './hud';
@@ -95,6 +95,7 @@ export class GameEngine {
   private isDevRun = false;
   private touchFallbackAngle = 0;
   private hasTouchFallbackAngle = false;
+  private portraitBlocked = false;
   private onPointerKindChange?: (kind: 'mouse' | 'touch') => void;
 
   private hitstopTimer = 0;
@@ -922,6 +923,10 @@ export class GameEngine {
     const res = equipOrReplaceSpecialWeapon(this.player.weapons, weaponId);
     this.player.weapons = res.weapons;
     this.player.activeWeaponIndex = res.activeIndex;
+    const equipped = this.player.weapons[res.activeIndex];
+    if (equipped) {
+      scaleSpecialWeaponForFloor(equipped, this.floorNumber);
+    }
     const def = WEAPON_CATALOG[weaponId];
     this.audio.playUpgradePickup();
     this.particles.ring(this.player.x, this.player.y, def.accent, 18, 0.45);
@@ -947,6 +952,10 @@ export class GameEngine {
     this.input.setTouchMode(active);
   }
 
+  public setPortraitBlocked(blocked: boolean): void {
+    this.portraitBlocked = blocked;
+  }
+
   public clearTouchInput(): void {
     this.input.clearTouch();
   }
@@ -956,25 +965,53 @@ export class GameEngine {
   }
 
   public triggerDash(): void {
-    if (this.phase !== 'playing') return;
+    if (
+      this.phase !== 'playing' ||
+      this.pendingEndPhase !== null ||
+      this.pendingFloorAdvance ||
+      this.floorTransitionState
+    ) {
+      return;
+    }
     this.audio.unlock();
     this.player.dashBufferTimer = Math.max(this.player.dashBufferTimer, 0.14);
   }
 
   public triggerReload(): void {
-    if (this.phase !== 'playing') return;
+    if (
+      this.phase !== 'playing' ||
+      this.pendingEndPhase !== null ||
+      this.pendingFloorAdvance ||
+      this.floorTransitionState
+    ) {
+      return;
+    }
     this.audio.unlock();
     this.reloadWeapon();
   }
 
   public triggerInteract(): void {
-    if (this.phase !== 'playing') return;
+    if (
+      this.phase !== 'playing' ||
+      this.pendingEndPhase !== null ||
+      this.pendingFloorAdvance ||
+      this.floorTransitionState
+    ) {
+      return;
+    }
     this.audio.unlock();
     this.interactionState.interactPressed = true;
   }
 
   public triggerSwitchWeapon(delta = 1): void {
-    if (this.phase !== 'playing') return;
+    if (
+      this.phase !== 'playing' ||
+      this.pendingEndPhase !== null ||
+      this.pendingFloorAdvance ||
+      this.floorTransitionState
+    ) {
+      return;
+    }
     this.audio.unlock();
     this.switchWeapon(delta);
   }
@@ -1153,6 +1190,7 @@ export class GameEngine {
       this.playerInput.firing = this.input.mouseDown || this.input.consumeFireBuffered();
     }
 
+    this.player.chargeDuration = getRailgunChargeDuration(this.player.stats, this.floorNumber);
     updatePlayer(
       this.player,
       this.playerInput,
@@ -1278,6 +1316,9 @@ export class GameEngine {
       this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.8);
       if (tr.timer <= 0) {
         this.floorTransitionState = null;
+        if (this.portraitBlocked) {
+          this.pauseIfPlaying();
+        }
         this.emitHud();
         return;
       }
@@ -1306,6 +1347,9 @@ export class GameEngine {
     this.runStats.totalCombatRooms += newCombatRooms;
     this.interactionState.floorSeed = nextSeed;
     this.interactionState.floorNumber = this.floorNumber;
+    for (let i = 0; i < this.player.weapons.length; i++) {
+      scaleSpecialWeaponForFloor(this.player.weapons[i], this.floorNumber);
+    }
 
     this.syncSharedContexts();
     this.resetRoomEntities(WORLD.ROOM_WIDTH / 2, WORLD.ROOM_HEIGHT / 2, 1.1, 0.45);

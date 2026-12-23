@@ -206,7 +206,7 @@ export function ArmoryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-      <div className="cyber-panel w-full max-w-4xl max-h-[92vh] flex flex-col rounded-lg overflow-hidden border border-sky-500/30 text-slate-100 shadow-2xl">
+      <div className="cyber-panel w-full max-w-4xl max-h-[calc(100dvh-1.5rem)] flex flex-col rounded-lg overflow-hidden border border-sky-500/30 text-slate-100 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-sky-500/20 bg-slate-950/60">
           <div className="flex items-center gap-3">
@@ -261,7 +261,7 @@ export function ArmoryModal({
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto touch-pan-y p-6 custom-scrollbar">
           {/* Tab 1: Weapons */}
           {activeTab === 'weapons' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

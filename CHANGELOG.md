@@ -4,11 +4,27 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-22
+
+### Changed
+- **Special Weapons Rebalance (Floors 2–3 only — Floor 1 unchanged)**:
+  - Added Floor 2+ special weapon scaling (`getSpecialWeaponTuning` in `src/game/combat.ts`) with floor-specific damage multipliers, stronger `overclock` cadence scaling (`fireRateBoost^0.78`), and full decoupling/compensation of `multishot`'s `-10%` damage penalty for single-projectile/beam weapons (`railgun`, `plasma_launcher`, `ricochet_disc`, `arc_cannon`, `sonic_wave`).
+  - Added archetype synergies on Floors 2–3: higher `scatter_blaster` pellet cap and range; `railgun` bonus damage from `multishot`/`piercing`, faster charge with `overclock`, and wider beams with `heavy`; `plasma_launcher` scaling blast radius/direct damage with `heavy` and secondary micro-rocket with `multishot`; dual-disc fan on `ricochet_disc` with `multishot` and bounce/pierce bonus; extra chain hops, reduced falloff (`0.92`), and extended chain range on `arc_cannon`; wider `sonic_wave` with `heavy` and secondary echo wave with `multishot`; tighter spread and reserve synergy on `plasma_smg`.
+  - Scaled special weapon reserve capacity on equip/floor advance (`×1.4` Floor 2, `×1.8` Floor 3 without altering `WEAPON_CATALOG.maxAmmo`), ammo refills (`0.50`/`0.55` pickups, `0.72`/`0.80` shop), and Floor 2–3 elite/boss ammo drop rates (`0.55` elites, `1.0` bosses).
+- Bumped application version metadata from `1.2.0` to `1.2.1` across `package.json`, `package-lock.json`, `vite.config.ts`, `src/game/issueReport.ts`, `src/game/updater.ts`, and `electron/main.cjs`.
+
 ### Added
 - **Mobile & Installable PWA Support**:
   - Added PNG/maskable/Apple touch icons (`public/icons/`), `public/manifest.webmanifest`, `public/sw.js` (network-first navigation + stale-while-revalidate same-origin assets), and `src/game/pwa.ts` isolating Service Worker registration strictly to Web (`https:` / `localhost`) and never Electron desktop.
   - Added pure touch-stick math (`src/game/touch.ts`), proportional analog stick speed scaling in `updatePlayer` (leaving keyboard & Floor 1 unchanged), multi-touch floating Move/Aim sticks and ≥48 px ergonomic action buttons (`src/components/TouchControls.tsx`), global touch/pointer audio unlock (`src/game/audio.ts`, `src/game/input.ts`), and responsive HUD/Title/Modal layouts plus touch-only portrait rotation overlay.
   - Added Web-only **Install app** button triggered on `beforeinstallprompt` when not running standalone or in Electron.
+
+### Fixed
+- **Mobile & PWA Audit Hardening**:
+  - Upgraded `public/sw.js` cache to `neon-crypt-v2`, made `install` precaching fault-tolerant per asset, cached successful navigations under `request`, `'/'`, and `'/index.html'`, and fixed offline navigation fallback to await sequentially ending in `Response.error()`.
+  - Elevated interactive HUD layers (`Minimap`, top utility controls, and `WeaponDock`) to `z-30` above `TouchControls` stick zones (`z-20`) while keeping `PauseModal`/`UpgradeModal`/`EndModal` layered on top.
+  - Updated `lastTouchTimestamp` on global `pointerup`, `pointercancel`, and `touchend` events in `src/game/input.ts` to prevent phantom mouse shots after holding sticks >700 ms without blocking subsequent real mouse input.
+  - Added global `pointerup`/`pointercancel` and `visibilitychange` stick cleanup in `TouchControls`, guarded `triggerDash`/`triggerReload`/`triggerInteract`/`triggerSwitchWeapon` during transitions/end beats, listened to `orientationchange` with post-transition portrait auto-pause, hardened `AudioContext` `unlock()`/`closed` recovery, isolated `.game-touch-surface` to the canvas surface (`SettingsModal`/`ArmoryModal` migrated to `100dvh`), hid `[Tab]` on compact mobile minimap, and tightened touch boss bar layout.
 
 ## [1.2.0] - 2026-12-14
 
@@ -119,6 +135,7 @@ First public release.
 ### Fixed
 - The title screen menu was rendered outside the visible window.
 
+[1.2.1]: https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.2.1
 [1.2.0]: https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.2.0
 [1.1.0]: https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.1.0
 [1.0.0]: https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.0.0

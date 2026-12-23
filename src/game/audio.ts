@@ -159,12 +159,31 @@ export class ProceduralAudio {
     });
   }
 
+  private resetClosedContext(): void {
+    this.ctx = null;
+    this.masterGain = null;
+    this.sfxGain = null;
+    this.uiGain = null;
+    this.noiseBuffer = null;
+  }
+
   public unlock(): void {
     if (this.ctx) {
-      if ((this.ctx.state as string) !== 'running') {
-        void this.ctx.resume().catch(() => {});
+      if ((this.ctx.state as string) === 'closed') {
+        this.resetClosedContext();
+      } else {
+        if ((this.ctx.state as string) !== 'running') {
+          try {
+            const res = this.ctx.resume();
+            if (res && typeof res.catch === 'function') {
+              void res.catch(() => {});
+            }
+          } catch {
+            // Ignore synchronous resume errors in restricted WebKit environments
+          }
+        }
+        return;
       }
-      return;
     }
 
     if (!this.muted) {
@@ -211,6 +230,9 @@ export class ProceduralAudio {
 
   private ensureContext(fromUserGesture = false): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
+    if (this.ctx && (this.ctx.state as string) === 'closed') {
+      this.resetClosedContext();
+    }
 
     const ua =
       typeof navigator !== 'undefined'

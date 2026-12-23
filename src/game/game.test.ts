@@ -41,6 +41,10 @@ import {
   detonateExplosion,
   destroyObstacle,
   firePlayerWeapon,
+  getRailgunChargeDuration,
+  getSpecialWeaponReserveMultiplier,
+  getSpecialWeaponTuning,
+  scaleSpecialWeaponForFloor,
   updateProjectiles,
 } from './combat';
 import {
@@ -3701,7 +3705,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
     category: 'controls',
     summary: 'Custom keybind test',
     steps: '1. Open Settings\n2. Rebind dash',
-    appVersion: '1.2.0',
+    appVersion: '1.2.1',
     environmentLabel: 'Desktop (linux/x64, Electron 45.7.0)',
     resolution: '1600x900',
     viewportSize: '1600x900',
@@ -3713,7 +3717,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   assert.equal(`${parsed.origin}${parsed.pathname}`, 'https://github.com/alvaromartinzabala-ing/Neon-Crypt/issues/new');
   assert.equal(parsed.searchParams.get('labels'), 'ui');
   assert.match(parsed.searchParams.get('title') ?? '', /Custom keybind test/);
-  assert.match(parsed.searchParams.get('body') ?? '', /1\.2\.0/);
+  assert.match(parsed.searchParams.get('body') ?? '', /1\.2\.1/);
   assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
   assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
 });
@@ -3905,7 +3909,7 @@ test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded 
   }
 });
 
-test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and conditional desktop-only UI rendering', () => {
+test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and conditional desktop-only UI rendering', () => {
   // 1) Progress clamping, error sanitization & snapshot validation
   assert.equal(clampUpdateProgress(-15), 0);
   assert.equal(clampUpdateProgress(42.4), 42);
@@ -3916,32 +3920,32 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
 
   const init = createInitialUpdateState();
   assert.equal(init.status, 'idle');
-  assert.equal(init.currentVersion, '1.2.0');
-  assert.equal(formatAppVersion('1.2.0'), 'v1.2.0');
-  assert.equal(formatAppVersion(' V1.2.0 '), 'v1.2.0');
-  assert.equal(formatAppVersion(''), 'v1.2.0');
+  assert.equal(init.currentVersion, '1.2.1');
+  assert.equal(formatAppVersion('1.2.1'), 'v1.2.1');
+  assert.equal(formatAppVersion(' V1.2.1 '), 'v1.2.1');
+  assert.equal(formatAppVersion(''), 'v1.2.1');
 
-  const malformed = sanitizeUpdateSnapshot(null, '1.2.0');
+  const malformed = sanitizeUpdateSnapshot(null, '1.2.1');
   assert.equal(malformed.status, 'idle');
-  assert.equal(malformed.currentVersion, '1.2.0');
+  assert.equal(malformed.currentVersion, '1.2.1');
 
   const dl = sanitizeUpdateSnapshot({
     status: 'downloading',
-    currentVersion: 'v1.2.0',
-    targetVersion: 'v1.2.1',
+    currentVersion: 'v1.2.1',
+    targetVersion: 'v1.2.2',
     progress: 132.4,
     errorMessage: 'should clear',
     checkedAt: 123456,
   });
   assert.equal(dl.status, 'downloading');
-  assert.equal(dl.currentVersion, '1.2.0');
-  assert.equal(dl.targetVersion, '1.2.1');
+  assert.equal(dl.currentVersion, '1.2.1');
+  assert.equal(dl.targetVersion, '1.2.2');
   assert.equal(dl.progress, 100);
   assert.equal(dl.errorMessage, null);
 
   const errSnap = sanitizeUpdateSnapshot({
     status: 'error',
-    currentVersion: '1.2.0',
+    currentVersion: '1.2.1',
     errorMessage: 'Network offline\nError: ECONNRESET',
     progress: 50,
   });
@@ -3994,11 +3998,11 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
   assert.equal(readyUiEn.actionKind, 'install');
   assert.equal(readyUiEn.actionLabel, 'Update to v1.3.0');
 
-  // 4) Version coherence with package.json (1.2.0) and Electron security flags preserved
+  // 4) Version coherence with package.json (1.2.1) and Electron security flags preserved
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
     version: string;
   };
-  assert.equal(pkg.version, '1.2.0');
+  assert.equal(pkg.version, '1.2.1');
   assert.equal(DEFAULT_APP_VERSION, pkg.version);
   assert.equal(getAppVersion(), pkg.version);
 
@@ -4007,7 +4011,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
   assert.match(mainSource, /nodeIntegration:\s*false/);
   assert.match(mainSource, /sandbox:\s*true/);
 
-  // 5) Conditional DOM & helper visibility: Web shows version v1.2.0 only; Desktop renders updater controls
+  // 5) Conditional DOM & helper visibility: Web shows version v1.2.1 only; Desktop renders updater controls
   assert.equal(shouldShowDesktopUpdater(undefined), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: undefined }), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: { isDesktop: true } }), true);
@@ -4025,7 +4029,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '1.2.0',
+        appVersion: '1.2.1',
         onUpdate: noop,
         onReset: noop,
         onClose: noop,
@@ -4034,13 +4038,13 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
         onPlaySample: noop,
       })
     );
-    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v1\.2\.0</);
+    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v1\.2\.1</);
     assert.doesNotMatch(webSettingsHtml, /settings-updates-section/);
 
     const downloadedState: UpdateStateSnapshot = sanitizeUpdateSnapshot({
       status: 'downloaded',
-      currentVersion: '1.2.0',
-      targetVersion: '1.2.1',
+      currentVersion: '1.2.1',
+      targetVersion: '1.2.2',
     });
     Object.defineProperty(globalThis, 'window', {
       value: { neonCryptDesktop: { isDesktop: true } },
@@ -4052,7 +4056,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '1.2.0',
+        appVersion: '1.2.1',
         updateState: downloadedState,
         inActiveRun: true,
         onCheckUpdates: noop,
@@ -4067,7 +4071,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.0 parity, and condition
     );
     assert.match(desktopSettingsHtml, /settings-updates-section/);
     assert.match(desktopSettingsHtml, /settings-updater-install-btn/);
-    assert.match(desktopSettingsHtml, /Actualizar a v1\.2\.1/);
+    assert.match(desktopSettingsHtml, /Actualizar a v1\.2\.2/);
   } finally {
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
   }
@@ -4325,6 +4329,349 @@ test('Phase 5 PWA & Mobile: SW isolation, virtual stick math, world aim projecti
     Math.abs(Math.hypot(diagPlayer.vx, diagPlayer.vy) - diagPlayer.stats.moveSpeed) < 14,
     'Diagonal keyboard movement must stay capped at moveSpeed'
   );
+});
+
+test('v1.2.1 special weapons rebalance: Floor 1 unchanged, Floor 2-3 DPS & reserve scaling, and multishot synergies', () => {
+  const specials: WeaponId[] = [
+    'scatter_blaster',
+    'railgun',
+    'plasma_smg',
+    'plasma_launcher',
+    'ricochet_disc',
+    'arc_cannon',
+    'sonic_wave',
+  ];
+  const baseStats = createBasePlayerStats();
+
+  // 1) Floor 1 tuning stays 100% identical to original baseline
+  for (const id of specials) {
+    const def = WEAPON_CATALOG[id];
+    const t1 = getSpecialWeaponTuning(id, baseStats, 1);
+    assert.equal(t1.damageMult, 1, `${id} F1 damageMult must remain 1`);
+    assert.equal(t1.cooldown, def.cooldown, `${id} F1 cooldown must remain unchanged`);
+    assert.equal(t1.chargeTime, def.chargeTime ?? 0, `${id} F1 chargeTime must remain unchanged`);
+    const inst = createWeaponInstance(id);
+    assert.equal(scaleSpecialWeaponForFloor(inst, 1), false, `${id} F1 reserve must remain unchanged`);
+    assert.equal(inst.maxAmmo, def.maxAmmo);
+  }
+  assert.equal(getSpecialWeaponReserveMultiplier(1), 1);
+  assert.equal(getSpecialWeaponReserveMultiplier(2), 1.4);
+  assert.equal(getSpecialWeaponReserveMultiplier(3), 1.8);
+
+  // 2) Multishot never lowers per-shot damage on the 5 single-projectile/beam specials in F2+
+  const singleShotWeapons: WeaponId[] = [
+    'railgun',
+    'plasma_launcher',
+    'ricochet_disc',
+    'arc_cannon',
+    'sonic_wave',
+  ];
+  const withMulti = applyUpgradeToStats(baseStats, 'multishot', 0, 2);
+  for (const id of singleShotWeapons) {
+    const def = WEAPON_CATALOG[id];
+    const baseDmg = Math.round(
+      def.damage * (baseStats.projectileDamage / 16) * getSpecialWeaponTuning(id, baseStats, 2).damageMult
+    );
+    const multiDmg = Math.round(
+      def.damage * (withMulti.projectileDamage / 16) * getSpecialWeaponTuning(id, withMulti, 2).damageMult
+    );
+    assert.ok(
+      multiDmg >= baseDmg,
+      `${id} F2 damage must not drop with multishot (${multiDmg} < ${baseDmg})`
+    );
+  }
+
+  // 3) Archetype synergies actually trigger in combat on Floor 2
+  const f2SynergyStats = applyUpgradeToStats(
+    applyUpgradeToStats(applyUpgradeToStats(baseStats, 'multishot', 0, 2), 'heavy', 0, 2),
+    'overclock',
+    0,
+    2
+  );
+  const f2Launcher = createCombatHarness(['plasma_launcher']);
+  f2Launcher.ctx.floorNumber = 2;
+  f2Launcher.player.stats = { ...f2SynergyStats };
+  firePlayerWeapon(f2Launcher.ctx);
+  assert.equal(f2Launcher.projectiles.length, 2, 'F2 plasma_launcher with multishot spawns micro-rocket');
+  assert.ok((f2Launcher.projectiles[0].explosiveRadius ?? 0) > 124, 'F2 plasma_launcher blast scales with heavy');
+
+  const f2Disc = createCombatHarness(['ricochet_disc']);
+  f2Disc.ctx.floorNumber = 2;
+  f2Disc.player.stats = { ...f2SynergyStats };
+  firePlayerWeapon(f2Disc.ctx);
+  assert.equal(f2Disc.projectiles.length, 2, 'F2 ricochet_disc with multishot spawns 2 discs');
+
+  const f2Wave = createCombatHarness(['sonic_wave']);
+  f2Wave.ctx.floorNumber = 2;
+  f2Wave.player.stats = { ...f2SynergyStats };
+  firePlayerWeapon(f2Wave.ctx);
+  assert.equal(f2Wave.projectiles.length, 2, 'F2 sonic_wave with multishot spawns trailing echo wave');
+  assert.ok(f2Wave.projectiles[0].radius > 17, 'F2 sonic_wave radius scales with heavy');
+
+  const f2Rail = createCombatHarness(['railgun']);
+  f2Rail.ctx.floorNumber = 2;
+  f2Rail.player.stats = { ...f2SynergyStats };
+  firePlayerWeapon(f2Rail.ctx);
+  assert.ok(f2Rail.beams[0].width > 7, 'F2 railgun beam widens with heavy');
+  assert.ok(getRailgunChargeDuration(f2SynergyStats, 2) < 0.22, 'F2 railgun charge shortens with overclock');
+
+  const f2Arc = getSpecialWeaponTuning('arc_cannon', f2SynergyStats, 2);
+  assert.ok(f2Arc.arcMaxHops >= 5 && f2Arc.arcFalloff > 0.85, 'F2 arc_cannon gains hops and lower falloff');
+
+  // 4) Sustained DPS & reserve damage comparison against pulse on typical F2 & F3 builds
+  const buildStats = (seq: Array<[UpgradeId, FloorNumber]>) => {
+    let s = createBasePlayerStats();
+    const m = new Map<UpgradeId, number>();
+    for (const [uid, fl] of seq) {
+      const prev = m.get(uid) ?? 0;
+      s = applyUpgradeToStats(s, uid, prev, fl);
+      m.set(uid, prev + 1);
+    }
+    return s;
+  };
+  const computeMetrics = (id: WeaponId, s: ReturnType<typeof createBasePlayerStats>, fl: FloorNumber) => {
+    const def = WEAPON_CATALOG[id];
+    const tuning = getSpecialWeaponTuning(id, s, fl);
+    const effProj = s.projectileCount + (s.extraProjectileChance ?? 0);
+    const dmg = Math.round(def.damage * (s.projectileDamage / 16) * tuning.damageMult);
+    const hits =
+      id === 'pulse'
+        ? effProj
+        : id === 'scatter_blaster'
+          ? tuning.pelletCount
+          : id === 'plasma_smg'
+            ? Math.max(1, Math.min(3, effProj))
+            : id === 'plasma_launcher'
+              ? tuning.spawnMicroRocket
+                ? 1.45
+                : 1
+              : id === 'ricochet_disc'
+                ? tuning.discCount
+                : id === 'sonic_wave'
+                  ? tuning.spawnEchoWave
+                    ? 1.55
+                    : 1
+                  : 1;
+    const effCd = tuning.cooldown + tuning.chargeTime;
+    const sustainedDps = (dmg * hits * def.magSize) / (def.magSize * effCd + def.reloadTime);
+    const maxAmmo = def.maxAmmo === null ? Infinity : Math.ceil(def.maxAmmo * getSpecialWeaponReserveMultiplier(fl));
+    const totalDamage = Number.isFinite(maxAmmo) ? Math.round(dmg * hits * maxAmmo) : Infinity;
+    return { sustainedDps, totalDamage };
+  };
+
+  const f2Typ = buildStats([
+    ['multishot', 1],
+    ['heavy', 1],
+    ['overclock', 1],
+    ['multishot', 2],
+    ['overclock', 2],
+    ['homing', 2],
+  ]);
+  const f3Typ = buildStats([
+    ['multishot', 1],
+    ['heavy', 1],
+    ['overclock', 1],
+    ['multishot', 2],
+    ['heavy', 2],
+    ['overclock', 2],
+    ['piercing', 3],
+    ['homing', 3],
+  ]);
+  const pulseF2 = computeMetrics('pulse', f2Typ, 2);
+  const pulseF3 = computeMetrics('pulse', f3Typ, 3);
+  for (const id of specials) {
+    const m2 = computeMetrics(id, f2Typ, 2);
+    const m3 = computeMetrics(id, f3Typ, 3);
+    assert.ok(m2.sustainedDps >= pulseF2.sustainedDps * 0.85, `${id} F2 sustained DPS too low: ${m2.sustainedDps.toFixed(1)}`);
+    assert.ok(m3.sustainedDps >= pulseF3.sustainedDps * 0.95, `${id} F3 sustained DPS too low: ${m3.sustainedDps.toFixed(1)}`);
+    assert.ok(m2.totalDamage >= 3500, `${id} F2 total reserve damage too low: ${m2.totalDamage}`);
+    assert.ok(m3.totalDamage >= 6000, `${id} F3 total reserve damage too low: ${m3.totalDamage}`);
+  }
+
+  // 5) Floor 2+ ammo reserve & refill scaling
+  const f2RailInst = createWeaponInstance('railgun');
+  assert.equal(scaleSpecialWeaponForFloor(f2RailInst, 2), true);
+  assert.equal(f2RailInst.maxAmmo, Math.ceil((WEAPON_CATALOG.railgun.maxAmmo ?? 0) * 1.4));
+  const f1Shop = createCombatHarness(['railgun']);
+  f1Shop.player.shards = 100;
+  f1Shop.player.weapons[0].ammo = 1;
+  const f1AmmoPed = createShopPedestals('shop-f1-ammo', 0, () => 0.25, undefined, undefined, 1).find((p) => p.kind === 'shop_ammo')!;
+  const f1Inter: InteractionContext = {
+    state: { floorSeed: 1, floorNumber: 1, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
+    room: f1Shop.room,
+    player: f1Shop.player,
+    enemies: f1Shop.enemies,
+    particles: f1Shop.ctx.particles,
+    audio: f1Shop.ctx.audio,
+    runStats: f1Shop.ctx.runStats,
+    openUpgradeModal: () => {},
+    equipSpecialWeapon: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+  assert.equal(activatePedestal(f1Inter, f1AmmoPed), true);
+  const f1RefillAmmo = f1Shop.player.weapons[0].ammo ?? 0;
+
+  const f2Shop = createCombatHarness(['railgun']);
+  f2Shop.player.shards = 100;
+  f2Shop.player.weapons[0].ammo = 1;
+  const f2AmmoPed = createShopPedestals('shop-f2-ammo', 0, () => 0.25, undefined, undefined, 2).find((p) => p.kind === 'shop_ammo')!;
+  const f2Inter: InteractionContext = {
+    ...f1Inter,
+    state: { floorSeed: 1, floorNumber: 2, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
+    room: f2Shop.room,
+    player: f2Shop.player,
+    enemies: f2Shop.enemies,
+    particles: f2Shop.ctx.particles,
+    audio: f2Shop.ctx.audio,
+    runStats: f2Shop.ctx.runStats,
+  };
+  assert.equal(activatePedestal(f2Inter, f2AmmoPed), true);
+  assert.ok((f2Shop.player.weapons[0].ammo ?? 0) > f1RefillAmmo, 'F2 shop_ammo must refill more ammo than F1');
+});
+
+test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filtering, transition trigger guards, and SW/HUD contracts', () => {
+  // 1) Synthetic mouse events <700ms after touchend/pointerup are blocked even >700ms after touchstart
+  const winListeners = new Map<string, Set<EventListener>>();
+  const docListeners = new Map<string, Set<EventListener>>();
+  const canvasListeners = new Map<string, Set<EventListener>>();
+  const makeTarget = (map: Map<string, Set<EventListener>>) => ({
+    addEventListener: (type: string, fn: EventListener) => {
+      if (!map.has(type)) map.set(type, new Set());
+      map.get(type)!.add(fn);
+    },
+    removeEventListener: (type: string, fn: EventListener) => {
+      map.get(type)?.delete(fn);
+    },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 844, height: 390 }),
+  });
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevPerf = globalThis.performance;
+  let fakeNow = 1000;
+  try {
+    Object.defineProperty(globalThis, 'performance', {
+      value: { now: () => fakeNow },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        ...makeTarget(winListeners),
+        devicePixelRatio: 1,
+        innerWidth: 844,
+        innerHeight: 390,
+      },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'document', {
+      value: { ...makeTarget(docListeners), hidden: false },
+      configurable: true,
+      writable: true,
+    });
+
+    const fakeCanvas = {
+      ...makeTarget(canvasListeners),
+      parentElement: null,
+    } as unknown as HTMLCanvasElement;
+    const pointerKinds: Array<'mouse' | 'touch'> = [];
+    const ctrl = new InputController(fakeCanvas, {
+      getPhase: () => 'playing',
+      onUnlockAudio: () => {},
+      onStartRun: () => {},
+      onSelectUpgradeIndex: () => {},
+      onToggleMute: () => {},
+      onTogglePause: () => {},
+      onSwitchWeapon: () => {},
+      onSelectWeaponSlot: () => {},
+      onReload: () => {},
+      onInteract: () => {},
+      onDashBuffer: () => {},
+      onResumeFocus: () => {},
+      onResizeCanvas: () => {},
+      onPointerKindChange: (k) => pointerKinds.push(k),
+    });
+
+    // Touch starts at t=1000, held for 2 seconds, released at t=3000
+    for (const fn of docListeners.get('touchstart') ?? []) fn({} as Event);
+    assert.equal(ctrl.getPointerKind(), 'touch');
+    fakeNow = 3000;
+    for (const fn of docListeners.get('touchend') ?? []) fn({} as Event);
+
+    // Synthetic mousemove/mousedown at t=3200 (>2000ms after touchstart, <700ms after touchend)
+    fakeNow = 3200;
+    for (const fn of winListeners.get('mousemove') ?? []) fn({ clientX: 400, clientY: 200 } as unknown as Event);
+    for (const fn of canvasListeners.get('mousedown') ?? []) fn({ button: 0, clientX: 400, clientY: 200 } as unknown as Event);
+    assert.equal(ctrl.getPointerKind(), 'touch', 'Synthetic mouse event after long stick hold must not exit touch mode');
+    assert.equal(ctrl.mouseDown, false, 'Synthetic mousedown after long stick hold must not fire phantom shot');
+
+    // Real mouse move after window expires (t=3800) switches cleanly back to mouse
+    fakeNow = 3800;
+    for (const fn of winListeners.get('mousemove') ?? []) fn({ clientX: 420, clientY: 210 } as unknown as Event);
+    assert.equal(ctrl.getPointerKind(), 'mouse', 'Real mouse input after cooldown must switch back to mouse mode');
+
+    ctrl.destroy();
+  } finally {
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'performance', { value: prevPerf, configurable: true, writable: true });
+  }
+
+  // 2) Discrete trigger* methods stay blocked during floorTransitionState and pendingEndPhase
+  const engineProto = GameEngine.prototype as unknown as {
+    triggerDash: () => void;
+    triggerReload: () => void;
+    triggerInteract: () => void;
+    triggerSwitchWeapon: (delta?: number) => void;
+  };
+  let reloadCalls = 0;
+  let switchCalls = 0;
+  const fakeEngine = {
+    phase: 'playing',
+    pendingEndPhase: null as 'gameover' | 'victory' | null,
+    pendingFloorAdvance: false,
+    floorTransitionState: { stage: 'fade_out', targetFloor: 2, timer: 0.3, alpha: 0.5 } as unknown,
+    audio: { unlock: () => {} },
+    player: { dashBufferTimer: 0 },
+    interactionState: { interactPressed: false },
+    reloadWeapon: () => {
+      reloadCalls++;
+    },
+    switchWeapon: () => {
+      switchCalls++;
+    },
+  };
+  engineProto.triggerDash.call(fakeEngine);
+  engineProto.triggerReload.call(fakeEngine);
+  engineProto.triggerInteract.call(fakeEngine);
+  engineProto.triggerSwitchWeapon.call(fakeEngine, 1);
+  assert.equal(fakeEngine.player.dashBufferTimer, 0);
+  assert.equal(fakeEngine.interactionState.interactPressed, false);
+  assert.equal(reloadCalls, 0);
+  assert.equal(switchCalls, 0);
+
+  fakeEngine.floorTransitionState = null;
+  fakeEngine.pendingEndPhase = 'gameover';
+  engineProto.triggerDash.call(fakeEngine);
+  engineProto.triggerInteract.call(fakeEngine);
+  assert.equal(fakeEngine.player.dashBufferTimer, 0);
+  assert.equal(fakeEngine.interactionState.interactPressed, false);
+
+  // 3) Static contracts for sw.js v2 & GameHud z-30 interactive layering
+  const swSource = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
+  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v2'/);
+  assert.match(swSource, /cache\.put\('\/',/);
+  assert.match(swSource, /cache\.put\('\/index\.html',/);
+  assert.match(swSource, /Response\.error\(\)/);
+
+  const hudSource = readFileSync(new URL('../components/GameHud.tsx', import.meta.url), 'utf8');
+  assert.match(hudSource, /data-testid="hud-minimap"[\s\S]*z-30/);
+  assert.match(hudSource, /data-testid="hud-weapon-dock"[\s\S]*z-30/);
+  assert.match(hudSource, /compactMobile \? '' : '\[Tab\] '/);
 });
 
 

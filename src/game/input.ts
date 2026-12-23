@@ -136,8 +136,12 @@ export class InputController {
     this.cb.onPointerKindChange?.(kind);
   }
 
-  private markTouchInteraction(): void {
+  private refreshTouchTimestamp(): void {
     this.lastTouchTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+
+  private markTouchInteraction(): void {
+    this.refreshTouchTimestamp();
     this.touchMode = true;
     this.setPointerKind('touch');
   }
@@ -197,7 +201,10 @@ export class InputController {
     window.removeEventListener('resize', this.handleResize);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
+    document.removeEventListener('pointerup', this.onDocumentPointerEnd, true);
+    document.removeEventListener('pointercancel', this.onDocumentPointerEnd, true);
     document.removeEventListener('touchstart', this.onDocumentTouchStart, true);
+    document.removeEventListener('touchend', this.onDocumentTouchEnd, true);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.resizeObserver?.disconnect();
@@ -217,7 +224,19 @@ export class InputController {
       capture: true,
       passive: true,
     });
+    document.addEventListener('pointerup', this.onDocumentPointerEnd, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener('pointercancel', this.onDocumentPointerEnd, {
+      capture: true,
+      passive: true,
+    });
     document.addEventListener('touchstart', this.onDocumentTouchStart, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener('touchend', this.onDocumentTouchEnd, {
       capture: true,
       passive: true,
     });
@@ -419,9 +438,19 @@ export class InputController {
     }
   };
 
+  private onDocumentPointerEnd = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      this.refreshTouchTimestamp();
+    }
+  };
+
   private onDocumentTouchStart = (): void => {
     this.cb.onUnlockAudio();
     this.markTouchInteraction();
+  };
+
+  private onDocumentTouchEnd = (): void => {
+    this.refreshTouchTimestamp();
   };
 
   private onWindowBlur = (): void => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'neon-crypt-v1';
+const CACHE_NAME = 'neon-crypt-v2';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -24,7 +24,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then((cache) =>
+        Promise.all(
+          PRECACHE_URLS.map((assetUrl) => cache.add(assetUrl).catch(() => undefined))
+        )
+      )
       .catch(() => {})
       .then(() => self.skipWaiting())
   );
@@ -59,16 +63,33 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
+            const copyReq = response.clone();
+            const copyRoot = response.clone();
+            const copyIndex = response.clone();
             event.waitUntil(
-              caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {})
+              caches
+                .open(CACHE_NAME)
+                .then((cache) =>
+                  Promise.all([
+                    cache.put(request, copyReq).catch(() => {}),
+                    cache.put('/', copyRoot).catch(() => {}),
+                    cache.put('/index.html', copyIndex).catch(() => {}),
+                  ])
+                )
+                .catch(() => {})
             );
           }
           return response;
         })
-        .catch(() =>
-          caches.match(request).then((hit) => hit || caches.match('/index.html') || caches.match('/'))
-        )
+        .catch(async () => {
+          const hit = await caches.match(request);
+          if (hit) return hit;
+          const indexHit = await caches.match('/index.html');
+          if (indexHit) return indexHit;
+          const rootHit = await caches.match('/');
+          if (rootHit) return rootHit;
+          return Response.error();
+        })
     );
     return;
   }
