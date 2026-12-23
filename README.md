@@ -10,12 +10,12 @@
 
 ---
 
-## Desktop app (Windows & Linux · v1.2.0)
+## Desktop app (Windows & Linux · v2.0.0)
 
-Download the latest installers from **[Release v1.2.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.2.0)** ([latest release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
+Download the latest installers from **[Release v2.0.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v2.0.0)** ([latest release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
 
-- **Windows:** run `Neon-Crypt-1.2.0-x64.exe`. The installer is not code-signed, so SmartScreen may warn about an unknown publisher: *More info* → *Run anyway*.
-- **Linux:** `chmod +x Neon-Crypt-1.2.0-x86_64.AppImage` and run it. If your distro lacks FUSE 2, install it first (`sudo pacman -S fuse2` on Arch/CachyOS). Keep the AppImage in a writable directory so self-updates can replace it cleanly.
+- **Windows:** run `Neon-Crypt-2.0.0-x64.exe`. The installer is not code-signed, so SmartScreen may warn about an unknown publisher: *More info* → *Run anyway*.
+- **Linux:** `chmod +x Neon-Crypt-2.0.0-x86_64.AppImage` and run it. If your distro lacks FUSE 2, install it first (`sudo pacman -S fuse2` on Arch/CachyOS). Keep the AppImage in a writable directory so self-updates can replace it cleanly.
 - **Discord-style in-app updater:** installed desktop builds check GitHub Releases automatically on launch and every hour, and also expose a manual **Check for updates** control (with live status, download progress bar/percentage, and **Restart to update** action) in the top-left corner of the title screen and inside Settings. The updater and desktop **Quit** button stay completely hidden in the Web version. `F11` toggles fullscreen.
 
 To run or package it yourself: `npm run desktop` (unpacked desktop run) or `npm run dist` (builds installers and `latest*.yml` manifests in `release/`). To publish a new release, bump `version` in `package.json`, update `CHANGELOG.md`, merge to `main`, and push the matching tag (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`).
@@ -24,10 +24,11 @@ To run or package it yourself: `npm run desktop` (unpacked desktop run) or `npm 
 
 ## Features
 
-- **3 procedural floors with distinct visual themes:** descend from **Floor 1 — Crypt** to **Floor 2 — Reactor** and **Floor 3 — Void** through `9×9` grids of `16–20` connected rooms, `14` hand-authored combat layouts (never repeated in adjacent rooms), offscreen-cached floor themes, treasure vaults, shops, destructible props (chain-exploding barrels, urns, crates, low cover), floor-specific hazards (spikes, cycling lasers, electrified floors), Void dark zones, and paired room teleporters. Defeating each floor boss drops its reward first and activates an interactive central portal (`F`) with a safe fade transition.
-- **Balanced progression, 13 common enemies, Elites & 3 bosses:** keeps Floor 1 exact and snappy while applying diminishing returns (50% per extra copy) on duplicate upgrades acquired from Floor 2 onward, scaled enemy HP/TTK (`×1.8` on Floor 2, `×2.8` on Floor 3), reduced free healing, and higher late-floor shop prices. Combats 13 distinct enemies (*Rusher*, *Sniper*, *Shotgunner*, *Orbiter*, *Shieldbearer*, *Predictor*, *Hex-Caster*, plus Floor 2/3 newcomers **Chispa**, **Artillero**, **Blindado**, **Sombra**, **Devorador**, and **Eco**), occasional Elites with visible **Swift**, **Armored**, or **Explosive** modifiers, and three multi-phase bosses (**The Warden**, **Ibera Lord**, and **Nameless**).
-- **8 weapons with active reload & 7 upgrades:** infinite `Pulse Carbine` plus a special weapon slot (`Scatter Blaster`, `Railgun`, `Plasma SMG`, `Plasma Launcher`, `Ricochet Disc`, `Arc Cannon`, `Sonic Resonator`) featuring magazine active reload (`R`), 7 stackable passive upgrades, and a rechargeable energy shield.
-- **Animated Bestiary in Armory:** live Canvas 2D animated previews of all 13 enemies and 3 bosses showing native floor, HP, damage, and tactical behavior in English and Spanish.
+- **2.5D biome visuals, pre-baked animated sprites & dynamic 2D lighting (`v2.0.0`):** bevelled 2.5D room tilesets (`tilesets.ts`) across **Floor 1 — Crypt**, **Floor 2 — Reactor**, and **Floor 3 — Void** with progressive destructible damage stages, contact shadows, biome ambient motes, half-resolution offscreen dynamic lighting (`lighting.ts`), configurable `visualQuality` (`high` / `medium` / `low`), and pre-baked layered animated sprites (`sprites.ts`) for the Hunter, all 13 enemies, and 3 articulated multi-phase bosses (**The Warden**, **Ibera Lord**, and **Nameless**).
+- **3 procedural floors, clean boss arena & balanced progression:** `9×9` grids of `16–20` connected rooms, `14` hand-authored combat layouts, treasure vaults, shops, hazards, Void dark zones, and paired teleporters. **Ibera Lord**'s arena removes environmental traps and barrels so the fight stays focused on its electrified waves, dashes, and Chispa summons. Defeating each boss drops its reward first and activates an interactive central portal (`F`).
+- **Single primary weapon (`Pulse Carbine`) + 4 Offhand Relics (`offhand.ts`):** infinite `Pulse Carbine` with magazine active reload (`R`, `×1.45` empowered shots) and full passive upgrade scaling, paired with a 1-slot **Offhand Relic** (**Healing Potion** `+3 HP`, **Aegis Core** full shield + `2.5 s` immune barrier, **Immortal Totem** `AUTO` revive on death, and **EMP Pulse** room-wide bullet/mortar/vortex clear + `2.0 s` common stun) with replacement protection when carrying a relic.
+- **Installable Mobile PWA & Twin-Stick Touch Controls:** landscape-first web PWA (`public/manifest.webmanifest`, `public/sw.js` `neon-crypt-v3`, isolated from Electron) with floating multi-touch Move/Aim sticks, ≥48 px action buttons including the active/AUTO Offhand Relic button, WebKit/Chrome audio unlock, and Web-only Install prompt.
+- **Animated Bestiary & Relics Armory:** live Canvas 2D animated previews of all 13 enemies and 3 bosses plus a dedicated **Relics** reference tab in ES/EN.
 - **Advanced persistent settings (`localStorage`):** independent Master, SFX, and UI audio volumes (`uiGain`), mute toggle, resolution presets (`auto`, `1280x720`, `1600x900`, `1920x1080`), fullscreen sync (`F11`), FPS cap (`30` / `60` / `120` / unlimited), brightness (`70%–130%`), particle density (`Off` / `Low` / `Medium` / `High`), configurable minimap (simple or `Tab`-expanded, size, opacity, legend, shop, treasure, floor number), FPS overlay (`F3`), screen shake, floating damage numbers, auto-reload, customizable reticle, and full keybind rebinding with reserved-key protection and collision swap.
 - **Records, issue reporting & bilingual polish:** separate persistent records (**Best Floor** `1`/`2`/`3`/`Completed`, **Rooms Cleared**, **Kills**, **Victories**), **Report an issue** modal pre-filling app version and environment metadata into GitHub Issues, Project GitHub link, corner **Zstudio** signature, instant ES/EN switching, procedural Web Audio sound synthesis, and 100% client-side execution.
 
@@ -44,8 +45,8 @@ Primary gameplay bindings can be rebound inside **Settings** (system keys `Esc`,
 | **Shoot** | Hold left click |
 | **Reload / Active reload** | `R` (press again inside the golden window) |
 | **Dash** | `Space` or `Shift` (i-frames + `120 ms` buffer) |
-| **Switch weapon** | `Q` / `E`, `1` / `2` or mouse wheel |
-| **Interact (Shop / Floor Portal)** | `F` (or walk over shop pedestal) |
+| **Use Offhand Relic** | `Q` (or `E` / `2` when unbound) |
+| **Interact (Shop / Relic replace / Floor Portal)** | `F` (or walk over pedestal when empty-handed) |
 | **Expand minimap** | `Tab` |
 | **Fast travel** | Click a cleared room on the expanded minimap |
 | **Pause / Mute** | `P` / `Esc` · `M` |
@@ -98,38 +99,48 @@ electron/
 ├── main.cjs                  # Electron lifecycle, hardened IPC & auto-updater state machine
 └── preload.cjs               # Strict contextBridge API (window.neonCryptDesktop)
 public/
-└── favicon.svg               # Hexagonal vector emblem
+├── favicon.svg               # Hexagonal vector emblem
+├── manifest.webmanifest      # Web PWA manifest (landscape standalone)
+├── sw.js                     # Network-first / SWR Service Worker (neon-crypt-v3)
+└── icons/                    # PWA 192/512/maskable/Apple touch icons
 src/
 ├── components/
-│   ├── ArmoryModal.tsx       # Weapons, upgrades & animated Canvas Bestiary
+│   ├── ArmoryModal.tsx       # Relics tab, controls & animated Canvas Bestiary
 │   ├── EndModal.tsx          # Victory / defeat summary & run stats
-│   ├── GameHud.tsx           # Hearts, shield, Data Shards, weapons & interactive minimap
-│   ├── Icons.tsx             # Vector SVG icons
+│   ├── GameHud.tsx           # Hearts, shield, Data Shards, Pulse + Offhand dock & minimap
+│   ├── Icons.tsx             # Vector SVG icons (incl. RelicIcon)
 │   ├── PauseModal.tsx        # Pause menu
 │   ├── ReportIssueModal.tsx  # Pre-filled GitHub issue modal
-│   ├── SettingsModal.tsx     # Persistent settings, keybinds & desktop updater section
-│   ├── TitleScreen.tsx       # Title screen, records, DEV floor launchers & updater pill
+│   ├── SettingsModal.tsx     # Persistent settings, visualQuality, keybinds & updater
+│   ├── TitleScreen.tsx       # Title screen, records, DEV floor launchers, PWA install & updater pill
+│   ├── TouchControls.tsx     # Floating twin-stick mobile controls & Offhand button
 │   └── UpgradeModal.tsx      # Passive upgrade picker
 ├── game/
-│   ├── audio.ts              # Procedural Web Audio synth with master/SFX/UI gains
-│   ├── combat.ts             # Weapons, anti-tunneling projectiles, explosions & shield rules
-│   ├── dungeon.ts            # 9x9 floor generator, 14 room layouts, shops & hazards
+│   ├── audio.ts              # Procedural Web Audio synth (master/SFX/UI + relic SFX)
+│   ├── combat.ts             # Pulse Carbine, offhand execution, Aegis/Totem & anti-tunneling
+│   ├── dungeon.ts            # 9x9 floor generator, 14 room layouts, shops & clean Ibera arena
 │   ├── engine.ts             # Game loop, FPS pacing limiter, floor transitions & lifecycle
 │   ├── entities.ts           # Player, enemy stats, Bestiary catalog & particle pool
 │   ├── floorEnemies.ts       # Floor 2 & 3 enemy AI plus Ibera Lord & Nameless boss logic
 │   ├── game.test.ts          # Automated unit & regression test suite
-│   ├── hud.ts                # Pure HUD & minimap state snapshot
+│   ├── hud.ts                # Pure HUD, offhand & minimap state snapshot
 │   ├── i18n.ts               # Full Spanish & English localization dictionary
-│   ├── input.ts              # Rebindable keyboard, resize-aware aim & input buffering
-│   ├── interactions.ts       # Pedestals, combat zones, floor portals, pickups & hazards
+│   ├── input.ts              # Rebindable keyboard, resize-aware aim & touch filtering
+│   ├── interactions.ts       # Pedestals, protected relic replacement, combat zones & portals
 │   ├── issueReport.ts        # App version, desktop check & pre-filled GitHub issue URL builder
+│   ├── lighting.ts           # Half-resolution dynamic 2D lightmap & radial sprite cache
+│   ├── offhand.ts            # 4 offhand relics catalog, pricing & weighted rolling
 │   ├── physics.ts            # Circle-rect sliding, sweeps, raycasts & LOS checks
-│   ├── renderer.ts           # Canvas 2D arena, theme caching, telegraphs & Bestiary previews
-│   ├── settings.ts           # LocalStorage settings, keybinds & separated records
+│   ├── pwa.ts                # Web-only Service Worker isolation & install prompt helpers
+│   ├── renderer.ts           # Canvas 2D pipeline, sprites, relic VFX & Bestiary previews
+│   ├── settings.ts           # LocalStorage settings, visualQuality, keybinds & records
+│   ├── sprites.ts            # Pre-baked animated offscreen sprite atlas (player/relics/enemies/bosses)
+│   ├── tilesets.ts           # Cached 2.5D biome tilesets, destructibles & ambient motes
+│   ├── touch.ts              # Pure virtual stick & world aim projection math
 │   ├── types.ts              # World constants, entity contracts & HUD snapshot types
 │   ├── updater.ts            # Pure updater snapshot sanitization & Discord-style UI mapping
 │   ├── upgrades.ts           # Upgrade catalog & Floor 2+ diminishing returns stacking
-│   └── weapons.ts            # 8-weapon catalog & dual inventory logic
+│   └── weapons.ts            # Pulse Carbine primary weapon catalog
 ├── types/
 │   └── desktop.d.ts          # Electron preload bridge & __APP_VERSION__ typings
 ├── App.tsx                   # Canvas mount, fullscreen/resolution sync & updater subscription

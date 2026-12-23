@@ -7,7 +7,7 @@ import { DICTIONARY, getLocalizedFloor, getLocalizedRelic, getLocalizedRoomLabel
 import { InputController } from './input';
 import { checkRoomCleared, InteractionContext, InteractionMutableState, updateCombatZones, updateFloorExitPortal, updatePickups, updateRoomDecals, updateRoomHazards, updateRoomInteractions, updateRoomPortals } from './interactions';
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
-import { clearRenderCaches, renderGameFrame, renderTitleBackdrop } from './renderer';
+import { clearAllRenderResources, clearRenderCaches, renderGameFrame, renderTitleBackdrop } from './renderer';
 import { FpsLimit, FpsTracker, GameSettings, getParticleIntensityMultiplier, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
 import { projectTouchAimToWorld } from './touch';
 import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, OffhandRelicId, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WORLD } from './types';
@@ -580,7 +580,7 @@ export class GameEngine {
     }
     this.input.destroy();
     this.audio.dispose();
-    clearRenderCaches();
+    clearAllRenderResources();
   }
 
   public startNewRun(customSeed?: number): void {
@@ -1341,6 +1341,10 @@ export class GameEngine {
     this.runStats.totalCombatRooms += newCombatRooms;
     this.interactionState.floorSeed = nextSeed;
     this.interactionState.floorNumber = this.floorNumber;
+    this.player.aegisTimer = 0;
+    this.player.aegisHitCooldown = 0;
+    this.player.totemFlashTimer = 0;
+    this.player.empWaveTimer = 0;
 
     this.syncSharedContexts();
     this.resetRoomEntities(WORLD.ROOM_WIDTH / 2, WORLD.ROOM_HEIGHT / 2, 1.1, 0.45);

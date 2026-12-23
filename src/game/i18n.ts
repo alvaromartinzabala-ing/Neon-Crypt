@@ -27,8 +27,6 @@ export interface I18nStrings {
     dash: string;
     reload: string;
     activeReload: string;
-    switchWeapon: string;
-    offhandEmpty: string;
     autoBadge: string;
     interact: string;
     pause: string;
@@ -73,7 +71,6 @@ export interface I18nStrings {
   floors: Record<FloorNumber, { name: string; banner: string; subtitle: string }>;
   armory: {
     title: string;
-    weaponsTab: string;
     relicsTab: string;
     relicModeActive: string;
     relicModeAuto: string;
@@ -246,13 +243,10 @@ export interface I18nStrings {
     shop: string;
     stockUpdated: string;
     pulseCarbine: string;
-    outOfAmmo: string;
     activeReload: string;
     reloadJam: string;
     shieldHit: string;
     blocked: string;
-    plusAmmo: string;
-    fullAmmo: string;
     maxHp: string;
     maxShield: string;
     missingShards: string;
@@ -262,15 +256,15 @@ export interface I18nStrings {
     healSub: string;
     shieldLabel: string;
     shieldSub: string;
-    ammoLabel: string;
-    ammoSub: string;
     rerollLabel: string;
     rerollSub: string;
     upgradeLabel: string;
     upgradeSub: string;
-    specialWeaponSub: string;
     relicActiveSub: string;
     relicAutoSub: string;
+    relicEquippedAlready: string;
+    relicReplacePromptFmt: string;
+    relicReplaceTotemFmt: string;
     potionHealedFmt: string;
     aegisActivated: string;
     aegisBlocked: string;
@@ -323,8 +317,6 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       dash: 'DASH',
       reload: 'RECARGAR',
       activeReload: '¡ACTIVA!',
-      switchWeapon: 'RELIQUIA',
-      offhandEmpty: 'VACÍO',
       autoBadge: 'AUTO',
       interact: 'USAR',
       pause: 'Pausa',
@@ -379,7 +371,6 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     },
     armory: {
       title: 'ARMERÍA Y BESTIARIO',
-      weaponsTab: 'Armas',
       relicsTab: 'Reliquias',
       relicModeActive: 'ACTIVO',
       relicModeAuto: 'AUTOMÁTICO',
@@ -615,8 +606,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       },
       emp_pulse: {
         name: 'Pulso EMP',
-        shortRole: 'Limpia balas + aturde 2 s',
-        description: 'Emite una onda electromagnética que borra los proyectiles enemigos y aturde 2 s a los enemigos comunes.',
+        shortRole: 'Limpia balas y morteros + aturde 2 s',
+        description: 'Emite una onda electromagnética que borra proyectiles enemigos, morteros pendientes y vórtices, y aturde 2 s a los enemigos comunes.',
       },
     },
     upgrades: {
@@ -673,13 +664,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       shop: 'Terminal de tienda conectado',
       stockUpdated: 'STOCK ACTUALIZADO',
       pulseCarbine: 'PULSE CARBINE',
-      outOfAmmo: '¡SIN MUNICIÓN!',
       activeReload: '¡RECARGA ACTIVA!',
       reloadJam: 'FALLO',
       shieldHit: 'ESCUDO',
       blocked: 'BLOQUEADO',
-      plusAmmo: '+MUNICIÓN',
-      fullAmmo: 'MUNICIÓN LLENA',
       maxHp: 'VIDA AL MÁXIMO',
       maxShield: 'ESCUDO LLENO',
       missingShards: 'Esquirlas insuficientes',
@@ -689,15 +677,15 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       healSub: 'Cura 2 de HP',
       shieldLabel: 'Blindaje Cuántico',
       shieldSub: 'Añade 1 punto de escudo',
-      ammoLabel: 'Recarga de Munición',
-      ammoSub: 'Restaura munición de armas especiales',
       rerollLabel: 'Reescanear Tienda',
       rerollSub: 'Cambia el inventario disponible',
       upgradeLabel: 'Módulo de Mejora',
       upgradeSub: 'Mejora pasiva aleatoria',
-      specialWeaponSub: 'Arma especial avanzada',
       relicActiveSub: 'Reliquia activa',
       relicAutoSub: 'Auto-revive al morir',
+      relicEquippedAlready: 'YA EQUIPADA',
+      relicReplacePromptFmt: '[{key}] REEMPLAZAR',
+      relicReplaceTotemFmt: '[{key}] CAMBIAR TÓTEM',
       potionHealedFmt: '+{amount} HP',
       aegisActivated: 'BARRERA AEGIS',
       aegisBlocked: 'AEGIS',
@@ -748,8 +736,6 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       dash: 'DASH',
       reload: 'RELOAD',
       activeReload: 'ACTIVE!',
-      switchWeapon: 'RELIC',
-      offhandEmpty: 'EMPTY',
       autoBadge: 'AUTO',
       interact: 'USE',
       pause: 'Pause',
@@ -804,7 +790,6 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     },
     armory: {
       title: 'ARMORY & BESTIARY',
-      weaponsTab: 'Weapons',
       relicsTab: 'Relics',
       relicModeActive: 'ACTIVE',
       relicModeAuto: 'AUTOMATIC',
@@ -1040,8 +1025,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       },
       emp_pulse: {
         name: 'EMP Pulse',
-        shortRole: 'Clears bullets + 2 s stun',
-        description: 'Releases a room-wide EMP clearing enemy projectiles and stunning common enemies for 2 s.',
+        shortRole: 'Clears bullets & mortars + 2 s stun',
+        description: 'Releases a room-wide EMP clearing enemy projectiles, pending mortars, and vortexes while stunning common enemies for 2 s.',
       },
     },
     upgrades: {
@@ -1098,13 +1083,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       shop: 'Shop terminal connected',
       stockUpdated: 'STOCK UPDATED',
       pulseCarbine: 'PULSE CARBINE',
-      outOfAmmo: 'OUT OF AMMO!',
       activeReload: 'ACTIVE RELOAD!',
       reloadJam: 'JAM!',
       shieldHit: 'SHIELD!',
       blocked: 'BLOCKED',
-      plusAmmo: '+AMMO',
-      fullAmmo: 'AMMO FULL',
       maxHp: 'HEALTH FULL',
       maxShield: 'SHIELD FULL',
       missingShards: 'Insufficient shards',
@@ -1114,15 +1096,15 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       healSub: 'Heals 2 HP',
       shieldLabel: 'Quantum Shield',
       shieldSub: 'Adds 1 shield point',
-      ammoLabel: 'Ammo Refill',
-      ammoSub: 'Restores special weapon ammo',
       rerollLabel: 'Reroll Shop',
       rerollSub: 'Changes available stock',
       upgradeLabel: 'Upgrade Module',
       upgradeSub: 'Random passive upgrade',
-      specialWeaponSub: 'Advanced special weapon',
       relicActiveSub: 'Active relic',
       relicAutoSub: 'Auto-revive on death',
+      relicEquippedAlready: 'ALREADY EQUIPPED',
+      relicReplacePromptFmt: '[{key}] REPLACE',
+      relicReplaceTotemFmt: '[{key}] REPLACE TOTEM',
       potionHealedFmt: '+{amount} HP',
       aegisActivated: 'AEGIS BARRIER',
       aegisBlocked: 'AEGIS',

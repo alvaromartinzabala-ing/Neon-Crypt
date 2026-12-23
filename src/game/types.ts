@@ -376,6 +376,7 @@ export interface PlayerEntity {
   activeReloadLocked: boolean;
   offhandRelic: OffhandRelicId | null;
   aegisTimer: number;
+  aegisHitCooldown: number;
   totemFlashTimer: number;
   empWaveTimer: number;
   offhandFeedbackCooldown: number;
@@ -710,7 +711,6 @@ export const COLORS = {
   LOW_COVER: '#475569',
   SPIKES: '#94a3b8',
   LASER_TRAP: '#f43f5e',
-  AMMO: '#facc15',
   PILLAR: '#182235',
   PILLAR_EDGE: '#38bdf8',
   CHISPA: '#22d3ee',

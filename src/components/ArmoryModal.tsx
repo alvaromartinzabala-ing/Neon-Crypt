@@ -173,7 +173,11 @@ export function ArmoryModal({
     },
     {
       action: getStrings(language).settings.keyActions.useOffhand,
-      keys: `${formatKeyCode(keybinds.useOffhand, language)} / E / 2`,
+      keys: [
+        formatKeyCode(keybinds.useOffhand, language),
+        ...(keybinds.useOffhand !== 'KeyE' && !boundSet.has('KeyE') ? ['E'] : []),
+        ...(keybinds.useOffhand !== 'Digit2' && !boundSet.has('Digit2') ? ['2'] : []),
+      ].join(' / '),
     },
     {
       action: t.controls[4]?.action ?? 'Dash',

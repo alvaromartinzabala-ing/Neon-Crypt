@@ -230,6 +230,7 @@ export function createPlayer(): PlayerEntity {
     activeReloadLocked: false,
     offhandRelic: null,
     aegisTimer: 0,
+    aegisHitCooldown: 0,
     totemFlashTimer: 0,
     empWaveTimer: 0,
     offhandFeedbackCooldown: 0,
@@ -311,6 +312,7 @@ export function updatePlayer(
   if (player.recoilOffset > 0) player.recoilOffset = Math.max(0, player.recoilOffset - dt * 28);
   if (player.muzzleFlash > 0) player.muzzleFlash = Math.max(0, player.muzzleFlash - dt);
   if (player.aegisTimer > 0) player.aegisTimer = Math.max(0, player.aegisTimer - dt);
+  if (player.aegisHitCooldown > 0) player.aegisHitCooldown = Math.max(0, player.aegisHitCooldown - dt);
   if (player.totemFlashTimer > 0) player.totemFlashTimer = Math.max(0, player.totemFlashTimer - dt);
   if (player.empWaveTimer > 0) player.empWaveTimer = Math.max(0, player.empWaveTimer - dt);
   if (player.offhandFeedbackCooldown > 0) {

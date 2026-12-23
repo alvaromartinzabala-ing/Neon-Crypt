@@ -268,7 +268,8 @@ export function getOrBakeRoomTileset(
 
   BIOME_CACHE.set(key, canvas);
   BIOME_CACHE_KEYS.push(key);
-  if (BIOME_CACHE_KEYS.length > BIOME_CACHE_MAX) {
+  const maxEntries = quality === 'medium' ? 12 : BIOME_CACHE_MAX;
+  while (BIOME_CACHE_KEYS.length > maxEntries) {
     const evict = BIOME_CACHE_KEYS.shift();
     if (evict !== undefined) BIOME_CACHE.delete(evict);
   }

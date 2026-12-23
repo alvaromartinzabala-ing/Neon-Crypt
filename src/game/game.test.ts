@@ -103,6 +103,7 @@ import {
   checkRoomCleared,
   InteractionContext,
   updateCombatZones,
+  updateRoomInteractions,
   updateFloorExitPortal,
   updatePickups,
   updateRoomHazards,
@@ -2186,7 +2187,7 @@ test('wall-adjacent obstacles, coincident enemies, boss summon, and door corrido
   assert.equal(checkDoorTransition(edgeX, clamped.y, 15, doors, false), 'north');
 });
 
-test('updateProjectiles handles sonic_wave and boss death array mutations without skipping', () => {
+test('updateProjectiles handles explosive blasts and boss death array mutations without skipping', () => {
   const h = createCombatHarness();
   const boss = createEnemy(1, 'boss', 450, 330);
   boss.hp = 10;
@@ -3471,7 +3472,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
     category: 'controls',
     summary: 'Custom keybind test',
     steps: '1. Open Settings\n2. Rebind dash',
-    appVersion: '1.2.1',
+    appVersion: '2.0.0',
     environmentLabel: 'Desktop (linux/x64, Electron 45.7.0)',
     resolution: '1600x900',
     viewportSize: '1600x900',
@@ -3483,7 +3484,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   assert.equal(`${parsed.origin}${parsed.pathname}`, 'https://github.com/alvaromartinzabala-ing/Neon-Crypt/issues/new');
   assert.equal(parsed.searchParams.get('labels'), 'ui');
   assert.match(parsed.searchParams.get('title') ?? '', /Custom keybind test/);
-  assert.match(parsed.searchParams.get('body') ?? '', /1\.2\.1/);
+  assert.match(parsed.searchParams.get('body') ?? '', /2\.0\.0/);
   assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
   assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
 });
@@ -3674,7 +3675,7 @@ test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded 
   }
 });
 
-test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and conditional desktop-only UI rendering', () => {
+test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and conditional desktop-only UI rendering', () => {
   // 1) Progress clamping, error sanitization & snapshot validation
   assert.equal(clampUpdateProgress(-15), 0);
   assert.equal(clampUpdateProgress(42.4), 42);
@@ -3685,32 +3686,32 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
 
   const init = createInitialUpdateState();
   assert.equal(init.status, 'idle');
-  assert.equal(init.currentVersion, '1.2.1');
-  assert.equal(formatAppVersion('1.2.1'), 'v1.2.1');
-  assert.equal(formatAppVersion(' V1.2.1 '), 'v1.2.1');
-  assert.equal(formatAppVersion(''), 'v1.2.1');
+  assert.equal(init.currentVersion, '2.0.0');
+  assert.equal(formatAppVersion('2.0.0'), 'v2.0.0');
+  assert.equal(formatAppVersion(' V2.0.0 '), 'v2.0.0');
+  assert.equal(formatAppVersion(''), 'v2.0.0');
 
-  const malformed = sanitizeUpdateSnapshot(null, '1.2.1');
+  const malformed = sanitizeUpdateSnapshot(null, '2.0.0');
   assert.equal(malformed.status, 'idle');
-  assert.equal(malformed.currentVersion, '1.2.1');
+  assert.equal(malformed.currentVersion, '2.0.0');
 
   const dl = sanitizeUpdateSnapshot({
     status: 'downloading',
-    currentVersion: 'v1.2.1',
-    targetVersion: 'v1.2.2',
+    currentVersion: 'v2.0.0',
+    targetVersion: 'v2.0.1',
     progress: 132.4,
     errorMessage: 'should clear',
     checkedAt: 123456,
   });
   assert.equal(dl.status, 'downloading');
-  assert.equal(dl.currentVersion, '1.2.1');
-  assert.equal(dl.targetVersion, '1.2.2');
+  assert.equal(dl.currentVersion, '2.0.0');
+  assert.equal(dl.targetVersion, '2.0.1');
   assert.equal(dl.progress, 100);
   assert.equal(dl.errorMessage, null);
 
   const errSnap = sanitizeUpdateSnapshot({
     status: 'error',
-    currentVersion: '1.2.1',
+    currentVersion: '2.0.0',
     errorMessage: 'Network offline\nError: ECONNRESET',
     progress: 50,
   });
@@ -3763,11 +3764,11 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
   assert.equal(readyUiEn.actionKind, 'install');
   assert.equal(readyUiEn.actionLabel, 'Update to v1.3.0');
 
-  // 4) Version coherence with package.json (1.2.1) and Electron security flags preserved
+  // 4) Version coherence with package.json (2.0.0) and Electron security flags preserved
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
     version: string;
   };
-  assert.equal(pkg.version, '1.2.1');
+  assert.equal(pkg.version, '2.0.0');
   assert.equal(DEFAULT_APP_VERSION, pkg.version);
   assert.equal(getAppVersion(), pkg.version);
 
@@ -3776,7 +3777,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
   assert.match(mainSource, /nodeIntegration:\s*false/);
   assert.match(mainSource, /sandbox:\s*true/);
 
-  // 5) Conditional DOM & helper visibility: Web shows version v1.2.1 only; Desktop renders updater controls
+  // 5) Conditional DOM & helper visibility: Web shows version v2.0.0 only; Desktop renders updater controls
   assert.equal(shouldShowDesktopUpdater(undefined), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: undefined }), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: { isDesktop: true } }), true);
@@ -3794,7 +3795,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '1.2.1',
+        appVersion: '2.0.0',
         onUpdate: noop,
         onReset: noop,
         onClose: noop,
@@ -3803,13 +3804,13 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
         onPlaySample: noop,
       })
     );
-    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v1\.2\.1</);
+    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v2\.0\.0</);
     assert.doesNotMatch(webSettingsHtml, /settings-updates-section/);
 
     const downloadedState: UpdateStateSnapshot = sanitizeUpdateSnapshot({
       status: 'downloaded',
-      currentVersion: '1.2.1',
-      targetVersion: '1.2.2',
+      currentVersion: '2.0.0',
+      targetVersion: '2.0.1',
     });
     Object.defineProperty(globalThis, 'window', {
       value: { neonCryptDesktop: { isDesktop: true } },
@@ -3821,7 +3822,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '1.2.1',
+        appVersion: '2.0.0',
         updateState: downloadedState,
         inActiveRun: true,
         onCheckUpdates: noop,
@@ -3836,7 +3837,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
     );
     assert.match(desktopSettingsHtml, /settings-updates-section/);
     assert.match(desktopSettingsHtml, /settings-updater-install-btn/);
-    assert.match(desktopSettingsHtml, /Actualizar a v1\.2\.2/);
+    assert.match(desktopSettingsHtml, /Actualizar a v2\.0\.1/);
   } finally {
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
   }
@@ -3848,7 +3849,7 @@ test('Phase 4 audit regression: monotonic revision guards stale snapshots and ma
   const rev3Downloading = sanitizeUpdateSnapshot({
     revision: 3,
     status: 'downloading',
-    targetVersion: '1.2.1',
+    targetVersion: '2.0.0',
     progress: 65,
   });
   const rev1Stale = sanitizeUpdateSnapshot({
@@ -3858,7 +3859,7 @@ test('Phase 4 audit regression: monotonic revision guards stale snapshots and ma
   const rev4Downloaded = sanitizeUpdateSnapshot({
     revision: 4,
     status: 'downloaded',
-    targetVersion: '1.2.1',
+    targetVersion: '2.0.0',
   });
   const negativeRev = sanitizeUpdateSnapshot({ revision: -5, status: 'error', errorMessage: 'old' });
 
@@ -4204,7 +4205,182 @@ test('v2.0 offhand relics and Ibera Lord clean arena: all 4 relics, legacy keybi
   assert.equal(migrated.useOffhand, 'KeyG');
 });
 
-test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filtering, transition trigger guards, and SW/HUD contracts', () => {
+test('v2.0.0 pre-release audit regressions: relic overwrite guards, Aegis cooldown & floor reset, EMP mortars, Totem race, keybind collision, SW v3, and i18n parity', () => {
+  // 1) Aegis hit cooldown prevents sound/text spam during continuous void_shrink / contact damage
+  const aegisH = createCombatHarness(['pulse']);
+  aegisH.player.offhandRelic = 'aegis_core';
+  let ricochetSounds = 0;
+  let aegisTexts = 0;
+  aegisH.ctx.audio.playRicochet = () => {
+    ricochetSounds++;
+  };
+  aegisH.ctx.spawnFloatingText = () => {
+    aegisTexts++;
+  };
+  assert.equal(useOffhandRelic(aegisH.ctx), 'used');
+  aegisTexts = 0;
+  for (let tick = 0; tick < 10; tick++) {
+    damagePlayer(aegisH.ctx, 1, 100, 100);
+  }
+  assert.equal(ricochetSounds, 1, 'Aegis must rate-limit ricochet audio during continuous damage');
+  assert.equal(aegisTexts, 1, 'Aegis must rate-limit AEGIS floating text during continuous damage');
+  aegisH.player.aegisHitCooldown = 0;
+  damagePlayer(aegisH.ctx, 1, 100, 100);
+  assert.equal(ricochetSounds, 2, 'Aegis must trigger feedback again once cooldown expires');
+
+  // 2) Simultaneous player + boss death (isEndPending === true): Totem must NOT be consumed
+  const raceH = createCombatHarness(['pulse']);
+  raceH.player.offhandRelic = 'immortality_totem';
+  raceH.player.stats.hp = 1;
+  raceH.player.shield = 0;
+  raceH.ctx.isEndPending = () => true;
+  damagePlayer(raceH.ctx, 5, 100, 100);
+  assert.equal(raceH.player.offhandRelic, 'immortality_totem', 'Totem must stay intact when end is pending');
+  assert.equal(raceH.player.stats.hp, 1);
+
+  // 3) Equipped Totem / relic is protected on relic_free, relic pickups, and duplicate shop_relic
+  const guardH = createInteractionHarness(['pulse']);
+  guardH.player.offhandRelic = 'immortality_totem';
+  guardH.player.shards = 100;
+  guardH.player.x = 300;
+  guardH.player.y = 300;
+  guardH.room.pedestals.push({
+    id: 'free-rel',
+    kind: 'relic_free',
+    relicId: 'emp_pulse',
+    x: 300,
+    y: 300,
+    radius: 26,
+    collected: false,
+    label: 'EMP',
+    cost: 0,
+    pulse: 0,
+    chargeProgress: 0,
+  });
+  guardH.ctx.equipOffhandRelic = (id) => {
+    guardH.player.offhandRelic = id;
+  };
+  updateRoomInteractions(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'immortality_totem', 'Walking over relic_free must not overwrite Totem');
+  assert.equal(guardH.room.pedestals[0].collected, false);
+  guardH.ctx.state.interactPressed = true;
+  updateRoomInteractions(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'emp_pulse', 'Explicit [F] must replace equipped relic');
+  assert.equal(guardH.room.pedestals[0].collected, true);
+
+  guardH.player.offhandRelic = 'immortality_totem';
+  guardH.room.pickups.push({
+    id: 500,
+    kind: 'relic',
+    relicId: 'healing_potion',
+    x: 300,
+    y: 300,
+    vx: 0,
+    vy: 0,
+    value: 1,
+    magnetized: false,
+    age: 0,
+  });
+  updatePickups(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'immortality_totem', 'Walking over relic drop must not overwrite Totem');
+  assert.equal(guardH.room.pickups.length, 1);
+  guardH.ctx.state.interactPressed = true;
+  updatePickups(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'healing_potion', 'Explicit [F] must swap dropped relic');
+  assert.equal(guardH.room.pickups.length, 0);
+
+  const dupShopPed = {
+    id: 'dup-shop-rel',
+    kind: 'shop_relic' as const,
+    relicId: 'healing_potion' as const,
+    x: 300,
+    y: 300,
+    radius: 26,
+    collected: false,
+    label: 'POTION',
+    cost: 14,
+    pulse: 0,
+    chargeProgress: 0,
+  };
+  assert.equal(activatePedestal(guardH.ctx, dupShopPed), false, 'Duplicate equipped relic must not sell');
+  assert.equal(guardH.player.shards, 100);
+  assert.equal(dupShopPed.collected, false);
+
+  // 4) EMP Pulse clears pending mortar_strike alongside enemy bullets and vortex_pull
+  const empMortarH = createCombatHarness(['pulse']);
+  empMortarH.player.offhandRelic = 'emp_pulse';
+  const clearedZones: CombatZoneKind[] = [];
+  empMortarH.ctx.clearCombatZonesByKind = (k) => clearedZones.push(k);
+  assert.equal(useOffhandRelic(empMortarH.ctx), 'used');
+  assert.ok(clearedZones.includes('vortex_pull'));
+  assert.ok(clearedZones.includes('mortar_strike'));
+
+  // 5) Floor 2 Ibera Lord arena omits explosive barrel bb0 as well as hazards
+  const fl2 = generateDungeonFloor(202608, 2);
+  const fl2BossRoom = fl2.rooms.get(fl2.bossKey)!;
+  assert.equal(fl2BossRoom.hazards.length, 0);
+  assert.equal(
+    fl2BossRoom.obstacles.some((o) => o.kind === 'barrel'),
+    false,
+    'Ibera Lord arena must omit explosive barrel bb0'
+  );
+
+  // 6) advanceToNextFloor clears relic timers cleanly
+  const engineProto = GameEngine.prototype as unknown as { advanceToNextFloor: (t?: FloorNumber) => void };
+  const fakeFloorEngine = {
+    floorNumber: 1 as FloorNumber,
+    floor: fl2,
+    currentRoom: fl2BossRoom,
+    runStats: { totalCombatRooms: 0 },
+    interactionState: { floorSeed: 0, floorNumber: 1 as FloorNumber },
+    player: {
+      ...createPlayer(),
+      aegisTimer: 2.0,
+      aegisHitCooldown: 0.15,
+      totemFlashTimer: 0.6,
+      empWaveTimer: 0.4,
+    },
+    settings: DEFAULT_SETTINGS,
+    syncSharedContexts: () => {},
+    resetRoomEntities: () => {},
+    audio: { playDoorOpen: () => {} },
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+  engineProto.advanceToNextFloor.call(fakeFloorEngine, 2);
+  assert.equal(fakeFloorEngine.player.aegisTimer, 0);
+  assert.equal(fakeFloorEngine.player.aegisHitCooldown, 0);
+  assert.equal(fakeFloorEngine.player.totemFlashTimer, 0);
+  assert.equal(fakeFloorEngine.player.empWaveTimer, 0);
+
+  // 7) Legacy prevWeapon migration handles collision with interact and reserved keys cleanly
+  const collided = sanitizeKeyBinds({ interact: 'KeyG', prevWeapon: 'KeyG' });
+  assert.equal(collided.interact, 'KeyG');
+  assert.notEqual(collided.useOffhand, 'KeyG');
+  assert.equal(collided.useOffhand, DEFAULT_KEYBINDS.useOffhand);
+  const reservedLegacy = sanitizeKeyBinds({ prevWeapon: 'Escape' });
+  assert.equal(reservedLegacy.useOffhand, DEFAULT_KEYBINDS.useOffhand);
+
+  // 8) Version 2.0.0, SW CACHE_NAME = 'neon-crypt-v3', and ES/EN key parity
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+  assert.equal(pkg.version, '2.0.0');
+  const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
+  assert.ok(swSrc.includes("const CACHE_NAME = 'neon-crypt-v3';"));
+  const flattenKeys = (obj: Record<string, unknown>, prefix = ''): string[] =>
+    Object.keys(obj).flatMap((k) => {
+      const val = obj[k];
+      const path = prefix ? `${prefix}.${k}` : k;
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        return flattenKeys(val as Record<string, unknown>, path);
+      }
+      return [path];
+    });
+  const esKeys = flattenKeys(getStrings('es') as unknown as Record<string, unknown>).sort();
+  const enKeys = flattenKeys(getStrings('en') as unknown as Record<string, unknown>).sort();
+  assert.deepEqual(esKeys, enKeys, 'ES and EN i18n dictionaries must stay 100% symmetric');
+});
+
+test('v2.0.0 mobile/PWA audit regressions: post-touchend synthetic mouse filtering, transition trigger guards, and SW/HUD contracts', () => {
   // 1) Synthetic mouse events <700ms after touchend/pointerup are blocked even >700ms after touchstart
   const winListeners = new Map<string, Set<EventListener>>();
   const docListeners = new Map<string, Set<EventListener>>();
@@ -4334,7 +4510,7 @@ test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
 
   // 3) Static contracts for sw.js v2 & GameHud z-30 interactive layering
   const swSource = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
-  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v2'/);
+  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v3'/);
   assert.match(swSource, /cache\.put\('\/',/);
   assert.match(swSource, /cache\.put\('\/index\.html',/);
   assert.match(swSource, /Response\.error\(\)/);

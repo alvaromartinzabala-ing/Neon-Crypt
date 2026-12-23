@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
 ### Changed
 - **Offhand Relics System & Ibera Lord Clean Arena**:
   - Removed the 7 special weapons (`scatter_blaster`, `railgun`, `plasma_smg`, `plasma_launcher`, `ricochet_disc`, `arc_cannon`, `sonic_wave`), ammo reserves, ammo pickups, and `shop_weapon`/`shop_ammo` pedestals — leaving **`Pulse Carbine`** as the sole infinite primary weapon with active reload (`×1.45` empowered shots) and full passive upgrade scaling.
@@ -11,9 +13,16 @@ This project follows [Semantic Versioning](https://semver.org/).
     - **Healing Potion (`healing_potion`):** active `+3 HP` instant heal (refuses to consume at full HP).
     - **Aegis Core (`aegis_core`):** active full shield refill + `2.5 s` visible damage-immune energy dome.
     - **Immortal Totem (`immortality_totem`):** passive auto-revive on lethal hit (`50%` max HP min 2, full shield, `2.2 s` invulnerability, clears enemy projectiles within `320 px`, golden shockwave & chime; pressing Use refuses to waste it).
-    - **EMP Pulse (`emp_pulse`):** active room-wide wave clearing all hostile projectiles and stunning common enemies for `2.0 s` without affecting boss invulnerability windows.
+    - **EMP Pulse (`emp_pulse`):** active room-wide wave clearing all hostile projectiles, pending `mortar_strike` zones, and `vortex_pull` zones while stunning common enemies for `2.0 s` without affecting boss invulnerability windows, phase transitions, or `bossClones`.
   - Updated PC controls (`useOffhand` bound to `Q` / `E` / `2` with legacy `prevWeapon` migration), mobile `TouchControls` (relic button with `AUTO` badge on Totem), `GameHud` `WeaponDock` (`z-30` preserved), `ArmoryModal` (Relics tab), and ES/EN `src/game/i18n.ts`.
-  - Removed environmental hazard pulses (`spikes` / `laser_emitter`) from **Ibera Lord**'s Floor 2 arena so the encounter focuses purely on its own electrified waves, dashes, and Chispa summons (Floor 1 Warden and Floor 3 Nameless unchanged).
+  - Removed environmental hazard pulses (`spikes` / `laser_emitter`) and the center explosive barrel (`bb0`) from **Ibera Lord**'s Floor 2 arena so the encounter focuses purely on its own electrified waves, dashes, and Chispa summons (Floor 1 Warden and Floor 3 Nameless unchanged).
+- Bumped application version from `1.2.1` to `2.0.0` (`package.json`, `package-lock.json`, `vite.config.ts`, `src/game/issueReport.ts`, `src/game/updater.ts`, `electron/main.cjs`) and rotated Service Worker cache to `neon-crypt-v3` (`public/sw.js`).
+
+### Fixed
+- **Pre-2.0.0 Audit Hardening**:
+  - Protected equipped offhand relics (especially `immortality_totem`) from accidental overwrite by requiring explicit interact (`F` / touch Interact) on `relic_free` pedestals and `'relic'` pickups when a relic is already equipped, and blocked buying duplicate equipped relics in `shop_relic` without charging Shards.
+  - Added `aegisHitCooldown` (`0.2 s`) when absorbing damage with `aegisTimer` to prevent audio/text spam during continuous contact or void hazards, and cleared `aegisTimer`, `aegisHitCooldown`, `totemFlashTimer`, and `empWaveTimer` upon advancing to the next floor.
+  - Exported `clearAllRenderResources()` (`src/game/renderer.ts`) to release tileset, light-sprite, sprite, and cached mask/gradient resources on `GameEngine.destroy()`, capped `BIOME_CACHE_MAX` at `12` when `visualQuality === 'medium'`, made `/ E` and `/ 2` hints dynamic in `ArmoryModal.tsx`, and purged obsolete special-weapon dead keys/constants/comments (`COLORS.AMMO`, unused `i18n.ts` keys, `physics.ts` comment).
 
 ### Added
 - **v2.0 Milestone B — Pre-Baked Animated Sprites & Articulated Bosses**:

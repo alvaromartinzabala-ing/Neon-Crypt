@@ -1120,6 +1120,7 @@ export function useOffhandRelic(ctx: CombatContext): OffhandUseResult {
   }
 
   ctx.clearCombatZonesByKind?.('vortex_pull');
+  ctx.clearCombatZonesByKind?.('mortar_strike');
   for (let i = 0; i < ctx.enemies.length; i++) {
     const e = ctx.enemies[i];
     if (e.dying || e.kind === 'boss') continue;
@@ -1152,10 +1153,14 @@ export function damagePlayer(
   const strings = getStrings(ctx.language ?? 'es');
 
   if (p.aegisTimer > 0) {
-    ctx.audio.playRicochet();
-    ctx.particles.ring(p.x, p.y, '#38bdf8', p.radius + 14, 0.28);
-    ctx.particles.burst(p.x, p.y, '#bae6fd', 10, 60, 190, 2, 4.5, 0.14, 0.28, 'spark');
-    ctx.spawnFloatingText(p.x, p.y - 18, strings.feedback.aegisBlocked, '#7dd3fc', 0.96);
+    if (p.aegisHitCooldown <= 0) {
+      p.aegisHitCooldown = 0.2;
+      ctx.audio.playRicochet();
+      ctx.particles.ring(p.x, p.y, '#38bdf8', p.radius + 14, 0.28);
+      ctx.particles.burst(p.x, p.y, '#bae6fd', 10, 60, 190, 2, 4.5, 0.14, 0.28, 'spark');
+      ctx.spawnFloatingText(p.x, p.y - 18, strings.feedback.aegisBlocked, '#7dd3fc', 0.96);
+      ctx.emitHud();
+    }
     return;
   }
 

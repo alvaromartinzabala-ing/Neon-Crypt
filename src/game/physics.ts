@@ -503,7 +503,7 @@ export function raycastRoomEndpoint(
 
   let hitObstacle: Obstacle | null = null;
 
-  // Indestructible pillars stop the railgun beam; crates/barrels are pierced & damaged
+  // Indestructible pillars stop the raycast; destructible props are skipped
   for (let i = 0; i < obstacles.length; i++) {
     const o = obstacles[i];
     if (o.destructible) continue;

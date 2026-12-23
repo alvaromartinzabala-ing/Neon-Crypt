@@ -37,7 +37,7 @@ import { getLocalizedRelic, getLocalizedUpgrade, getStrings } from './i18n';
 import { dist, getDoorRect } from './physics';
 import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { WEAPON_CATALOG } from './weapons';
-import { getLightQualityConfig, LightBuffer } from './lighting';
+import { clearLightSpriteCache, getLightQualityConfig, LightBuffer } from './lighting';
 import {
   clearTilesetCache,
   drawAmbientBiomeAtmosphere,
@@ -48,6 +48,7 @@ import {
   getRoomWallLights,
 } from './tilesets';
 import {
+  clearSpriteCache,
   drawSpriteAsset,
   getAnimationFrameIndex,
   getSpriteFrameAsset,
@@ -138,6 +139,20 @@ const lightBuffer = new LightBuffer();
 
 export function clearRenderCaches(): void {
   clearTilesetCache();
+}
+
+export function clearAllRenderResources(): void {
+  clearTilesetCache();
+  clearLightSpriteCache();
+  clearSpriteCache();
+  cachedLowHpGrad = null;
+  cachedLowHpW = 0;
+  cachedLowHpH = 0;
+  cachedTitleScrim = null;
+  cachedTitleScrimW = 0;
+  cachedTitleScrimH = 0;
+  voidMaskCanvas = null;
+  voidMaskContext = null;
 }
 
 export function getStaticRoomCanvas(
@@ -1249,6 +1264,11 @@ function drawPedestals(
         ctx.font = '600 10px "DM Sans", sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.fillText(resolvedSub, x, y + 58);
+        if (ped.kind === 'relic_free' && player.offhandRelic !== null) {
+          ctx.font = '700 10px "JetBrains Mono", monospace';
+          ctx.fillStyle = player.offhandRelic === 'immortality_totem' ? '#fde047' : '#cbd5e1';
+          ctx.fillText(`[${formatKeyCode(interactCode, lang)}]`, x, y - 38);
+        }
       }
     } else {
       ctx.textAlign = 'center';
@@ -1261,7 +1281,14 @@ function drawPedestals(
   }
 }
 
-function drawPickups(ctx: CanvasRenderingContext2D, pickups: PickupEntity[], time: number): void {
+function drawPickups(
+  ctx: CanvasRenderingContext2D,
+  pickups: PickupEntity[],
+  time: number,
+  player?: PlayerEntity,
+  interactCode: string = DEFAULT_KEYBINDS.interact,
+  lang: Language = 'es'
+): void {
   ctx.save();
   for (let i = 0; i < pickups.length; i++) {
     const item = pickups[i];
@@ -1303,6 +1330,17 @@ function drawPickups(ctx: CanvasRenderingContext2D, pickups: PickupEntity[], tim
         ctx.beginPath();
         ctx.arc(px, py, 7, 0, Math.PI * 2);
         ctx.fill();
+      }
+      if (
+        player &&
+        player.offhandRelic !== null &&
+        player.offhandRelic !== item.relicId &&
+        dist(player.x, player.y, item.x, item.y) <= player.radius + 20
+      ) {
+        ctx.textAlign = 'center';
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.fillStyle = player.offhandRelic === 'immortality_totem' ? '#fde047' : '#cbd5e1';
+        ctx.fillText(`[${formatKeyCode(interactCode, lang)}]`, px, py - 22);
       }
     } else {
       ctx.fillStyle = 'rgba(255, 42, 95, 0.24)';
@@ -3076,7 +3114,7 @@ export function renderGameFrame(
     drawPedestals(ctx, state.room.pedestals, state.player, state.time, lang, keybinds.interact);
   }
   if (state.room.pickups.length > 0) {
-    drawPickups(ctx, state.room.pickups, state.time);
+    drawPickups(ctx, state.room.pickups, state.time, state.player, keybinds.interact, lang);
   }
   drawParticles(ctx, state.particles);
   drawEnemies(ctx, state.enemies, state.time, state.language ?? 'es');

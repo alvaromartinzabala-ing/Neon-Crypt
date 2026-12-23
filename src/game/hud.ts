@@ -256,9 +256,21 @@ function computeCanInteract(
   }
   for (let i = 0; i < room.pedestals.length; i++) {
     const ped = room.pedestals[i];
-    if (ped.collected || ped.cost <= 0) continue;
+    if (ped.collected) continue;
+    if (ped.cost <= 0 && !(ped.kind === 'relic_free' && player.offhandRelic !== null)) {
+      continue;
+    }
     if (dist(player.x, player.y, ped.x, ped.y) <= ped.radius + player.radius + 10) {
       return true;
+    }
+  }
+  if (player.offhandRelic !== null) {
+    for (let i = 0; i < room.pickups.length; i++) {
+      const item = room.pickups[i];
+      if (item.kind !== 'relic' || !item.relicId) continue;
+      if (dist(player.x, player.y, item.x, item.y) <= player.radius + 16) {
+        return true;
+      }
     }
   }
   return false;

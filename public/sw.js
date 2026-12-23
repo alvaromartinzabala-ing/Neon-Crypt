@@ -1,4 +1,4 @@
-const CACHE_NAME = 'neon-crypt-v2';
+const CACHE_NAME = 'neon-crypt-v3';
 const PRECACHE_URLS = [
   '/',
   '/index.html',

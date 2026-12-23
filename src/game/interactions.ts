@@ -276,6 +276,29 @@ export function updateRoomInteractions(ctx: InteractionContext, dt: number): voi
     }
 
     if (ped.cost === 0) {
+      if (ped.kind === 'relic_free' && ctx.player.offhandRelic !== null) {
+        if (ctx.state.interactPressed) {
+          ctx.state.interactPressed = false;
+          activatePedestal(ctx, ped);
+          break;
+        }
+        if (ctx.state.shopFeedbackCooldown <= 0) {
+          ctx.state.shopFeedbackCooldown = 1.05;
+          const isTotem = ctx.player.offhandRelic === 'immortality_totem';
+          const keyLabel = 'F';
+          const prompt = isTotem
+            ? strings.feedback.relicReplaceTotemFmt.replace('{key}', keyLabel)
+            : strings.feedback.relicReplacePromptFmt.replace('{key}', keyLabel);
+          ctx.spawnFloatingText(
+            ped.x,
+            ped.y - 30,
+            prompt,
+            isTotem ? '#fde047' : '#cbd5e1',
+            0.85
+          );
+        }
+        continue;
+      }
       activatePedestal(ctx, ped);
       break;
     }
@@ -307,6 +330,13 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
   }
 
   if (ped.kind === 'relic_free' && ped.relicId) {
+    if (ctx.player.offhandRelic === ped.relicId) {
+      if (ctx.state.shopFeedbackCooldown <= 0) {
+        ctx.state.shopFeedbackCooldown = 0.85;
+        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.relicEquippedAlready, '#94a3b8', 0.9);
+      }
+      return false;
+    }
     ped.collected = true;
     ctx.equipOffhandRelic(ped.relicId);
     return true;
@@ -378,6 +408,13 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
   }
 
   if (ped.kind === 'shop_relic' && ped.relicId) {
+    if (ctx.player.offhandRelic === ped.relicId) {
+      if (ctx.state.shopFeedbackCooldown <= 0) {
+        ctx.state.shopFeedbackCooldown = 0.85;
+        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.relicEquippedAlready, '#94a3b8', 0.9);
+      }
+      return false;
+    }
     ctx.player.shards -= ped.cost;
     ped.collected = true;
     ctx.audio.playShopBuy();
@@ -483,6 +520,27 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         swapRemove(pickups, i);
         hudDirty = true;
       } else if (item.kind === 'relic' && item.relicId) {
+        if (ctx.player.offhandRelic === item.relicId) {
+          if (ctx.state.shopFeedbackCooldown <= 0) {
+            ctx.state.shopFeedbackCooldown = 0.9;
+            ctx.spawnFloatingText(item.x, item.y - 20, strings.feedback.relicEquippedAlready, '#94a3b8', 0.86);
+          }
+          continue;
+        }
+        if (ctx.player.offhandRelic !== null) {
+          if (!ctx.state.interactPressed) {
+            if (ctx.state.shopFeedbackCooldown <= 0) {
+              ctx.state.shopFeedbackCooldown = 1.05;
+              const isTotem = ctx.player.offhandRelic === 'immortality_totem';
+              const prompt = isTotem
+                ? strings.feedback.relicReplaceTotemFmt.replace('{key}', 'F')
+                : strings.feedback.relicReplacePromptFmt.replace('{key}', 'F');
+              ctx.spawnFloatingText(item.x, item.y - 22, prompt, isTotem ? '#fde047' : '#cbd5e1', 0.82);
+            }
+            continue;
+          }
+          ctx.state.interactPressed = false;
+        }
         ctx.equipOffhandRelic(item.relicId);
         swapRemove(pickups, i);
         hudDirty = true;

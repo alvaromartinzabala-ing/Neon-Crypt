@@ -884,7 +884,11 @@ function generateCombatObstacles(
   return obstacles;
 }
 
-function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, boolean>): Obstacle[] {
+function generateBossObstacles(
+  roomKeyStr: string,
+  doors: Record<Direction, boolean>,
+  floorNumber: FloorNumber = 1
+): Obstacle[] {
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
   const obstacles: Obstacle[] = [];
@@ -904,7 +908,9 @@ function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, bool
   tryPlace('bp1', cx + 234, cy - 160, 56, 56, 'pillar');
   tryPlace('bp2', cx - 290, cy + 104, 56, 56, 'pillar');
   tryPlace('bp3', cx + 234, cy + 104, 56, 56, 'pillar');
-  tryPlace('bb0', cx - 22, cy + 150, 44, 44, 'barrel');
+  if (floorNumber !== 2) {
+    tryPlace('bb0', cx - 22, cy + 150, 44, 44, 'barrel');
+  }
 
   tryPlace('bu0', cx - 370, cy - 17, 34, 34, 'urn');
   tryPlace('bu1', cx + 322, cy - 17, 34, 34, 'urn');
@@ -1552,7 +1558,7 @@ export function generateDungeonFloor(
         room.portals
       );
     } else if (room.type === 'boss') {
-      room.obstacles = generateBossObstacles(room.key, room.doors);
+      room.obstacles = generateBossObstacles(room.key, room.doors, floorNumber);
       if (floorNumber === 2) {
         room.hazards = [];
       }
