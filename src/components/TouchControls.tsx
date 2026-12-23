@@ -80,12 +80,36 @@ export function TouchControls({
   }, [onTouchMove, onTouchAim]);
 
   useEffect(() => {
+    const handleGlobalPointerEnd = (e: PointerEvent) => {
+      if (e.pointerId === leftPointerIdRef.current) {
+        leftPointerIdRef.current = null;
+        setLeftStick(EMPTY_STICK);
+        onTouchMove(0, 0);
+      }
+      if (e.pointerId === rightPointerIdRef.current) {
+        rightPointerIdRef.current = null;
+        setRightStick(EMPTY_STICK);
+        onTouchAim(0, false, false);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        resetAllSticks();
+      }
+    };
+
     window.addEventListener('blur', resetAllSticks);
+    window.addEventListener('pointerup', handleGlobalPointerEnd);
+    window.addEventListener('pointercancel', handleGlobalPointerEnd);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('blur', resetAllSticks);
+      window.removeEventListener('pointerup', handleGlobalPointerEnd);
+      window.removeEventListener('pointercancel', handleGlobalPointerEnd);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       resetAllSticks();
     };
-  }, [resetAllSticks]);
+  }, [resetAllSticks, onTouchMove, onTouchAim]);
 
   const handleLeftPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' || leftPointerIdRef.current !== null) return;

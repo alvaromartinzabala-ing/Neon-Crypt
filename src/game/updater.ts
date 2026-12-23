@@ -21,7 +21,7 @@ export interface UpdateStateSnapshot {
   checkedAt: number | null;
 }
 
-export const DEFAULT_APP_VERSION = '1.2.0';
+export const DEFAULT_APP_VERSION = '1.2.1';
 
 const VALID_STATUSES: ReadonlySet<string> = new Set<UpdateStatus>([
   'idle',

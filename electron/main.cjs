@@ -7,7 +7,7 @@ const UPDATE_INTERVAL_MS = 60 * 60 * 1000;
 let updateState = {
   revision: 0,
   status: 'idle',
-  currentVersion: '1.2.0',
+  currentVersion: '1.2.1',
   targetVersion: null,
   progress: null,
   reason: null,

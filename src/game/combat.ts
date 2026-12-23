@@ -29,14 +29,246 @@ import {
   Obstacle,
   PickupEntity,
   PlayerEntity,
+  PlayerStats,
   ProjectileEntity,
   RoomData,
   RunStats,
   Vec2,
   WeaponId,
+  WeaponInstance,
   WORLD,
 } from './types';
 import { WEAPON_CATALOG } from './weapons';
+
+const SPECIAL_RESERVE_MULT: Record<FloorNumber, number> = { 1: 1, 2: 1.4, 3: 1.8 };
+const SPECIAL_FLOOR_DAMAGE_MULT: Record<WeaponId, Record<FloorNumber, number>> = {
+  pulse: { 1: 1, 2: 1, 3: 1 },
+  scatter_blaster: { 1: 1, 2: 1.55, 3: 1.70 },
+  railgun: { 1: 1, 2: 2.75, 3: 2.95 },
+  plasma_smg: { 1: 1, 2: 1.00, 3: 1.04 },
+  plasma_launcher: { 1: 1, 2: 1.98, 3: 2.05 },
+  ricochet_disc: { 1: 1, 2: 1.60, 3: 1.65 },
+  arc_cannon: { 1: 1, 2: 2.75, 3: 3.05 },
+  sonic_wave: { 1: 1, 2: 2.45, 3: 2.60 },
+};
+const SPECIAL_MIN_COOLDOWN_F2: Partial<Record<WeaponId, number>> = {
+  railgun: 0.42,
+  plasma_launcher: 0.28,
+  scatter_blaster: 0.22,
+  plasma_smg: 0.048,
+  ricochet_disc: 0.16,
+  sonic_wave: 0.20,
+  arc_cannon: 0.24,
+};
+
+export interface SpecialWeaponTuning {
+  damageMult: number;
+  cooldown: number;
+  chargeTime: number;
+  pelletCount: number;
+  projectileLife: number;
+  beamWidth: number;
+  explosiveRadius: number;
+  spawnMicroRocket: boolean;
+  discCount: number;
+  discRadius: number;
+  arcMaxHops: number;
+  arcFalloff: number;
+  arcMaxRange: number;
+  arcChainRange: number;
+  waveRadius: number;
+  spawnEchoWave: boolean;
+  homingFactor: number;
+  maxLauncherRicochet: number;
+  smgSpreadStep: number;
+  smgSpreadCap: number;
+}
+
+export function getSpecialWeaponReserveMultiplier(floorNumber: FloorNumber): number {
+  return SPECIAL_RESERVE_MULT[floorNumber] ?? 1;
+}
+
+export function scaleSpecialWeaponForFloor(weapon: WeaponInstance, floorNumber: FloorNumber): boolean {
+  if (floorNumber < 2 || weapon.maxAmmo === null || weapon.ammo === null) return false;
+  const def = WEAPON_CATALOG[weapon.id];
+  if (def.maxAmmo === null) return false;
+  const targetMax = Math.ceil(def.maxAmmo * getSpecialWeaponReserveMultiplier(floorNumber));
+  if (targetMax <= weapon.maxAmmo) return false;
+  const delta = targetMax - weapon.maxAmmo;
+  weapon.maxAmmo = targetMax;
+  weapon.ammo = Math.min(targetMax, weapon.ammo + delta);
+  return true;
+}
+
+export function getSpecialWeaponTuning(
+  id: WeaponId,
+  stats: PlayerStats,
+  floorNumber: FloorNumber,
+  effProjectileCount: number = stats.projectileCount,
+  effPierceCount: number = stats.pierceCount,
+  effRicochetBounces: number = stats.ricochetBounces
+): SpecialWeaponTuning {
+  const def = WEAPON_CATALOG[id];
+  const fireRateBoost = stats.fireRate / 5.2;
+  const multishotPower = Math.max(0, stats.projectileCount - 1 + (stats.extraProjectileChance ?? 0));
+  const wholeM = Math.floor(multishotPower);
+  const fracM = multishotPower - wholeM;
+  const multishotPenalty = Math.max(0.45, Math.pow(0.9, wholeM) * (1 - 0.1 * fracM));
+  const multishotComp = floorNumber >= 2 ? 1 / multishotPenalty : 1;
+  const heavyBonus = Math.max(0, (stats.projectileRadius - 5.5) / 5.5);
+  const piercePower = stats.pierceCount + (stats.extraPierceChance ?? 0);
+  const ricoPower = stats.ricochetBounces + (stats.extraRicochetChance ?? 0);
+
+  if (floorNumber < 2 || id === 'pulse') {
+    return {
+      damageMult: 1,
+      cooldown:
+        id === 'pulse'
+          ? 1 / stats.fireRate
+          : Math.max(
+              id === 'railgun'
+                ? 0.68
+                : id === 'plasma_launcher'
+                  ? 0.35
+                  : id === 'scatter_blaster'
+                    ? 0.28
+                    : id === 'plasma_smg'
+                      ? 0.055
+                      : id === 'ricochet_disc'
+                        ? 0.2
+                        : id === 'sonic_wave'
+                          ? 0.24
+                          : 0.3,
+              def.cooldown / Math.sqrt(fireRateBoost)
+            ),
+      chargeTime: def.chargeTime ?? 0,
+      pelletCount: id === 'scatter_blaster' ? 6 + Math.min(3, effProjectileCount - 1) : 1,
+      projectileLife:
+        id === 'scatter_blaster'
+          ? 0.42
+          : id === 'ricochet_disc'
+            ? 2.8
+            : id === 'sonic_wave'
+              ? 0.85
+              : id === 'plasma_launcher'
+                ? 2.3
+                : 1.5,
+      beamWidth: 7,
+      explosiveRadius: 124,
+      spawnMicroRocket: false,
+      discCount: 1,
+      discRadius: 8,
+      arcMaxHops: 4,
+      arcFalloff: 0.85,
+      arcMaxRange: 400,
+      arcChainRange: 185,
+      waveRadius: 17,
+      spawnEchoWave: false,
+      homingFactor: id === 'plasma_launcher' ? 0.65 : id === 'scatter_blaster' ? 0.5 : 1,
+      maxLauncherRicochet: 1,
+      smgSpreadStep: 0.032,
+      smgSpreadCap: 0.38,
+    };
+  }
+
+  const fMult = SPECIAL_FLOOR_DAMAGE_MULT[id][floorNumber];
+  const cooldown = Math.max(
+    SPECIAL_MIN_COOLDOWN_F2[id] ?? 0.2,
+    def.cooldown / Math.pow(fireRateBoost, 0.78)
+  );
+  let damageMult = fMult;
+  let chargeTime = def.chargeTime ?? 0;
+  let pelletCount = 1;
+  let projectileLife = 1.5;
+  let beamWidth = 7;
+  let explosiveRadius = 124;
+  let spawnMicroRocket = false;
+  let discCount = 1;
+  let discRadius = 8;
+  let arcMaxHops = 4;
+  let arcFalloff = 0.85;
+  let arcMaxRange = 400;
+  let arcChainRange = 185;
+  let waveRadius = 17;
+  let spawnEchoWave = false;
+  let homingFactor = 1;
+  let maxLauncherRicochet = 1;
+  let smgSpreadStep = 0.032;
+  let smgSpreadCap = 0.38;
+
+  if (id === 'scatter_blaster') {
+    pelletCount = 6 + Math.min(6, Math.round(multishotPower * 1.5));
+    projectileLife = floorNumber >= 3 ? 0.60 : 0.54;
+    homingFactor = 0.65;
+  } else if (id === 'railgun') {
+    chargeTime = Math.max(0.08, 0.22 / Math.pow(fireRateBoost, 0.9));
+    damageMult =
+      fMult *
+      multishotComp *
+      (1 + Math.min(0.45, multishotPower * 0.12) + Math.min(0.40, piercePower * 0.10));
+    beamWidth = Math.min(16, 7 + Math.round(heavyBonus * 8));
+  } else if (id === 'plasma_launcher') {
+    damageMult =
+      fMult *
+      multishotComp *
+      (1 + Math.min(0.40, heavyBonus * 0.35) + Math.min(0.40, multishotPower * 0.10));
+    explosiveRadius = Math.min(184, 124 + Math.round(heavyBonus * 55));
+    projectileLife = 2.5;
+    spawnMicroRocket = effProjectileCount - 1 >= 1;
+    homingFactor = 0.85;
+    maxLauncherRicochet = Math.min(2, Math.max(1, effRicochetBounces));
+  } else if (id === 'ricochet_disc') {
+    damageMult =
+      fMult *
+      multishotComp *
+      (1 + Math.min(0.45, ricoPower * 0.08 + piercePower * 0.12));
+    discCount = effProjectileCount - 1 >= 1 ? 2 : 1;
+    discRadius = Math.min(12, 8 + heavyBonus * 2.5);
+    projectileLife = 3.2;
+  } else if (id === 'arc_cannon') {
+    damageMult = fMult * multishotComp * (1 + Math.min(0.40, multishotPower * 0.12));
+    arcMaxHops = Math.min(8, 4 + Math.floor(multishotPower) + Math.max(0, effPierceCount));
+    arcFalloff = 0.92;
+    arcMaxRange = Math.min(540, 400 + Math.round(heavyBonus * 90 + stats.homingStrength * 14));
+    arcChainRange = Math.min(260, 185 + Math.round(heavyBonus * 45 + stats.homingStrength * 10));
+  } else if (id === 'sonic_wave') {
+    damageMult = fMult * multishotComp * (1 + Math.min(0.35, heavyBonus * 0.25));
+    waveRadius = Math.min(32, 17 + Math.round(heavyBonus * 14));
+    projectileLife = 0.98;
+    spawnEchoWave = effProjectileCount - 1 >= 1;
+  } else if (id === 'plasma_smg') {
+    smgSpreadStep = 0.024;
+    smgSpreadCap = 0.28;
+    projectileLife = 1.6;
+  }
+
+  return {
+    damageMult,
+    cooldown,
+    chargeTime,
+    pelletCount,
+    projectileLife,
+    beamWidth,
+    explosiveRadius,
+    spawnMicroRocket,
+    discCount,
+    discRadius,
+    arcMaxHops,
+    arcFalloff,
+    arcMaxRange,
+    arcChainRange,
+    waveRadius,
+    spawnEchoWave,
+    homingFactor,
+    maxLauncherRicochet,
+    smgSpreadStep,
+    smgSpreadCap,
+  };
+}
+
+export function getRailgunChargeDuration(stats: PlayerStats, floorNumber: FloorNumber): number {
+  return getSpecialWeaponTuning('railgun', stats, floorNumber).chargeTime;
+}
 
 export interface CombatContext {
   player: PlayerEntity;
@@ -387,9 +619,8 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     activeWeapon.empoweredShots -= 1;
   }
 
+  const floorNum = ctx.floorNumber ?? 1;
   const damageScale = stats.projectileDamage / 16;
-  const fireRateBoost = stats.fireRate / 5.2;
-  const baseDamage = Math.round(def.damage * damageScale * dmgMult);
   const bonusProjectiles = consumeFractionalBonus(
     p,
     stats.extraProjectileChance,
@@ -408,6 +639,15 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   const effProjectileCount = Math.min(7, stats.projectileCount + bonusProjectiles);
   const effPierceCount = Math.min(6, stats.pierceCount + bonusPierce);
   const effRicochetBounces = Math.min(8, stats.ricochetBounces + bonusRicochet);
+  const specialTuning = getSpecialWeaponTuning(
+    activeWeapon.id,
+    stats,
+    floorNum,
+    effProjectileCount,
+    effPierceCount,
+    effRicochetBounces
+  );
+  const baseDamage = Math.round(def.damage * damageScale * specialTuning.damageMult * dmgMult);
   const dirX = Math.cos(p.aimAngle);
   const dirY = Math.sin(p.aimAngle);
   p.muzzleFlash = 0.055;
@@ -421,12 +661,14 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   }
 
   if (activeWeapon.id === 'railgun') {
-    p.fireCooldown = Math.max(0.68, def.cooldown / Math.sqrt(fireRateBoost));
+    p.fireCooldown = specialTuning.cooldown;
+    p.chargeDuration = specialTuning.chargeTime;
     p.recoilOffset = 9;
 
     const startX = p.x + dirX * (p.radius + 10);
     const startY = p.y + dirY * (p.radius + 10);
     const end = raycastRoomEndpoint(startX, startY, p.aimAngle, ctx.room.obstacles);
+    const beamWidth = specialTuning.beamWidth;
 
     ctx.beams.push({
       x1: startX,
@@ -436,7 +678,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       color: accent,
       life: 0.24,
       maxLife: 0.24,
-      width: 7,
+      width: beamWidth,
     });
 
     const hitBarrels: Obstacle[] = [];
@@ -456,12 +698,12 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       detonateExplosion(ctx, barrel.x + barrel.w / 2, barrel.y + barrel.h / 2, 140, 58, true);
     }
 
-    damageBossClonesAlongSegment(ctx, startX, startY, end.x, end.y, 7, baseDamage, false);
+    damageBossClonesAlongSegment(ctx, startX, startY, end.x, end.y, beamWidth, baseDamage, false);
 
     for (let eIdx = 0; eIdx < ctx.enemies.length; eIdx++) {
       const e = ctx.enemies[eIdx];
       if (e.dying) continue;
-      if (distancePointToSegment(e.x, e.y, startX, startY, end.x, end.y) <= e.radius + 7) {
+      if (distancePointToSegment(e.x, e.y, startX, startY, end.x, end.y) <= e.radius + beamWidth) {
         const armor = resolveDirectionalArmor(ctx, e, startX, startY, baseDamage);
         if (!armor.blocked) {
           damageEnemy(
@@ -482,7 +724,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     ctx.addHitstop(0.032);
     ctx.particles.burst(end.x, end.y, accent, 14, 70, 240, 2.5, 5.5, 0.15, 0.35, 'spark');
   } else if (activeWeapon.id === 'plasma_launcher') {
-    p.fireCooldown = Math.max(0.35, def.cooldown / Math.sqrt(fireRateBoost));
+    p.fireCooldown = specialTuning.cooldown;
     p.recoilOffset = 7.5;
 
     const muzzleDist = p.radius + 14;
@@ -500,30 +742,60 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       radius: 10.5,
       damage: baseDamage,
       color: accent,
-      bouncesLeft: Math.min(1, stats.ricochetBounces),
+      bouncesLeft: Math.min(specialTuning.maxLauncherRicochet, stats.ricochetBounces),
       pierceLeft: 0,
-      homingStrength: stats.homingStrength * 0.65,
+      homingStrength: stats.homingStrength * specialTuning.homingFactor,
       knockbackForce: 250,
-      explosiveRadius: 124,
+      explosiveRadius: specialTuning.explosiveRadius,
       empowered: empowered || undefined,
       hitIds: null,
-      life: 2.3,
-      maxLife: 2.3,
+      life: specialTuning.projectileLife,
+      maxLife: specialTuning.projectileLife,
       trailX: sx,
       trailY: sy,
     });
+
+    if (specialTuning.spawnMicroRocket) {
+      const microAngle = p.aimAngle + (Math.random() < 0.5 ? 0.16 : -0.16);
+      const mdx = Math.cos(microAngle);
+      const mdy = Math.sin(microAngle);
+      const msx = p.x + mdx * (p.radius + 12);
+      const msy = p.y + mdy * (p.radius + 12);
+      ctx.projectiles.push({
+        id: ctx.nextId(),
+        fromPlayer: true,
+        x: msx,
+        y: msy,
+        vx: mdx * (plasmaSpeed * 1.15),
+        vy: mdy * (plasmaSpeed * 1.15),
+        radius: 7.5,
+        damage: Math.max(8, Math.round(baseDamage * 0.45)),
+        color: accent,
+        bouncesLeft: 0,
+        pierceLeft: 0,
+        homingStrength: Math.max(2.0, stats.homingStrength * 0.9),
+        knockbackForce: 180,
+        explosiveRadius: Math.round(specialTuning.explosiveRadius * 0.75),
+        empowered: empowered || undefined,
+        hitIds: null,
+        life: specialTuning.projectileLife * 0.9,
+        maxLife: specialTuning.projectileLife * 0.9,
+        trailX: msx,
+        trailY: msy,
+      });
+    }
 
     ctx.audio.playPlasmaShot();
     ctx.addTrauma(0.24, -dirX, -dirY);
     ctx.particles.burst(sx, sy, accent, 8, 50, 160, 2.5, 5, 0.14, 0.28, 'diamond');
   } else if (activeWeapon.id === 'scatter_blaster') {
-    p.fireCooldown = Math.max(0.28, def.cooldown / Math.sqrt(fireRateBoost));
+    p.fireCooldown = specialTuning.cooldown;
     p.recoilOffset = 8.5;
 
     p.vx -= dirX * 145;
     p.vy -= dirY * 145;
 
-    const pellets = 6 + Math.min(3, effProjectileCount - 1);
+    const pellets = specialTuning.pelletCount;
     const spreadCone = 0.54;
 
     for (let i = 0; i < pellets; i++) {
@@ -545,13 +817,13 @@ export function firePlayerWeapon(ctx: CombatContext): void {
         color: accent,
         bouncesLeft: effRicochetBounces,
         pierceLeft: effPierceCount,
-        homingStrength: stats.homingStrength * 0.5,
+        homingStrength: stats.homingStrength * specialTuning.homingFactor,
         knockbackForce: 340,
         stunDuration: 0.42,
         empowered: empowered || undefined,
         hitIds: effPierceCount > 0 ? new Set<number>() : null,
-        life: 0.42,
-        maxLife: 0.42,
+        life: specialTuning.projectileLife,
+        maxLife: specialTuning.projectileLife,
         trailX: sx,
         trailY: sy,
       });
@@ -573,9 +845,9 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       'spark'
     );
   } else if (activeWeapon.id === 'plasma_smg') {
-    p.fireCooldown = Math.max(0.055, def.cooldown / Math.sqrt(fireRateBoost));
+    p.fireCooldown = specialTuning.cooldown;
     p.recoilOffset = 3.5;
-    p.smgSpread = Math.min(0.38, p.smgSpread + 0.032);
+    p.smgSpread = Math.min(specialTuning.smgSpreadCap, p.smgSpread + specialTuning.smgSpreadStep);
 
     const spread = p.smgSpread;
     const smgCount = Math.max(1, Math.min(3, effProjectileCount));
@@ -600,8 +872,8 @@ export function firePlayerWeapon(ctx: CombatContext): void {
         homingStrength: stats.homingStrength,
         empowered: empowered || undefined,
         hitIds: effPierceCount > 0 ? new Set<number>() : null,
-        life: 1.5,
-        maxLife: 1.5,
+        life: specialTuning.projectileLife,
+        maxLife: specialTuning.projectileLife,
         trailX: sx,
         trailY: sy,
       });
@@ -613,39 +885,48 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     ctx.addTrauma(0.06, -dirX, -dirY);
     ctx.particles.burst(sx, sy, accent, 3, 50, 150, 2, 3.5, 0.07, 0.14, 'spark');
   } else if (activeWeapon.id === 'ricochet_disc') {
-    p.fireCooldown = Math.max(0.2, def.cooldown / Math.sqrt(fireRateBoost));
+    p.fireCooldown = specialTuning.cooldown;
     p.recoilOffset = 6;
 
-    const sx = p.x + dirX * (p.radius + 12);
-    const sy = p.y + dirY * (p.radius + 12);
+    const discCount = specialTuning.discCount;
+    for (let dIdx = 0; dIdx < discCount; dIdx++) {
+      const offset = discCount === 1 ? 0 : (dIdx === 0 ? -0.11 : 0.11);
+      const angle = p.aimAngle + offset;
+      const ddx = Math.cos(angle);
+      const ddy = Math.sin(angle);
+      const sx = p.x + ddx * (p.radius + 12);
+      const sy = p.y + ddy * (p.radius + 12);
 
-    ctx.projectiles.push({
-      id: ctx.nextId(),
-      fromPlayer: true,
-      x: sx,
-      y: sy,
-      vx: dirX * 540,
-      vy: dirY * 540,
-      radius: 8,
-      damage: baseDamage,
-      color: accent,
-      bouncesLeft: 3 + effRicochetBounces,
-      pierceLeft: effPierceCount,
-      homingStrength: 0,
-      isDisc: true,
-      empowered: empowered || undefined,
-      hitIds: effPierceCount > 0 ? new Set<number>() : null,
-      life: 2.8,
-      maxLife: 2.8,
-      trailX: sx,
-      trailY: sy,
-    });
+      ctx.projectiles.push({
+        id: ctx.nextId(),
+        fromPlayer: true,
+        x: sx,
+        y: sy,
+        vx: ddx * 540,
+        vy: ddy * 540,
+        radius: specialTuning.discRadius,
+        damage: baseDamage,
+        color: accent,
+        bouncesLeft: 3 + effRicochetBounces,
+        pierceLeft: effPierceCount,
+        homingStrength: 0,
+        isDisc: true,
+        empowered: empowered || undefined,
+        hitIds: effPierceCount > 0 ? new Set<number>() : null,
+        life: specialTuning.projectileLife,
+        maxLife: specialTuning.projectileLife,
+        trailX: sx,
+        trailY: sy,
+      });
+    }
 
+    const fx = p.x + dirX * (p.radius + 12);
+    const fy = p.y + dirY * (p.radius + 12);
     ctx.audio.playDiscShot();
     ctx.addTrauma(0.16, -dirX, -dirY);
-    ctx.particles.burst(sx, sy, accent, 8, 60, 190, 2.5, 5, 0.12, 0.26, 'diamond');
+    ctx.particles.burst(fx, fy, accent, 8, 60, 190, 2.5, 5, 0.12, 0.26, 'diamond');
   } else if (activeWeapon.id === 'sonic_wave') {
-    p.fireCooldown = Math.max(0.24, def.cooldown / Math.sqrt(fireRateBoost));
+    p.fireCooldown = specialTuning.cooldown;
     p.recoilOffset = 7;
 
     const sx = p.x + dirX * (p.radius + 12);
@@ -658,7 +939,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       y: sy,
       vx: dirX * 440,
       vy: dirY * 440,
-      radius: 17,
+      radius: specialTuning.waveRadius,
       damage: baseDamage,
       color: accent,
       bouncesLeft: 0,
@@ -669,22 +950,50 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       stunDuration: 0.32,
       empowered: empowered || undefined,
       hitIds: new Set<number>(),
-      life: 0.85,
-      maxLife: 0.85,
+      life: specialTuning.projectileLife,
+      maxLife: specialTuning.projectileLife,
       trailX: sx,
       trailY: sy,
     });
+
+    if (specialTuning.spawnEchoWave) {
+      const esx = p.x + dirX * (p.radius + 2);
+      const esy = p.y + dirY * (p.radius + 2);
+      ctx.projectiles.push({
+        id: ctx.nextId(),
+        fromPlayer: true,
+        x: esx,
+        y: esy,
+        vx: dirX * 365,
+        vy: dirY * 365,
+        radius: Math.max(13, Math.round(specialTuning.waveRadius * 0.8)),
+        damage: Math.max(6, Math.round(baseDamage * 0.55)),
+        color: accent,
+        bouncesLeft: 0,
+        pierceLeft: 4 + effPierceCount,
+        homingStrength: 0,
+        isWave: true,
+        knockbackForce: 260,
+        stunDuration: 0.24,
+        empowered: empowered || undefined,
+        hitIds: new Set<number>(),
+        life: specialTuning.projectileLife * 0.92,
+        maxLife: specialTuning.projectileLife * 0.92,
+        trailX: esx,
+        trailY: esy,
+      });
+    }
 
     ctx.audio.playSonicShot();
     ctx.addTrauma(0.24, -dirX, -dirY);
     ctx.particles.ring(sx, sy, accent, 12, 0.24);
   } else if (activeWeapon.id === 'arc_cannon') {
-    p.fireCooldown = Math.max(0.3, def.cooldown / Math.sqrt(fireRateBoost));
+    p.fireCooldown = specialTuning.cooldown;
     p.recoilOffset = 6.5;
 
     const startX = p.x + dirX * (p.radius + 10);
     const startY = p.y + dirY * (p.radius + 10);
-    const maxRange = 400;
+    const maxRange = specialTuning.arcMaxRange;
 
     type ArcTarget =
       | { kind: 'enemy'; key: number; x: number; y: number; radius: number; enemy: EnemyEntity }
@@ -764,7 +1073,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       let current: ArcTarget | null = target;
       let hopDamage = baseDamage;
 
-      for (let hop = 0; hop < 4 && current; hop++) {
+      for (let hop = 0; hop < specialTuning.arcMaxHops && current; hop++) {
         points.push({ x: current.x, y: current.y });
         hitKeys.push(current.key);
 
@@ -796,7 +1105,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
 
         const refreshed = collectArcTargets();
         let next: ArcTarget | null = null;
-        let nextDist = 185;
+        let nextDist = specialTuning.arcChainRange;
         for (let i = 0; i < refreshed.length; i++) {
           const cand = refreshed[i];
           if (hitKeys.indexOf(cand.key) !== -1) continue;
@@ -808,7 +1117,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
         }
 
         current = next;
-        hopDamage *= 0.85;
+        hopDamage *= specialTuning.arcFalloff;
       }
 
       beamEndX = points[points.length - 1].x;
@@ -1110,7 +1419,10 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
     ctx.spawnPickup('shard', e.x, e.y, shardVal, false);
   }
 
-  if (specialWeaponNeedsAmmo(ctx.player.weapons) && Math.random() < 0.22) {
+  const floorNum = ctx.floorNumber ?? 1;
+  const ammoDropChance =
+    floorNum === 1 ? 0.22 : e.kind === 'boss' ? 1.0 : e.eliteModifier ? 0.55 : 0.24;
+  if (specialWeaponNeedsAmmo(ctx.player.weapons) && Math.random() < ammoDropChance) {
     ctx.spawnPickup('ammo', e.x, e.y, 1, false);
   }
 
