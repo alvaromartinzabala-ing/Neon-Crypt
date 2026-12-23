@@ -47,6 +47,8 @@ import {
   scaleSpecialWeaponForFloor,
   updateProjectiles,
 } from './combat';
+import { getLightQualityConfig, LightBuffer } from './lighting';
+import { getBiomeTilesetSpec, getRoomWallLights, getThemeForFloor } from './tilesets';
 import {
   COMBAT_LAYOUTS,
   createShopPedestals,
@@ -116,6 +118,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_RECORDS,
   FpsTracker,
+  getDefaultVisualQuality,
   loadSettings,
   saveSettings,
   resetSettings,
@@ -4672,6 +4675,107 @@ test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
   assert.match(hudSource, /data-testid="hud-minimap"[\s\S]*z-30/);
   assert.match(hudSource, /data-testid="hud-weapon-dock"[\s\S]*z-30/);
   assert.match(hudSource, /compactMobile \? '' : '\[Tab\] '/);
+});
+
+test('v2.0-A world & lighting: visualQuality persistence/migration, LightBuffer caps & NaN guards, and biome tileset specs', () => {
+  // 1) visualQuality default heuristic, migration from legacy settings, invalid fallback, and reset
+  assert.equal(getDefaultVisualQuality({ neonCryptDesktop: { isDesktop: true } }), 'high');
+  assert.equal(
+    getDefaultVisualQuality({ matchMedia: (q) => ({ matches: q === '(pointer: coarse)' }) }),
+    'medium'
+  );
+  assert.equal(
+    getDefaultVisualQuality({ matchMedia: () => ({ matches: false }) }),
+    'high'
+  );
+
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => mem.get(k) ?? null,
+    key: (i: number) => Array.from(mem.keys())[i] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+
+  mockStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ brightness: 1.1 }));
+  assert.equal(loadSettings(mockStorage).visualQuality, 'high');
+
+  mockStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ visualQuality: 'ultra' }));
+  assert.equal(loadSettings(mockStorage).visualQuality, 'high');
+
+  saveSettings({ ...DEFAULT_SETTINGS, visualQuality: 'low' }, mockStorage);
+  assert.equal(loadSettings(mockStorage).visualQuality, 'low');
+
+  const restored = resetSettings(mockStorage);
+  assert.equal(restored.visualQuality, 'high');
+  assert.equal(loadSettings(mockStorage).visualQuality, 'high');
+
+  // 2) LightBuffer quality configs, max light caps, projectile budget, clamping & NaN rejection
+  const lowCfg = getLightQualityConfig('low', 'crypt');
+  const medCfg = getLightQualityConfig('medium', 'reactor');
+  const highCfg = getLightQualityConfig('high', 'void');
+  assert.equal(lowCfg.enabled, false);
+  assert.equal(lowCfg.maxDynamicLights, 0);
+  assert.ok(medCfg.enabled && medCfg.maxDynamicLights < highCfg.maxDynamicLights);
+  assert.ok(medCfg.maxProjectileLights < highCfg.maxProjectileLights);
+
+  const lb = new LightBuffer();
+  assert.equal(lb.addLight(100, 100, 80, '#38bdf8', 0.5, lowCfg), false);
+  assert.equal(lb.addLight(Number.NaN, 100, 80, '#38bdf8', 0.5, highCfg), false);
+  assert.equal(lb.addLight(100, 100, Number.POSITIVE_INFINITY, '#38bdf8', 0.5, highCfg), false);
+  assert.equal(lb.getLights().length, 0);
+
+  assert.equal(lb.addLight(100, 100, 9999, '#abc', 5, highCfg), true);
+  assert.equal(lb.getLights()[0].radius, 520, 'Radius must clamp to max 520');
+  assert.equal(lb.getLights()[0].intensity, 1, 'Intensity must clamp to max 1');
+  assert.equal(lb.getLights()[0].color, '#aabbcc', 'Short hex must normalize');
+  lb.clear();
+
+  for (let i = 0; i < medCfg.maxProjectileLights + 10; i++) {
+    lb.addLight(i * 10, 200, 48, '#22d3ee', 0.3, medCfg, true);
+  }
+  assert.equal(lb.getLights().length, medCfg.maxProjectileLights, 'Projectile light cap must hold');
+  for (let i = 0; i < medCfg.maxDynamicLights + 20; i++) {
+    lb.addLight(i * 10, 300, 80, '#fbbf24', 0.4, medCfg, false);
+  }
+  assert.equal(lb.getLights().length, medCfg.maxDynamicLights, 'Total dynamic light cap must hold');
+
+  assert.equal(
+    lb.addDirectionalLight(200, 200, 300, Number.NaN, 0.7, '#ffffff', 0.5, highCfg),
+    false,
+    'NaN directional angle must be rejected'
+  );
+
+  // 3) Biome tileset specs & deterministic door-safe wall fixtures for Floors 1, 2, 3
+  const f1Spec = getBiomeTilesetSpec(getThemeForFloor(1));
+  const f2Spec = getBiomeTilesetSpec(getThemeForFloor(2));
+  const f3Spec = getBiomeTilesetSpec(getThemeForFloor(3));
+  assert.equal(f1Spec.theme, 'crypt');
+  assert.equal(f2Spec.theme, 'reactor');
+  assert.equal(f3Spec.theme, 'void');
+  assert.notEqual(f1Spec.wallFront, f2Spec.wallFront);
+  assert.notEqual(f2Spec.wallFront, f3Spec.wallFront);
+  assert.equal(f1Spec.wallLightKind, 'torch');
+  assert.equal(f2Spec.wallLightKind, 'conduit');
+  assert.equal(f3Spec.wallLightKind, 'crystal');
+
+  const testFloor = generateDungeonFloor(4242, 2);
+  const startRoom = testFloor.rooms.get(testFloor.startKey)!;
+  const fixturesA = getRoomWallLights(startRoom, 'reactor');
+  const fixturesB = getRoomWallLights(startRoom, 'reactor');
+  assert.deepEqual(fixturesA, fixturesB, 'Wall fixtures must be deterministic');
+  assert.ok(fixturesA.length >= 4, 'Room must mount multiple wall light fixtures');
+  for (const fx of fixturesA) {
+    assert.ok(Number.isFinite(fx.x) && Number.isFinite(fx.y) && fx.radius > 0 && fx.intensity > 0);
+  }
 });
 
 

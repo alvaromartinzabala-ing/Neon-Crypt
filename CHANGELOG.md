@@ -4,6 +4,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **v2.0 Milestone A — 2.5D Biome Tilesets, Destructible Damage States & Dynamic 2D Lighting**:
+  - New offscreen room tileset engine (`src/game/tilesets.ts`) baking 2.5D bevelled walls, vertical north facades, corner buttresses, wall AO shadows, mounted wall sconces, and rich biome floor art for Floor 1 (Crypt obsidian flagstones & runes), Floor 2 (Reactor steel grates, coolant pipes & hazard chevrons), and Floor 3 (Void fractured basalt slabs & runic circles) with LRU caching and automatic cache clearing on floor changes.
+  - Redesigned 2.5D destructibles and pillars (`drawBiomeObstacle`) with cast contact shadows and 3 progressive damage states (intact, cracked, critical) without altering any hitbox, plus stepped 2.5D shop/treasure pedestals, multi-layer orbiting floor exit portal, bevelled doors, contact shadows beneath grounded entities/pickups/projectiles, and biome ambient particles respecting `particleIntensity` and `visualQuality`.
+  - New half-resolution dynamic 2D lightmap system (`src/game/lighting.ts`) with cached radial sprites, directional player flashlight cone, flickering wall sconces, portals, pedestals, active lasers, barrels, boss cores, beams, muzzle flashes, and capped projectile lights, applied cleanly before unshaded beams/projectiles/floating numbers/reticle for full competitive readability and harmonized with Void darkness.
+  - Added persistent `visualQuality` setting (`high` / `medium` / `low`) defaulting to `high` on desktop and `medium` on coarse-pointer mobile (`src/game/settings.ts`, `src/components/SettingsModal.tsx`, ES/EN `src/game/i18n.ts`), plus the v2.0.0 3-milestone master plan in `ROADMAP.md`.
+
 ## [1.2.1] - 2026-12-22
 
 ### Changed

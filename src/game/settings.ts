@@ -4,6 +4,7 @@ export type ReticleShape = 'crosshair' | 'ring' | 'dot';
 export type ReticleColorId = 'cyan' | 'neon_green' | 'amber' | 'white';
 export type MinimapSize = 'small' | 'medium' | 'large';
 export type ParticleIntensity = 'off' | 'low' | 'medium' | 'high';
+export type VisualQuality = 'high' | 'medium' | 'low';
 export type FpsLimit = 0 | 30 | 60 | 120;
 export type ResolutionPreset = 'auto' | '1280x720' | '1600x900' | '1920x1080';
 export type KeyAction =
@@ -88,6 +89,7 @@ export interface GameSettings {
   fpsLimit: FpsLimit;
   brightness: number; // 0.7..1.3
   particleIntensity: ParticleIntensity;
+  visualQuality: VisualQuality;
   resolution: ResolutionPreset;
   fullscreen: boolean;
   screenShakeScale: ScreenShakePreset;
@@ -123,6 +125,18 @@ export const RETICLE_COLORS: Record<ReticleColorId, string> = {
   white: '#f8fafc',
 };
 
+export function getDefaultVisualQuality(
+  win:
+    | {
+        neonCryptDesktop?: { isDesktop?: boolean };
+        matchMedia?: (query: string) => { matches: boolean };
+      }
+    | undefined = typeof window !== 'undefined' ? window : undefined
+): VisualQuality {
+  if (!win || win.neonCryptDesktop?.isDesktop === true) return 'high';
+  return win.matchMedia?.('(pointer: coarse)').matches === true ? 'medium' : 'high';
+}
+
 export const DEFAULT_SETTINGS: GameSettings = {
   language: 'es',
   masterVolume: 0.85,
@@ -133,6 +147,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   fpsLimit: 0,
   brightness: 1,
   particleIntensity: 'high',
+  visualQuality: 'high',
   resolution: 'auto',
   fullscreen: false,
   screenShakeScale: 1,
@@ -392,6 +407,15 @@ export function loadSettings(storage?: Storage): GameSettings {
       settings.particleIntensity = parsed.particleIntensity;
     }
     if (
+      parsed.visualQuality === 'high' ||
+      parsed.visualQuality === 'medium' ||
+      parsed.visualQuality === 'low'
+    ) {
+      settings.visualQuality = parsed.visualQuality;
+    } else {
+      settings.visualQuality = getDefaultVisualQuality();
+    }
+    if (
       parsed.resolution === 'auto' ||
       parsed.resolution === '1280x720' ||
       parsed.resolution === '1600x900' ||
@@ -441,7 +465,7 @@ export function loadSettings(storage?: Storage): GameSettings {
 
     return settings;
   } catch {
-    return { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
+    return { ...DEFAULT_SETTINGS, visualQuality: getDefaultVisualQuality(), keybinds: { ...DEFAULT_KEYBINDS } };
   }
 }
 
@@ -470,7 +494,14 @@ export function saveSettings(settings: GameSettings, storage?: Storage): GameSet
 }
 
 export function resetSettings(storage?: Storage): GameSettings {
-  return saveSettings({ ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } }, storage);
+  return saveSettings(
+    {
+      ...DEFAULT_SETTINGS,
+      visualQuality: getDefaultVisualQuality(),
+      keybinds: { ...DEFAULT_KEYBINDS },
+    },
+    storage
+  );
 }
 
 export function loadPlayerRecords(storage?: Storage): PlayerRecords {

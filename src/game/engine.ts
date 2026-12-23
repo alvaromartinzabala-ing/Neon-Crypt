@@ -7,7 +7,7 @@ import { DICTIONARY, getLocalizedFloor, getLocalizedRoomLabel, getLocalizedUpgra
 import { InputController } from './input';
 import { checkRoomCleared, InteractionContext, InteractionMutableState, updateCombatZones, updateFloorExitPortal, updatePickups, updateRoomDecals, updateRoomHazards, updateRoomInteractions, updateRoomPortals } from './interactions';
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
-import { renderGameFrame, renderTitleBackdrop } from './renderer';
+import { clearRenderCaches, renderGameFrame, renderTitleBackdrop } from './renderer';
 import { FpsLimit, FpsTracker, GameSettings, getParticleIntensityMultiplier, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
 import { projectTouchAimToWorld } from './touch';
 import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
@@ -579,9 +579,11 @@ export class GameEngine {
     }
     this.input.destroy();
     this.audio.dispose();
+    clearRenderCaches();
   }
 
   public startNewRun(customSeed?: number): void {
+    clearRenderCaches();
     this.audio.unlock();
     const seed = customSeed ?? Math.floor(Math.random() * 9_000_000) + 100_000;
     this.isDevRun = false;
@@ -613,6 +615,7 @@ export class GameEngine {
 
   public startDevFloorRun(floor: FloorNumber, customSeed?: number): void {
     if (!this.isDevEnvironment()) return;
+    clearRenderCaches();
     this.audio.unlock();
     const seed = customSeed ?? Math.floor(Math.random() * 9_000_000) + 100_000;
     this.isDevRun = true;
@@ -1332,6 +1335,7 @@ export class GameEngine {
   }
 
   private advanceToNextFloor(explicitTarget?: FloorNumber): void {
+    clearRenderCaches();
     this.floorNumber = Math.min(
       WORLD.TOTAL_FLOORS,
       explicitTarget ?? this.floorNumber + 1
@@ -1509,6 +1513,8 @@ export class GameEngine {
       floorNumber: this.floor.floorNumber,
       floorTheme: this.floor.theme,
       keybinds: this.settings.keybinds,
+      visualQuality: this.settings.visualQuality,
+      particleIntensity: this.settings.particleIntensity,
     });
   }
 

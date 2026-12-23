@@ -114,6 +114,11 @@ export interface I18nStrings {
     fpsLimit: string;
     fpsUnlimited: string;
     particleIntensity: string;
+    visualQuality: string;
+    qualityHigh: string;
+    qualityMedium: string;
+    qualityLow: string;
+    qualityHint: string;
     particlesOff: string;
     particlesLow: string;
     particlesMedium: string;
@@ -428,6 +433,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       fpsLimit: 'Límite de FPS',
       fpsUnlimited: 'Ilimitado',
       particleIntensity: 'Intensidad de Partículas',
+      visualQuality: 'Calidad Visual',
+      qualityHigh: 'Alta',
+      qualityMedium: 'Media',
+      qualityLow: 'Baja',
+      qualityHint: 'Controla la iluminación dinámica 2D y partículas ambientales.',
       particlesOff: 'Sin partículas',
       particlesLow: 'Baja',
       particlesMedium: 'Media',
@@ -818,6 +828,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       fpsLimit: 'FPS Limit',
       fpsUnlimited: 'Unlimited',
       particleIntensity: 'Particle Intensity',
+      visualQuality: 'Visual Quality',
+      qualityHigh: 'High',
+      qualityMedium: 'Medium',
+      qualityLow: 'Low',
+      qualityHint: 'Controls dynamic 2D lighting and ambient biome particles.',
       particlesOff: 'Off',
       particlesLow: 'Low',
       particlesMedium: 'Medium',
