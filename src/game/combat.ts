@@ -4,19 +4,25 @@ import { spawnRoomDecal } from './interactions';
 import {
   clamp,
   dist,
-  distancePointToSegment,
-  hasLineOfSight,
   normalizeAngle,
-  raycastRoomEndpoint,
   reflectVelocity,
   segmentIntersectsCircle,
-  segmentIntersectsRect,
   steerVelocityToward,
   swapRemove,
   sweepCircleRect,
 } from './physics';
 import { Language } from './settings';
-import { getStrings } from './i18n';
+import { getLocalizedRelic, getStrings } from './i18n';
+import {
+  AEGIS_BARRIER_DURATION,
+  EMP_STUN_DURATION,
+  getOffhandReviveHp,
+  HEALING_POTION_AMOUNT,
+  OFFHAND_RELIC_CATALOG,
+  rollOffhandRelicId,
+  TOTEM_CLEAR_RADIUS,
+  TOTEM_INVULN_DURATION,
+} from './offhand';
 import {
   BeamEffect,
   COLORS,
@@ -27,248 +33,17 @@ import {
   FloatingText,
   FloorNumber,
   Obstacle,
+  OffhandRelicId,
   PickupEntity,
   PlayerEntity,
-  PlayerStats,
   ProjectileEntity,
   RoomData,
   RunStats,
-  Vec2,
   WeaponId,
-  WeaponInstance,
   WORLD,
 } from './types';
 import { WEAPON_CATALOG } from './weapons';
 
-const SPECIAL_RESERVE_MULT: Record<FloorNumber, number> = { 1: 1, 2: 1.4, 3: 1.8 };
-const SPECIAL_FLOOR_DAMAGE_MULT: Record<WeaponId, Record<FloorNumber, number>> = {
-  pulse: { 1: 1, 2: 1, 3: 1 },
-  scatter_blaster: { 1: 1, 2: 1.55, 3: 1.70 },
-  railgun: { 1: 1, 2: 2.75, 3: 2.95 },
-  plasma_smg: { 1: 1, 2: 1.00, 3: 1.04 },
-  plasma_launcher: { 1: 1, 2: 1.98, 3: 2.05 },
-  ricochet_disc: { 1: 1, 2: 1.60, 3: 1.65 },
-  arc_cannon: { 1: 1, 2: 2.75, 3: 3.05 },
-  sonic_wave: { 1: 1, 2: 2.45, 3: 2.60 },
-};
-const SPECIAL_MIN_COOLDOWN_F2: Partial<Record<WeaponId, number>> = {
-  railgun: 0.42,
-  plasma_launcher: 0.28,
-  scatter_blaster: 0.22,
-  plasma_smg: 0.048,
-  ricochet_disc: 0.16,
-  sonic_wave: 0.20,
-  arc_cannon: 0.24,
-};
-
-export interface SpecialWeaponTuning {
-  damageMult: number;
-  cooldown: number;
-  chargeTime: number;
-  pelletCount: number;
-  projectileLife: number;
-  beamWidth: number;
-  explosiveRadius: number;
-  spawnMicroRocket: boolean;
-  discCount: number;
-  discRadius: number;
-  arcMaxHops: number;
-  arcFalloff: number;
-  arcMaxRange: number;
-  arcChainRange: number;
-  waveRadius: number;
-  spawnEchoWave: boolean;
-  homingFactor: number;
-  maxLauncherRicochet: number;
-  smgSpreadStep: number;
-  smgSpreadCap: number;
-}
-
-export function getSpecialWeaponReserveMultiplier(floorNumber: FloorNumber): number {
-  return SPECIAL_RESERVE_MULT[floorNumber] ?? 1;
-}
-
-export function scaleSpecialWeaponForFloor(weapon: WeaponInstance, floorNumber: FloorNumber): boolean {
-  if (floorNumber < 2 || weapon.maxAmmo === null || weapon.ammo === null) return false;
-  const def = WEAPON_CATALOG[weapon.id];
-  if (def.maxAmmo === null) return false;
-  const targetMax = Math.ceil(def.maxAmmo * getSpecialWeaponReserveMultiplier(floorNumber));
-  if (targetMax <= weapon.maxAmmo) return false;
-  const delta = targetMax - weapon.maxAmmo;
-  weapon.maxAmmo = targetMax;
-  weapon.ammo = Math.min(targetMax, weapon.ammo + delta);
-  return true;
-}
-
-export function getSpecialWeaponTuning(
-  id: WeaponId,
-  stats: PlayerStats,
-  floorNumber: FloorNumber,
-  effProjectileCount: number = stats.projectileCount,
-  effPierceCount: number = stats.pierceCount,
-  effRicochetBounces: number = stats.ricochetBounces
-): SpecialWeaponTuning {
-  const def = WEAPON_CATALOG[id];
-  const fireRateBoost = stats.fireRate / 5.2;
-  const multishotPower = Math.max(0, stats.projectileCount - 1 + (stats.extraProjectileChance ?? 0));
-  const wholeM = Math.floor(multishotPower);
-  const fracM = multishotPower - wholeM;
-  const multishotPenalty = Math.max(0.45, Math.pow(0.9, wholeM) * (1 - 0.1 * fracM));
-  const multishotComp = floorNumber >= 2 ? 1 / multishotPenalty : 1;
-  const heavyBonus = Math.max(0, (stats.projectileRadius - 5.5) / 5.5);
-  const piercePower = stats.pierceCount + (stats.extraPierceChance ?? 0);
-  const ricoPower = stats.ricochetBounces + (stats.extraRicochetChance ?? 0);
-
-  if (floorNumber < 2 || id === 'pulse') {
-    return {
-      damageMult: 1,
-      cooldown:
-        id === 'pulse'
-          ? 1 / stats.fireRate
-          : Math.max(
-              id === 'railgun'
-                ? 0.68
-                : id === 'plasma_launcher'
-                  ? 0.35
-                  : id === 'scatter_blaster'
-                    ? 0.28
-                    : id === 'plasma_smg'
-                      ? 0.055
-                      : id === 'ricochet_disc'
-                        ? 0.2
-                        : id === 'sonic_wave'
-                          ? 0.24
-                          : 0.3,
-              def.cooldown / Math.sqrt(fireRateBoost)
-            ),
-      chargeTime: def.chargeTime ?? 0,
-      pelletCount: id === 'scatter_blaster' ? 6 + Math.min(3, effProjectileCount - 1) : 1,
-      projectileLife:
-        id === 'scatter_blaster'
-          ? 0.42
-          : id === 'ricochet_disc'
-            ? 2.8
-            : id === 'sonic_wave'
-              ? 0.85
-              : id === 'plasma_launcher'
-                ? 2.3
-                : 1.5,
-      beamWidth: 7,
-      explosiveRadius: 124,
-      spawnMicroRocket: false,
-      discCount: 1,
-      discRadius: 8,
-      arcMaxHops: 4,
-      arcFalloff: 0.85,
-      arcMaxRange: 400,
-      arcChainRange: 185,
-      waveRadius: 17,
-      spawnEchoWave: false,
-      homingFactor: id === 'plasma_launcher' ? 0.65 : id === 'scatter_blaster' ? 0.5 : 1,
-      maxLauncherRicochet: 1,
-      smgSpreadStep: 0.032,
-      smgSpreadCap: 0.38,
-    };
-  }
-
-  const fMult = SPECIAL_FLOOR_DAMAGE_MULT[id][floorNumber];
-  const cooldown = Math.max(
-    SPECIAL_MIN_COOLDOWN_F2[id] ?? 0.2,
-    def.cooldown / Math.pow(fireRateBoost, 0.78)
-  );
-  let damageMult = fMult;
-  let chargeTime = def.chargeTime ?? 0;
-  let pelletCount = 1;
-  let projectileLife = 1.5;
-  let beamWidth = 7;
-  let explosiveRadius = 124;
-  let spawnMicroRocket = false;
-  let discCount = 1;
-  let discRadius = 8;
-  let arcMaxHops = 4;
-  let arcFalloff = 0.85;
-  let arcMaxRange = 400;
-  let arcChainRange = 185;
-  let waveRadius = 17;
-  let spawnEchoWave = false;
-  let homingFactor = 1;
-  let maxLauncherRicochet = 1;
-  let smgSpreadStep = 0.032;
-  let smgSpreadCap = 0.38;
-
-  if (id === 'scatter_blaster') {
-    pelletCount = 6 + Math.min(6, Math.round(multishotPower * 1.5));
-    projectileLife = floorNumber >= 3 ? 0.60 : 0.54;
-    homingFactor = 0.65;
-  } else if (id === 'railgun') {
-    chargeTime = Math.max(0.08, 0.22 / Math.pow(fireRateBoost, 0.9));
-    damageMult =
-      fMult *
-      multishotComp *
-      (1 + Math.min(0.45, multishotPower * 0.12) + Math.min(0.40, piercePower * 0.10));
-    beamWidth = Math.min(16, 7 + Math.round(heavyBonus * 8));
-  } else if (id === 'plasma_launcher') {
-    damageMult =
-      fMult *
-      multishotComp *
-      (1 + Math.min(0.40, heavyBonus * 0.35) + Math.min(0.40, multishotPower * 0.10));
-    explosiveRadius = Math.min(184, 124 + Math.round(heavyBonus * 55));
-    projectileLife = 2.5;
-    spawnMicroRocket = effProjectileCount - 1 >= 1;
-    homingFactor = 0.85;
-    maxLauncherRicochet = Math.min(2, Math.max(1, effRicochetBounces));
-  } else if (id === 'ricochet_disc') {
-    damageMult =
-      fMult *
-      multishotComp *
-      (1 + Math.min(0.45, ricoPower * 0.08 + piercePower * 0.12));
-    discCount = effProjectileCount - 1 >= 1 ? 2 : 1;
-    discRadius = Math.min(12, 8 + heavyBonus * 2.5);
-    projectileLife = 3.2;
-  } else if (id === 'arc_cannon') {
-    damageMult = fMult * multishotComp * (1 + Math.min(0.40, multishotPower * 0.12));
-    arcMaxHops = Math.min(8, 4 + Math.floor(multishotPower) + Math.max(0, effPierceCount));
-    arcFalloff = 0.92;
-    arcMaxRange = Math.min(540, 400 + Math.round(heavyBonus * 90 + stats.homingStrength * 14));
-    arcChainRange = Math.min(260, 185 + Math.round(heavyBonus * 45 + stats.homingStrength * 10));
-  } else if (id === 'sonic_wave') {
-    damageMult = fMult * multishotComp * (1 + Math.min(0.35, heavyBonus * 0.25));
-    waveRadius = Math.min(32, 17 + Math.round(heavyBonus * 14));
-    projectileLife = 0.98;
-    spawnEchoWave = effProjectileCount - 1 >= 1;
-  } else if (id === 'plasma_smg') {
-    smgSpreadStep = 0.024;
-    smgSpreadCap = 0.28;
-    projectileLife = 1.6;
-  }
-
-  return {
-    damageMult,
-    cooldown,
-    chargeTime,
-    pelletCount,
-    projectileLife,
-    beamWidth,
-    explosiveRadius,
-    spawnMicroRocket,
-    discCount,
-    discRadius,
-    arcMaxHops,
-    arcFalloff,
-    arcMaxRange,
-    arcChainRange,
-    waveRadius,
-    spawnEchoWave,
-    homingFactor,
-    maxLauncherRicochet,
-    smgSpreadStep,
-    smgSpreadCap,
-  };
-}
-
-export function getRailgunChargeDuration(stats: PlayerStats, floorNumber: FloorNumber): number {
-  return getSpecialWeaponTuning('railgun', stats, floorNumber).chargeTime;
-}
 
 export interface CombatContext {
   player: PlayerEntity;
@@ -289,7 +64,8 @@ export interface CombatContext {
     x: number,
     y: number,
     value?: number,
-    magnetized?: boolean
+    magnetized?: boolean,
+    relicId?: OffhandRelicId
   ) => void;
   showBanner: (text: string, tone: 'info' | 'danger' | 'gold', duration?: number) => void;
   emitHud: () => void;
@@ -416,16 +192,6 @@ export function computeScaledShake(trauma: number, scale: number): number {
   return safeTrauma * safeTrauma * 15 * safeScale;
 }
 
-function specialWeaponNeedsAmmo(weapons: PlayerEntity['weapons']): boolean {
-  for (let i = 0; i < weapons.length; i++) {
-    const w = weapons[i];
-    if (w.maxAmmo !== null && w.ammo !== null && w.ammo < w.maxAmmo) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function spawnDebrisDecals(
   ctx: CombatContext,
   x: number,
@@ -481,7 +247,6 @@ function startPlayerReload(ctx: CombatContext, weaponId: WeaponId): void {
   p.reloadWindowStart = 0.46;
   p.reloadWindowEnd = 0.7;
   p.activeReloadLocked = false;
-  p.chargeTimer = 0;
   ctx.audio.playReloadStart();
 }
 
@@ -517,7 +282,6 @@ export function destroyObstacle(
     ctx.audio.playPropBreak('urn');
 
     const missingHp = ctx.player.stats.hp < ctx.player.stats.maxHp;
-    const needsAmmo = specialWeaponNeedsAmmo(ctx.player.weapons);
     const floorNum = ctx.floorNumber ?? 1;
     const heartChance =
       floorNum === 1
@@ -534,8 +298,6 @@ export function destroyObstacle(
     const roll = Math.random();
     if (roll < heartChance) {
       ctx.spawnPickup('half_heart', ox, oy, 1, false);
-    } else if (needsAmmo && roll < heartChance + 0.18) {
-      ctx.spawnPickup('ammo', ox, oy, 1, false);
     } else {
       const shardCount = 1 + (Math.random() < 0.5 ? 1 : 0);
       for (let s = 0; s < shardCount; s++) {
@@ -551,14 +313,20 @@ export function destroyObstacle(
     ctx.audio.playPropBreak('crate');
 
     const missingHp = ctx.player.stats.hp < ctx.player.stats.maxHp;
-    const needsAmmo = specialWeaponNeedsAmmo(ctx.player.weapons);
     const floorNum = ctx.floorNumber ?? 1;
     const crateHeartChance = floorNum === 1 ? 0.12 : floorNum === 2 ? 0.05 : 0.02;
     const roll = Math.random();
     if (missingHp && roll < crateHeartChance) {
       ctx.spawnPickup('half_heart', ox, oy, 1, false);
-    } else if (needsAmmo && roll < crateHeartChance + 0.15) {
-      ctx.spawnPickup('ammo', ox, oy, 1, false);
+    } else if (roll < crateHeartChance + 0.06) {
+      ctx.spawnPickup(
+        'relic',
+        ox,
+        oy,
+        1,
+        false,
+        rollOffhandRelicId(ctx.player.offhandRelic ?? undefined, Math.random, floorNum)
+      );
     } else {
       const shardCount = 1 + (Math.random() < 0.5 ? 1 : 0);
       for (let s = 0; s < shardCount; s++) {
@@ -582,15 +350,8 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   const { player: p } = ctx;
   const stats = p.stats;
   const strings = getStrings(ctx.language ?? 'es');
-  let activeWeapon = p.weapons[p.activeWeaponIndex] ?? p.weapons[0];
-
-  if (activeWeapon.ammo !== null && activeWeapon.ammo <= 0) {
-    p.activeWeaponIndex = 0;
-    activeWeapon = p.weapons[0];
-    ctx.audio.playWeaponSwitch();
-    ctx.showBanner(strings.feedback.pulseCarbine, 'info', 1.2);
-    ctx.emitHud();
-  }
+  const activeWeapon = p.weapons[0];
+  if (!activeWeapon) return;
 
   if (activeWeapon.magAmmo <= 0) {
     if (ctx.autoReload !== false) {
@@ -607,19 +368,14 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   }
 
   activeWeapon.magAmmo -= 1;
-  if (activeWeapon.ammo !== null) {
-    activeWeapon.ammo -= 1;
-  }
 
-  const def = WEAPON_CATALOG[activeWeapon.id];
+  const def = WEAPON_CATALOG.pulse;
   const empowered = activeWeapon.empoweredShots > 0;
   const dmgMult = empowered ? 1.45 : 1;
-  const accent = empowered ? '#fde047' : def.accent;
   if (empowered) {
     activeWeapon.empoweredShots -= 1;
   }
 
-  const floorNum = ctx.floorNumber ?? 1;
   const damageScale = stats.projectileDamage / 16;
   const bonusProjectiles = consumeFractionalBonus(
     p,
@@ -639,511 +395,13 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   const effProjectileCount = Math.min(7, stats.projectileCount + bonusProjectiles);
   const effPierceCount = Math.min(6, stats.pierceCount + bonusPierce);
   const effRicochetBounces = Math.min(8, stats.ricochetBounces + bonusRicochet);
-  const specialTuning = getSpecialWeaponTuning(
-    activeWeapon.id,
-    stats,
-    floorNum,
-    effProjectileCount,
-    effPierceCount,
-    effRicochetBounces
-  );
-  const baseDamage = Math.round(def.damage * damageScale * specialTuning.damageMult * dmgMult);
+  const baseDamage = Math.round(def.damage * damageScale * dmgMult);
   const dirX = Math.cos(p.aimAngle);
   const dirY = Math.sin(p.aimAngle);
   p.muzzleFlash = 0.055;
+  ejectShellCasing(ctx, p);
 
-  if (
-    activeWeapon.id === 'pulse' ||
-    activeWeapon.id === 'scatter_blaster' ||
-    activeWeapon.id === 'plasma_smg'
-  ) {
-    ejectShellCasing(ctx, p);
-  }
-
-  if (activeWeapon.id === 'railgun') {
-    p.fireCooldown = specialTuning.cooldown;
-    p.chargeDuration = specialTuning.chargeTime;
-    p.recoilOffset = 9;
-
-    const startX = p.x + dirX * (p.radius + 10);
-    const startY = p.y + dirY * (p.radius + 10);
-    const end = raycastRoomEndpoint(startX, startY, p.aimAngle, ctx.room.obstacles);
-    const beamWidth = specialTuning.beamWidth;
-
-    ctx.beams.push({
-      x1: startX,
-      y1: startY,
-      x2: end.x,
-      y2: end.y,
-      color: accent,
-      life: 0.24,
-      maxLife: 0.24,
-      width: beamWidth,
-    });
-
-    const hitBarrels: Obstacle[] = [];
-    for (let oIdx = ctx.room.obstacles.length - 1; oIdx >= 0; oIdx--) {
-      const o = ctx.room.obstacles[oIdx];
-      if (!o.destructible) continue;
-      if (segmentIntersectsRect(startX, startY, end.x, end.y, o)) {
-        o.hp -= baseDamage;
-        o.hitFlash = 0.1;
-        if (o.hp <= 0) {
-          destroyObstacle(ctx, oIdx, hitBarrels);
-        }
-      }
-    }
-    for (let i = 0; i < hitBarrels.length; i++) {
-      const barrel = hitBarrels[i];
-      detonateExplosion(ctx, barrel.x + barrel.w / 2, barrel.y + barrel.h / 2, 140, 58, true);
-    }
-
-    damageBossClonesAlongSegment(ctx, startX, startY, end.x, end.y, beamWidth, baseDamage, false);
-
-    for (let eIdx = 0; eIdx < ctx.enemies.length; eIdx++) {
-      const e = ctx.enemies[eIdx];
-      if (e.dying) continue;
-      if (distancePointToSegment(e.x, e.y, startX, startY, end.x, end.y) <= e.radius + beamWidth) {
-        const armor = resolveDirectionalArmor(ctx, e, startX, startY, baseDamage);
-        if (!armor.blocked) {
-          damageEnemy(
-            ctx,
-            e,
-            armor.damage,
-            dirX,
-            dirY,
-            210,
-            armor.rearCritical ? '#34d399' : accent
-          );
-        }
-      }
-    }
-
-    ctx.audio.playRailgun();
-    ctx.addTrauma(0.36, -dirX, -dirY);
-    ctx.addHitstop(0.032);
-    ctx.particles.burst(end.x, end.y, accent, 14, 70, 240, 2.5, 5.5, 0.15, 0.35, 'spark');
-  } else if (activeWeapon.id === 'plasma_launcher') {
-    p.fireCooldown = specialTuning.cooldown;
-    p.recoilOffset = 7.5;
-
-    const muzzleDist = p.radius + 14;
-    const sx = p.x + dirX * muzzleDist;
-    const sy = p.y + dirY * muzzleDist;
-    const plasmaSpeed = 280;
-
-    ctx.projectiles.push({
-      id: ctx.nextId(),
-      fromPlayer: true,
-      x: sx,
-      y: sy,
-      vx: dirX * plasmaSpeed,
-      vy: dirY * plasmaSpeed,
-      radius: 10.5,
-      damage: baseDamage,
-      color: accent,
-      bouncesLeft: Math.min(specialTuning.maxLauncherRicochet, stats.ricochetBounces),
-      pierceLeft: 0,
-      homingStrength: stats.homingStrength * specialTuning.homingFactor,
-      knockbackForce: 250,
-      explosiveRadius: specialTuning.explosiveRadius,
-      empowered: empowered || undefined,
-      hitIds: null,
-      life: specialTuning.projectileLife,
-      maxLife: specialTuning.projectileLife,
-      trailX: sx,
-      trailY: sy,
-    });
-
-    if (specialTuning.spawnMicroRocket) {
-      const microAngle = p.aimAngle + (Math.random() < 0.5 ? 0.16 : -0.16);
-      const mdx = Math.cos(microAngle);
-      const mdy = Math.sin(microAngle);
-      const msx = p.x + mdx * (p.radius + 12);
-      const msy = p.y + mdy * (p.radius + 12);
-      ctx.projectiles.push({
-        id: ctx.nextId(),
-        fromPlayer: true,
-        x: msx,
-        y: msy,
-        vx: mdx * (plasmaSpeed * 1.15),
-        vy: mdy * (plasmaSpeed * 1.15),
-        radius: 7.5,
-        damage: Math.max(8, Math.round(baseDamage * 0.45)),
-        color: accent,
-        bouncesLeft: 0,
-        pierceLeft: 0,
-        homingStrength: Math.max(2.0, stats.homingStrength * 0.9),
-        knockbackForce: 180,
-        explosiveRadius: Math.round(specialTuning.explosiveRadius * 0.75),
-        empowered: empowered || undefined,
-        hitIds: null,
-        life: specialTuning.projectileLife * 0.9,
-        maxLife: specialTuning.projectileLife * 0.9,
-        trailX: msx,
-        trailY: msy,
-      });
-    }
-
-    ctx.audio.playPlasmaShot();
-    ctx.addTrauma(0.24, -dirX, -dirY);
-    ctx.particles.burst(sx, sy, accent, 8, 50, 160, 2.5, 5, 0.14, 0.28, 'diamond');
-  } else if (activeWeapon.id === 'scatter_blaster') {
-    p.fireCooldown = specialTuning.cooldown;
-    p.recoilOffset = 8.5;
-
-    p.vx -= dirX * 145;
-    p.vy -= dirY * 145;
-
-    const pellets = specialTuning.pelletCount;
-    const spreadCone = 0.54;
-
-    for (let i = 0; i < pellets; i++) {
-      const ratio = pellets === 1 ? 0 : i / (pellets - 1) - 0.5;
-      const angle = p.aimAngle + ratio * spreadCone + (Math.random() - 0.5) * 0.08;
-      const speed = 510 + (Math.random() - 0.5) * 90;
-      const sx = p.x + Math.cos(angle) * (p.radius + 11);
-      const sy = p.y + Math.sin(angle) * (p.radius + 11);
-
-      ctx.projectiles.push({
-        id: ctx.nextId(),
-        fromPlayer: true,
-        x: sx,
-        y: sy,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        radius: Math.max(4.5, stats.projectileRadius * 0.85),
-        damage: baseDamage,
-        color: accent,
-        bouncesLeft: effRicochetBounces,
-        pierceLeft: effPierceCount,
-        homingStrength: stats.homingStrength * specialTuning.homingFactor,
-        knockbackForce: 340,
-        stunDuration: 0.42,
-        empowered: empowered || undefined,
-        hitIds: effPierceCount > 0 ? new Set<number>() : null,
-        life: specialTuning.projectileLife,
-        maxLife: specialTuning.projectileLife,
-        trailX: sx,
-        trailY: sy,
-      });
-    }
-
-    ctx.audio.playScatterShot();
-    ctx.addTrauma(0.32, -dirX, -dirY);
-    ctx.particles.burst(
-      p.x + dirX * (p.radius + 12),
-      p.y + dirY * (p.radius + 12),
-      accent,
-      12,
-      90,
-      240,
-      2.5,
-      5,
-      0.1,
-      0.22,
-      'spark'
-    );
-  } else if (activeWeapon.id === 'plasma_smg') {
-    p.fireCooldown = specialTuning.cooldown;
-    p.recoilOffset = 3.5;
-    p.smgSpread = Math.min(specialTuning.smgSpreadCap, p.smgSpread + specialTuning.smgSpreadStep);
-
-    const spread = p.smgSpread;
-    const smgCount = Math.max(1, Math.min(3, effProjectileCount));
-    for (let i = 0; i < smgCount; i++) {
-      const fan = smgCount === 1 ? 0 : (i / (smgCount - 1) - 0.5) * 0.14;
-      const angle = p.aimAngle + fan + (Math.random() - 0.5) * spread;
-      const sx = p.x + Math.cos(angle) * (p.radius + 11);
-      const sy = p.y + Math.sin(angle) * (p.radius + 11);
-
-      ctx.projectiles.push({
-        id: ctx.nextId(),
-        fromPlayer: true,
-        x: sx,
-        y: sy,
-        vx: Math.cos(angle) * stats.projectileSpeed,
-        vy: Math.sin(angle) * stats.projectileSpeed,
-        radius: stats.projectileRadius,
-        damage: baseDamage,
-        color: accent,
-        bouncesLeft: effRicochetBounces,
-        pierceLeft: effPierceCount,
-        homingStrength: stats.homingStrength,
-        empowered: empowered || undefined,
-        hitIds: effPierceCount > 0 ? new Set<number>() : null,
-        life: specialTuning.projectileLife,
-        maxLife: specialTuning.projectileLife,
-        trailX: sx,
-        trailY: sy,
-      });
-    }
-
-    const sx = p.x + dirX * (p.radius + 11);
-    const sy = p.y + dirY * (p.radius + 11);
-    ctx.audio.playSmgShot();
-    ctx.addTrauma(0.06, -dirX, -dirY);
-    ctx.particles.burst(sx, sy, accent, 3, 50, 150, 2, 3.5, 0.07, 0.14, 'spark');
-  } else if (activeWeapon.id === 'ricochet_disc') {
-    p.fireCooldown = specialTuning.cooldown;
-    p.recoilOffset = 6;
-
-    const discCount = specialTuning.discCount;
-    for (let dIdx = 0; dIdx < discCount; dIdx++) {
-      const offset = discCount === 1 ? 0 : (dIdx === 0 ? -0.11 : 0.11);
-      const angle = p.aimAngle + offset;
-      const ddx = Math.cos(angle);
-      const ddy = Math.sin(angle);
-      const sx = p.x + ddx * (p.radius + 12);
-      const sy = p.y + ddy * (p.radius + 12);
-
-      ctx.projectiles.push({
-        id: ctx.nextId(),
-        fromPlayer: true,
-        x: sx,
-        y: sy,
-        vx: ddx * 540,
-        vy: ddy * 540,
-        radius: specialTuning.discRadius,
-        damage: baseDamage,
-        color: accent,
-        bouncesLeft: 3 + effRicochetBounces,
-        pierceLeft: effPierceCount,
-        homingStrength: 0,
-        isDisc: true,
-        empowered: empowered || undefined,
-        hitIds: effPierceCount > 0 ? new Set<number>() : null,
-        life: specialTuning.projectileLife,
-        maxLife: specialTuning.projectileLife,
-        trailX: sx,
-        trailY: sy,
-      });
-    }
-
-    const fx = p.x + dirX * (p.radius + 12);
-    const fy = p.y + dirY * (p.radius + 12);
-    ctx.audio.playDiscShot();
-    ctx.addTrauma(0.16, -dirX, -dirY);
-    ctx.particles.burst(fx, fy, accent, 8, 60, 190, 2.5, 5, 0.12, 0.26, 'diamond');
-  } else if (activeWeapon.id === 'sonic_wave') {
-    p.fireCooldown = specialTuning.cooldown;
-    p.recoilOffset = 7;
-
-    const sx = p.x + dirX * (p.radius + 12);
-    const sy = p.y + dirY * (p.radius + 12);
-
-    ctx.projectiles.push({
-      id: ctx.nextId(),
-      fromPlayer: true,
-      x: sx,
-      y: sy,
-      vx: dirX * 440,
-      vy: dirY * 440,
-      radius: specialTuning.waveRadius,
-      damage: baseDamage,
-      color: accent,
-      bouncesLeft: 0,
-      pierceLeft: 4 + effPierceCount,
-      homingStrength: 0,
-      isWave: true,
-      knockbackForce: 380,
-      stunDuration: 0.32,
-      empowered: empowered || undefined,
-      hitIds: new Set<number>(),
-      life: specialTuning.projectileLife,
-      maxLife: specialTuning.projectileLife,
-      trailX: sx,
-      trailY: sy,
-    });
-
-    if (specialTuning.spawnEchoWave) {
-      const esx = p.x + dirX * (p.radius + 2);
-      const esy = p.y + dirY * (p.radius + 2);
-      ctx.projectiles.push({
-        id: ctx.nextId(),
-        fromPlayer: true,
-        x: esx,
-        y: esy,
-        vx: dirX * 365,
-        vy: dirY * 365,
-        radius: Math.max(13, Math.round(specialTuning.waveRadius * 0.8)),
-        damage: Math.max(6, Math.round(baseDamage * 0.55)),
-        color: accent,
-        bouncesLeft: 0,
-        pierceLeft: 4 + effPierceCount,
-        homingStrength: 0,
-        isWave: true,
-        knockbackForce: 260,
-        stunDuration: 0.24,
-        empowered: empowered || undefined,
-        hitIds: new Set<number>(),
-        life: specialTuning.projectileLife * 0.92,
-        maxLife: specialTuning.projectileLife * 0.92,
-        trailX: esx,
-        trailY: esy,
-      });
-    }
-
-    ctx.audio.playSonicShot();
-    ctx.addTrauma(0.24, -dirX, -dirY);
-    ctx.particles.ring(sx, sy, accent, 12, 0.24);
-  } else if (activeWeapon.id === 'arc_cannon') {
-    p.fireCooldown = specialTuning.cooldown;
-    p.recoilOffset = 6.5;
-
-    const startX = p.x + dirX * (p.radius + 10);
-    const startY = p.y + dirY * (p.radius + 10);
-    const maxRange = specialTuning.arcMaxRange;
-
-    type ArcTarget =
-      | { kind: 'enemy'; key: number; x: number; y: number; radius: number; enemy: EnemyEntity }
-      | { kind: 'clone'; key: number; x: number; y: number; radius: number; owner: EnemyEntity; cloneId: number };
-
-    const collectArcTargets = (): ArcTarget[] => {
-      const all: ArcTarget[] = [];
-      for (let i = 0; i < ctx.enemies.length; i++) {
-        const e = ctx.enemies[i];
-        if (e.dying) continue;
-        all.push({ kind: 'enemy', key: e.id, x: e.x, y: e.y, radius: e.radius, enemy: e });
-        if (e.bossClones && e.bossClones.length > 0) {
-          for (let c = 0; c < e.bossClones.length; c++) {
-            const cl = e.bossClones[c];
-            all.push({
-              kind: 'clone',
-              key: -cl.id,
-              x: cl.x,
-              y: cl.y,
-              radius: cl.radius,
-              owner: e,
-              cloneId: cl.id,
-            });
-          }
-        }
-      }
-      return all;
-    };
-
-    const candidates = collectArcTargets();
-    let target: ArcTarget | null = null;
-    let bestConeDist = maxRange;
-    for (let i = 0; i < candidates.length; i++) {
-      const cand = candidates[i];
-      const d = dist(p.x, p.y, cand.x, cand.y);
-      if (d > maxRange) continue;
-      const toEnemy = Math.atan2(cand.y - p.y, cand.x - p.x);
-      if (Math.abs(normalizeAngle(toEnemy - p.aimAngle)) > 0.65) continue;
-      if (!hasLineOfSight(p.x, p.y, cand.x, cand.y, ctx.room.obstacles)) continue;
-      if (d < bestConeDist) {
-        bestConeDist = d;
-        target = cand;
-      }
-    }
-
-    let beamEndX = startX + dirX * maxRange;
-    let beamEndY = startY + dirY * maxRange;
-
-    if (!target) {
-      const wallEnd = raycastRoomEndpoint(startX, startY, p.aimAngle, ctx.room.obstacles);
-      const wallLen = dist(startX, startY, wallEnd.x, wallEnd.y);
-      const useLen = Math.min(maxRange, wallLen);
-      beamEndX = startX + dirX * useLen;
-      beamEndY = startY + dirY * useLen;
-
-      let bestAlong = Infinity;
-      for (let i = 0; i < candidates.length; i++) {
-        const cand = candidates[i];
-        if (distancePointToSegment(cand.x, cand.y, startX, startY, beamEndX, beamEndY) > cand.radius + 6) {
-          continue;
-        }
-        const along = (cand.x - startX) * dirX + (cand.y - startY) * dirY;
-        if (along > 0 && along < bestAlong) {
-          bestAlong = along;
-          target = cand;
-        }
-      }
-      if (target) {
-        beamEndX = target.x;
-        beamEndY = target.y;
-      }
-    }
-
-    const points: Vec2[] = [{ x: startX, y: startY }];
-    if (target) {
-      const hitKeys: number[] = [];
-      let current: ArcTarget | null = target;
-      let hopDamage = baseDamage;
-
-      for (let hop = 0; hop < specialTuning.arcMaxHops && current; hop++) {
-        points.push({ x: current.x, y: current.y });
-        hitKeys.push(current.key);
-
-        const prev = points[points.length - 2];
-        const hopDx = current.x - prev.x;
-        const hopDy = current.y - prev.y;
-        const hopLen = Math.hypot(hopDx, hopDy) || 1;
-        if (current.kind === 'clone') {
-          const cloneTarget = current;
-          const idx = cloneTarget.owner.bossClones?.findIndex((cl) => cl.id === cloneTarget.cloneId) ?? -1;
-          if (idx >= 0) {
-            damageBossClone(ctx, cloneTarget.owner, idx, hopDamage, cloneTarget.x, cloneTarget.y);
-          }
-        } else {
-          const armor = resolveDirectionalArmor(ctx, current.enemy, prev.x, prev.y, hopDamage);
-          if (!armor.blocked) {
-            damageEnemy(
-              ctx,
-              current.enemy,
-              armor.damage,
-              hopDx / hopLen,
-              hopDy / hopLen,
-              130,
-              armor.rearCritical ? '#34d399' : accent
-            );
-            applyEnemyStun(current.enemy, 0.35);
-          }
-        }
-
-        const refreshed = collectArcTargets();
-        let next: ArcTarget | null = null;
-        let nextDist = specialTuning.arcChainRange;
-        for (let i = 0; i < refreshed.length; i++) {
-          const cand = refreshed[i];
-          if (hitKeys.indexOf(cand.key) !== -1) continue;
-          const d = dist(current.x, current.y, cand.x, cand.y);
-          if (d <= nextDist) {
-            nextDist = d;
-            next = cand;
-          }
-        }
-
-        current = next;
-        hopDamage *= specialTuning.arcFalloff;
-      }
-
-      beamEndX = points[points.length - 1].x;
-      beamEndY = points[points.length - 1].y;
-    } else {
-      points.push({ x: beamEndX, y: beamEndY });
-    }
-
-    ctx.beams.push({
-      x1: startX,
-      y1: startY,
-      x2: beamEndX,
-      y2: beamEndY,
-      color: accent,
-      life: 0.2,
-      maxLife: 0.2,
-      width: 4.5,
-      points,
-    });
-
-    ctx.audio.playArcShot();
-    ctx.addTrauma(0.18, -dirX, -dirY);
-    ctx.addHitstop(0.025);
-    ctx.particles.burst(beamEndX, beamEndY, accent, 10, 70, 220, 2.5, 5, 0.12, 0.26, 'spark');
-  } else {
-    // Pulse Carbine (infinite ammo starter)
+  {
     p.fireCooldown = 1 / stats.fireRate;
     p.recoilOffset = 5.5;
 
@@ -1420,10 +678,16 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
   }
 
   const floorNum = ctx.floorNumber ?? 1;
-  const ammoDropChance =
-    floorNum === 1 ? 0.22 : e.kind === 'boss' ? 1.0 : e.eliteModifier ? 0.55 : 0.24;
-  if (specialWeaponNeedsAmmo(ctx.player.weapons) && Math.random() < ammoDropChance) {
-    ctx.spawnPickup('ammo', e.x, e.y, 1, false);
+  const relicDropChance = e.kind === 'boss' ? 0.35 : e.eliteModifier ? 0.22 : 0.02;
+  if (Math.random() < relicDropChance) {
+    ctx.spawnPickup(
+      'relic',
+      e.x,
+      e.y,
+      1,
+      false,
+      rollOffhandRelicId(ctx.player.offhandRelic ?? undefined, Math.random, floorNum)
+    );
   }
 
   const burstColor =
@@ -1777,6 +1041,106 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
   }
 }
 
+export type OffhandUseResult =
+  | 'used'
+  | 'empty'
+  | 'full_hp'
+  | 'passive_only'
+  | 'blocked';
+
+export function useOffhandRelic(ctx: CombatContext): OffhandUseResult {
+  const p = ctx.player;
+  if (ctx.isEndPending()) return 'blocked';
+  const relicId = p.offhandRelic;
+  if (!relicId) return 'empty';
+
+  const lang = ctx.language ?? 'es';
+  const strings = getStrings(lang);
+
+  if (relicId === 'immortality_totem') {
+    if (p.offhandFeedbackCooldown <= 0) {
+      p.offhandFeedbackCooldown = 0.85;
+      ctx.audio.playRelicDenied();
+      ctx.spawnFloatingText(p.x, p.y - 22, strings.feedback.totemAutoHint, '#fde047', 0.92);
+    }
+    return 'passive_only';
+  }
+
+  if (relicId === 'healing_potion') {
+    if (p.stats.hp >= p.stats.maxHp) {
+      if (p.offhandFeedbackCooldown <= 0) {
+        p.offhandFeedbackCooldown = 0.85;
+        ctx.audio.playRelicDenied();
+        ctx.spawnFloatingText(p.x, p.y - 22, strings.feedback.maxHp, '#94a3b8', 0.92);
+      }
+      return 'full_hp';
+    }
+    const healed = Math.min(HEALING_POTION_AMOUNT, p.stats.maxHp - p.stats.hp);
+    p.stats.hp += healed;
+    p.offhandRelic = null;
+    ctx.audio.playPotionUse();
+    ctx.particles.ring(p.x, p.y, OFFHAND_RELIC_CATALOG.healing_potion.accent, 22, 0.45);
+    ctx.particles.burst(p.x, p.y, '#fda4af', 14, 55, 165, 2.5, 5, 0.2, 0.42, 'diamond');
+    ctx.spawnFloatingText(
+      p.x,
+      p.y - 18,
+      strings.feedback.potionHealedFmt.replace('{amount}', String(healed)),
+      '#fb7185',
+      1.08
+    );
+    ctx.emitHud();
+    return 'used';
+  }
+
+  if (relicId === 'aegis_core') {
+    p.shield = p.maxShield;
+    p.aegisTimer = Math.max(p.aegisTimer, AEGIS_BARRIER_DURATION);
+    p.offhandRelic = null;
+    ctx.audio.playAegisUse();
+    ctx.particles.ring(p.x, p.y, OFFHAND_RELIC_CATALOG.aegis_core.accent, 28, 0.5);
+    ctx.particles.burst(p.x, p.y, '#bae6fd', 18, 70, 220, 2.5, 5, 0.22, 0.46, 'diamond');
+    ctx.spawnFloatingText(p.x, p.y - 18, strings.feedback.aegisActivated, '#38bdf8', 1.1);
+    ctx.emitHud();
+    return 'used';
+  }
+
+  // emp_pulse: clears all enemy projectiles & stuns common enemies without touching boss invulnerability
+  p.empWaveTimer = 0.55;
+  p.offhandRelic = null;
+  let clearedBullets = 0;
+  for (let i = ctx.projectiles.length - 1; i >= 0; i--) {
+    const proj = ctx.projectiles[i];
+    if (!proj.fromPlayer) {
+      if (clearedBullets < 30) {
+        ctx.particles.burst(proj.x, proj.y, '#e879f9', 3, 25, 90, 2, 3.5, 0.1, 0.22, 'spark');
+      }
+      swapRemove(ctx.projectiles, i);
+      clearedBullets++;
+    }
+  }
+
+  ctx.clearCombatZonesByKind?.('vortex_pull');
+  for (let i = 0; i < ctx.enemies.length; i++) {
+    const e = ctx.enemies[i];
+    if (e.dying || e.kind === 'boss') continue;
+    e.stunTimer = Math.max(e.stunTimer, EMP_STUN_DURATION);
+    e.telegraphTimer = 0;
+    if (e.vortexTimer !== undefined) {
+      e.vortexTimer = 0;
+    }
+    ctx.particles.ring(e.x, e.y, '#a855f7', e.radius + 8, 0.35);
+  }
+
+  ctx.audio.playEmpPulse();
+  ctx.addTrauma(0.4);
+  ctx.addHitstop(0.032);
+  ctx.particles.ring(p.x, p.y, '#e879f9', 40, 0.55);
+  const empName = getLocalizedRelic('emp_pulse', lang).name.toUpperCase();
+  ctx.spawnFloatingText(p.x, p.y - 20, `${empName}!`, '#e879f9', 1.15);
+  ctx.emitHud();
+  return 'used';
+}
+
 export function damagePlayer(
   ctx: CombatContext,
   amount: number,
@@ -1786,6 +1150,14 @@ export function damagePlayer(
   const p = ctx.player;
   if (p.dashTimer > 0 || p.invulnTimer > 0 || ctx.isEndPending()) return;
   const strings = getStrings(ctx.language ?? 'es');
+
+  if (p.aegisTimer > 0) {
+    ctx.audio.playRicochet();
+    ctx.particles.ring(p.x, p.y, '#38bdf8', p.radius + 14, 0.28);
+    ctx.particles.burst(p.x, p.y, '#bae6fd', 10, 60, 190, 2, 4.5, 0.14, 0.28, 'spark');
+    ctx.spawnFloatingText(p.x, p.y - 18, strings.feedback.aegisBlocked, '#7dd3fc', 0.96);
+    return;
+  }
 
   if (p.shield > 0) {
     p.shield--;
@@ -1812,6 +1184,31 @@ export function damagePlayer(
   const ang = Math.atan2(p.y - sourceY, p.x - sourceX);
   p.vx = Math.cos(ang) * 260;
   p.vy = Math.sin(ang) * 260;
+
+  if (p.stats.hp <= 0 && p.offhandRelic === 'immortality_totem') {
+    p.offhandRelic = null;
+    p.stats.hp = getOffhandReviveHp(p.stats.maxHp);
+    p.shield = p.maxShield;
+    p.invulnTimer = TOTEM_INVULN_DURATION;
+    p.totemFlashTimer = 0.75;
+    for (let i = ctx.projectiles.length - 1; i >= 0; i--) {
+      const proj = ctx.projectiles[i];
+      if (!proj.fromPlayer && dist(p.x, p.y, proj.x, proj.y) <= TOTEM_CLEAR_RADIUS) {
+        ctx.particles.burst(proj.x, proj.y, '#fef08a', 3, 30, 110, 2, 4, 0.12, 0.24, 'spark');
+        swapRemove(ctx.projectiles, i);
+      }
+    }
+    ctx.audio.playTotemRevive();
+    ctx.addHitstop(0.055);
+    ctx.addTrauma(0.65);
+    ctx.particles.ring(p.x, p.y, '#fbbf24', 36, 0.65);
+    ctx.particles.ring(p.x, p.y, '#fef08a', 18, 0.45);
+    ctx.particles.burst(p.x, p.y, '#fbbf24', 34, 90, 340, 3.5, 7, 0.3, 0.7, 'diamond');
+    ctx.showBanner(strings.feedback.totemTriggered, 'gold', 2.2);
+    ctx.spawnFloatingText(p.x, p.y - 22, strings.feedback.totemTriggered, '#fde047', 1.15);
+    ctx.emitHud();
+    return;
+  }
 
   ctx.audio.playPlayerDamage();
   ctx.addHitstop(0.038);

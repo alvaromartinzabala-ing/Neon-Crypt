@@ -4,6 +4,17 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Offhand Relics System & Ibera Lord Clean Arena**:
+  - Removed the 7 special weapons (`scatter_blaster`, `railgun`, `plasma_smg`, `plasma_launcher`, `ricochet_disc`, `arc_cannon`, `sonic_wave`), ammo reserves, ammo pickups, and `shop_weapon`/`shop_ammo` pedestals — leaving **`Pulse Carbine`** as the sole infinite primary weapon with active reload (`×1.45` empowered shots) and full passive upgrade scaling.
+  - Added pure offhand relic module (`src/game/offhand.ts`) and 1-slot **Offhand Relic** system with 4 pre-baked sprites (`src/game/sprites.ts`), SVGs (`src/components/Icons.tsx`), procedural SFX (`src/game/audio.ts`), shop/treasure pedestals (`shop_relic`, `relic_free`), and elite/boss/crate drops:
+    - **Healing Potion (`healing_potion`):** active `+3 HP` instant heal (refuses to consume at full HP).
+    - **Aegis Core (`aegis_core`):** active full shield refill + `2.5 s` visible damage-immune energy dome.
+    - **Immortal Totem (`immortality_totem`):** passive auto-revive on lethal hit (`50%` max HP min 2, full shield, `2.2 s` invulnerability, clears enemy projectiles within `320 px`, golden shockwave & chime; pressing Use refuses to waste it).
+    - **EMP Pulse (`emp_pulse`):** active room-wide wave clearing all hostile projectiles and stunning common enemies for `2.0 s` without affecting boss invulnerability windows.
+  - Updated PC controls (`useOffhand` bound to `Q` / `E` / `2` with legacy `prevWeapon` migration), mobile `TouchControls` (relic button with `AUTO` badge on Totem), `GameHud` `WeaponDock` (`z-30` preserved), `ArmoryModal` (Relics tab), and ES/EN `src/game/i18n.ts`.
+  - Removed environmental hazard pulses (`spikes` / `laser_emitter`) from **Ibera Lord**'s Floor 2 arena so the encounter focuses purely on its own electrified waves, dashes, and Chispa summons (Floor 1 Warden and Floor 3 Nameless unchanged).
+
 ### Added
 - **v2.0 Milestone B — Pre-Baked Animated Sprites & Articulated Bosses**:
   - New deterministic offscreen sprite atlas (`src/game/sprites.ts`) lazily baking layered `{ base, emissive, flash }` canvases with zero external assets, zero dependencies, and DOM-less Node safety.

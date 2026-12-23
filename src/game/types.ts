@@ -97,15 +97,24 @@ export type UpgradeId =
   | 'overclock'
   | 'vitality';
 
-export type WeaponId =
-  | 'pulse'
-  | 'scatter_blaster'
-  | 'railgun'
-  | 'plasma_smg'
-  | 'plasma_launcher'
-  | 'ricochet_disc'
-  | 'arc_cannon'
-  | 'sonic_wave';
+export type WeaponId = 'pulse';
+
+export type OffhandRelicId =
+  | 'healing_potion'
+  | 'aegis_core'
+  | 'immortality_totem'
+  | 'emp_pulse';
+
+export type OffhandRelicMode = 'active' | 'passive_auto';
+
+export interface OffhandRelicDefinition {
+  id: OffhandRelicId;
+  mode: OffhandRelicMode;
+  accent: string;
+  glowColor: string;
+  baseCost: number;
+  weight: number;
+}
 
 export interface WeaponDefinition {
   id: WeaponId;
@@ -158,12 +167,11 @@ export interface Obstacle {
 
 export type PedestalKind =
   | 'upgrade_choice'
-  | 'weapon_free'
+  | 'relic_free'
   | 'shop_heal'
   | 'shop_shield'
-  | 'shop_ammo'
   | 'shop_upgrade'
-  | 'shop_weapon'
+  | 'shop_relic'
   | 'shop_reroll';
 
 export interface Pedestal {
@@ -177,12 +185,12 @@ export interface Pedestal {
   sublabel?: string;
   cost: number; // 0 = free
   upgradeId?: UpgradeId;
-  weaponId?: WeaponId;
+  relicId?: OffhandRelicId;
   pulse: number;
   chargeProgress: number; // 0..1 stand-to-buy progress for shop pedestals
 }
 
-export type PickupKind = 'shard' | 'half_heart' | 'ammo';
+export type PickupKind = 'shard' | 'half_heart' | 'relic';
 
 export interface PickupEntity {
   id: number;
@@ -192,6 +200,7 @@ export interface PickupEntity {
   vx: number;
   vy: number;
   value: number;
+  relicId?: OffhandRelicId;
   magnetized: boolean;
   age: number;
 }
@@ -365,9 +374,11 @@ export interface PlayerEntity {
   reloadWindowStart: number;
   reloadWindowEnd: number;
   activeReloadLocked: boolean;
-  chargeTimer: number;
-  chargeDuration: number;
-  smgSpread: number;
+  offhandRelic: OffhandRelicId | null;
+  aegisTimer: number;
+  totemFlashTimer: number;
+  empWaveTimer: number;
+  offhandFeedbackCooldown: number;
   fractionalProjectileCarry?: number;
   fractionalPierceCarry?: number;
   fractionalRicochetCarry?: number;
@@ -553,6 +564,16 @@ export interface RunStats {
   seed: number;
 }
 
+export interface OffhandHudSlot {
+  id: OffhandRelicId;
+  name: string;
+  shortRole: string;
+  mode: OffhandRelicMode;
+  accent: string;
+  glowColor: string;
+  aegisRemaining: number;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   hp: number;
@@ -569,6 +590,8 @@ export interface HudSnapshot {
   doorsLocked: boolean;
   canFastTravelNow: boolean;
   weapons: WeaponHudSlot[];
+  offhandRelic: OffhandHudSlot | null;
+  aegisActiveRemaining: number;
   activeUpgrades: ActiveUpgradeEntry[];
   minimap: MinimapRoomCell[];
   gridSize: number;

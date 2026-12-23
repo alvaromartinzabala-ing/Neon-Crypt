@@ -256,8 +256,8 @@ export default function App() {
     engineRef.current?.teleportToRoom(roomKey);
   }, []);
 
-  const handleSelectWeapon = useCallback((slotIndex: number) => {
-    engineRef.current?.selectWeaponSlot(slotIndex);
+  const handleUseOffhand = useCallback(() => {
+    engineRef.current?.useOffhand();
   }, []);
 
   const handleToggleDamageNumbers = useCallback(() => {
@@ -421,8 +421,8 @@ export default function App() {
     engineRef.current?.triggerReload();
   }, []);
 
-  const handleTouchSwitchWeapon = useCallback(() => {
-    engineRef.current?.triggerSwitchWeapon(1);
+  const handleTouchUseOffhand = useCallback(() => {
+    engineRef.current?.triggerUseOffhand();
   }, []);
 
   const handleTouchInteract = useCallback(() => {
@@ -518,7 +518,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onTogglePause={handleTogglePause}
           onTeleportRoom={handleTeleportRoom}
-          onSelectWeapon={handleSelectWeapon}
+          onUseOffhand={handleUseOffhand}
           onToggleDamageNumbers={handleToggleDamageNumbers}
           onToggleMinimap={handleToggleMinimap}
         />
@@ -539,7 +539,7 @@ export default function App() {
             onTouchAim={handleTouchAim}
             onDash={handleTouchDash}
             onReload={handleTouchReload}
-            onSwitchWeapon={handleTouchSwitchWeapon}
+            onUseOffhand={handleTouchUseOffhand}
             onInteract={handleTouchInteract}
           />
         )}

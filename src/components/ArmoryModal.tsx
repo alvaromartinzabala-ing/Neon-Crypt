@@ -3,9 +3,10 @@ import { DEFAULT_KEYBINDS, formatKeyCode, KeyBinds, Language } from '../game/set
 import { getStrings } from '../game/i18n';
 import { BESTIARY_ENTRIES, createBestiaryPreviewEntity } from '../game/entities';
 import { renderEnemyPreview } from '../game/renderer';
+import { OFFHAND_RELIC_CATALOG, OFFHAND_RELIC_IDS } from '../game/offhand';
+import { EnemyEntity, EnemyKind, BossId } from '../game/types';
+import { RelicIcon, WeaponIcon } from './Icons';
 import { WEAPON_CATALOG } from '../game/weapons';
-import { WeaponId, EnemyEntity, EnemyKind, BossId } from '../game/types';
-import { WeaponIcon } from './Icons';
 
 interface ArmoryModalProps {
   open: boolean;
@@ -16,7 +17,7 @@ interface ArmoryModalProps {
   onPlayClick: () => void;
 }
 
-type ArmoryTab = 'weapons' | 'enemies' | 'controls';
+type ArmoryTab = 'relics' | 'enemies' | 'controls';
 
 const ENEMY_ACCENT_COLORS: Record<EnemyKind, string> = {
   rusher: '#f43f5e',     // rose-500
@@ -49,7 +50,7 @@ export function ArmoryModal({
   onPlayHover,
   onPlayClick,
 }: ArmoryModalProps) {
-  const [activeTab, setActiveTab] = useState<ArmoryTab>('weapons');
+  const [activeTab, setActiveTab] = useState<ArmoryTab>('relics');
 
   const t = getStrings(language).armory;
 
@@ -66,16 +67,16 @@ export function ArmoryModal({
         onPlayClick();
         setActiveTab((prev) => {
           if (prev === 'controls') return 'enemies';
-          if (prev === 'enemies') return 'weapons';
+          if (prev === 'enemies') return 'relics';
           return 'controls';
         });
       } else if (e.key === 'ArrowRight' && !e.repeat) {
         e.preventDefault();
         onPlayClick();
         setActiveTab((prev) => {
-          if (prev === 'weapons') return 'enemies';
+          if (prev === 'relics') return 'enemies';
           if (prev === 'enemies') return 'controls';
-          return 'weapons';
+          return 'relics';
         });
       }
     };
@@ -171,8 +172,8 @@ export function ArmoryModal({
       keys: formatKeyCode(keybinds.reload, language),
     },
     {
-      action: t.controls[3]?.action ?? 'Switch Weapon',
-      keys: `${formatKeyCode(keybinds.prevWeapon, language)} / ${formatKeyCode(keybinds.nextWeapon, language)} / 1-2`,
+      action: getStrings(language).settings.keyActions.useOffhand,
+      keys: `${formatKeyCode(keybinds.useOffhand, language)} / E / 2`,
     },
     {
       action: t.controls[4]?.action ?? 'Dash',
@@ -193,16 +194,8 @@ export function ArmoryModal({
     ...t.controls.slice(8),
   ].filter(Boolean);
 
-  const weaponIds: WeaponId[] = [
-    'pulse',
-    'scatter_blaster',
-    'railgun',
-    'plasma_smg',
-    'plasma_launcher',
-    'ricochet_disc',
-    'arc_cannon',
-    'sonic_wave',
-  ];
+  const pulseDef = WEAPON_CATALOG.pulse;
+  const pulseLoc = getStrings(language).weapons.pulse;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
@@ -234,7 +227,7 @@ export function ArmoryModal({
         {/* Tabs Bar */}
         <div className="flex border-b border-sky-500/20 bg-slate-950/80 px-6 gap-2 pt-2">
           {[
-            { id: 'weapons' as ArmoryTab, label: t.weaponsTab },
+            { id: 'relics' as ArmoryTab, label: t.relicsTab },
             { id: 'enemies' as ArmoryTab, label: t.enemiesTab },
             { id: 'controls' as ArmoryTab, label: t.controlsTab },
           ].map((tab) => {
@@ -262,58 +255,97 @@ export function ArmoryModal({
 
         {/* Content Area */}
         <div className="flex-1 overflow-y-auto touch-pan-y p-6 custom-scrollbar">
-          {/* Tab 1: Weapons */}
-          {activeTab === 'weapons' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {weaponIds.map((id) => {
-                const def = WEAPON_CATALOG[id];
-                const localized = getStrings(language).weapons[id];
-                const accent = def.accent || '#38bdf8';
-                return (
+          {/* Tab 1: Offhand Relics + Primary Pulse Carbine */}
+          {activeTab === 'relics' && (
+            <div className="space-y-4">
+              <div
+                className="p-3.5 rounded-lg bg-slate-950/75 border flex flex-wrap items-center justify-between gap-3"
+                style={{ borderColor: `${pulseDef.accent}45` }}
+              >
+                <div className="flex items-center gap-3">
                   <div
-                    key={id}
-                    className="p-4 rounded-lg bg-slate-950/70 border transition-all hover:bg-slate-900/80 flex flex-col justify-between"
-                    style={{ borderColor: `${accent}40` }}
+                    className="p-2 rounded bg-slate-900/90 border"
+                    style={{ borderColor: `${pulseDef.accent}60` }}
                   >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className="p-2 rounded bg-slate-900/90 border"
-                            style={{ borderColor: `${accent}60` }}
-                          >
-                            <WeaponIcon id={id} color={accent} className="w-5 h-5" />
-                          </div>
-                          <div>
-                            <div className="font-bold text-sm tracking-wide text-slate-100 font-display">
-                              {localized?.name || def.name}
-                            </div>
-                            <div className="text-xs text-slate-400">{localized?.shortRole || def.shortRole}</div>
-                          </div>
-                        </div>
-                        <div
-                          className="px-2 py-1 rounded font-mono text-xs font-bold border"
-                          style={{ color: accent, borderColor: `${accent}50`, backgroundColor: `${accent}15` }}
-                        >
-                          {t.dmg} {def.damage}
-                        </div>
-                      </div>
+                    <WeaponIcon id="pulse" color={pulseDef.accent} className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm tracking-wide text-slate-100 font-display">
+                      {pulseLoc.name}
                     </div>
+                    <div className="text-xs text-slate-400">{pulseLoc.shortRole}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 font-mono text-xs text-slate-300">
+                  <span>
+                    {t.dmg}: <strong className="text-sky-300">{pulseDef.damage}</strong>
+                  </span>
+                  <span>
+                    {t.mag}: <strong>{pulseDef.magSize}</strong>
+                  </span>
+                  <span>
+                    {t.reserve}: <strong className="text-emerald-300">{t.infinite}</strong>
+                  </span>
+                </div>
+              </div>
 
-                    <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-800/80 font-mono text-xs text-slate-400">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {OFFHAND_RELIC_IDS.map((id) => {
+                  const def = OFFHAND_RELIC_CATALOG[id];
+                  const localized = getStrings(language).relics[id];
+                  const accent = def.accent;
+                  const isAuto = def.mode === 'passive_auto';
+                  return (
+                    <div
+                      key={id}
+                      data-relic-card={id}
+                      className="p-4 rounded-lg bg-slate-950/70 border transition-all hover:bg-slate-900/80 flex flex-col justify-between"
+                      style={{ borderColor: `${accent}4a` }}
+                    >
                       <div>
-                        {t.mag}: <span className="text-slate-200">{def.magSize}</span>
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="p-2 rounded bg-slate-900/90 border shrink-0"
+                              style={{ borderColor: `${accent}66`, boxShadow: `0 0 14px ${accent}22` }}
+                            >
+                              <RelicIcon id={id} color={accent} className="w-6 h-6" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm tracking-wide text-slate-100 font-display">
+                                {localized.name}
+                              </div>
+                              <div className="text-xs text-slate-400">{localized.shortRole}</div>
+                            </div>
+                          </div>
+                          <span
+                            className="px-2 py-0.5 rounded font-mono text-[10px] font-bold border shrink-0 uppercase"
+                            style={{
+                              color: accent,
+                              borderColor: `${accent}66`,
+                              backgroundColor: `${accent}18`,
+                            }}
+                          >
+                            {isAuto ? t.relicModeAuto : t.relicModeActive}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-300 leading-relaxed mt-2">
+                          {localized.description}
+                        </p>
                       </div>
-                      <div>
-                        {t.reserve}:{' '}
-                        <span className="text-slate-200">
-                          {def.maxAmmo === null ? t.infinite : def.maxAmmo}
+
+                      <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-800/80 font-mono text-xs text-slate-400">
+                        <span>
+                          {t.relicCostLabel}: <strong className="text-emerald-300">{def.baseCost} ◆</strong>
+                        </span>
+                        <span style={{ color: accent }}>
+                          [{isAuto ? getStrings(language).hud.autoBadge : formatKeyCode(keybinds.useOffhand, language)}]
                         </span>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
 

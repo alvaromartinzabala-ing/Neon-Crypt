@@ -1,18 +1,19 @@
 import { ProceduralAudio } from './audio';
-import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlayerWeapon, getRailgunChargeDuration, scaleSpecialWeaponForFloor, updateCombatEffects, updateProjectiles } from './combat';
+import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles, useOffhandRelic } from './combat';
 import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
 import { createEnemy, createPlayer, EnemyUpdateCallbacks, findClearMinionSpot, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
 import { buildHudSnapshot } from './hud';
-import { DICTIONARY, getLocalizedFloor, getLocalizedRoomLabel, getLocalizedUpgrade, getLocalizedWeapon, getStrings } from './i18n';
+import { DICTIONARY, getLocalizedFloor, getLocalizedRelic, getLocalizedRoomLabel, getLocalizedUpgrade, getStrings } from './i18n';
 import { InputController } from './input';
 import { checkRoomCleared, InteractionContext, InteractionMutableState, updateCombatZones, updateFloorExitPortal, updatePickups, updateRoomDecals, updateRoomHazards, updateRoomInteractions, updateRoomPortals } from './interactions';
 import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { clearRenderCaches, renderGameFrame, renderTitleBackdrop } from './renderer';
 import { FpsLimit, FpsTracker, GameSettings, getParticleIntensityMultiplier, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
 import { projectTouchAimToWorld } from './touch';
-import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WeaponId, WORLD } from './types';
+import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, OffhandRelicId, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WORLD } from './types';
+import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
-import { cycleWeaponIndex, equipOrReplaceSpecialWeapon, WEAPON_CATALOG } from './weapons';
+import { WEAPON_CATALOG } from './weapons';
 
 export function advanceFpsBudget(
   phaseAccumSeconds: number,
@@ -223,7 +224,8 @@ export class GameEngine {
           scale,
         });
       },
-      spawnPickup: (kind, x, y, value = 1, magnetized = false) => this.spawnPickup(kind, x, y, value, magnetized),
+      spawnPickup: (kind, x, y, value = 1, magnetized = false, relicId) =>
+        this.spawnPickup(kind, x, y, value, magnetized, relicId),
       showBanner: (text, tone, duration) => this.showBanner(text, tone, duration),
       emitHud: () => this.emitHud(),
       onPlayerKilled: () => {
@@ -326,7 +328,7 @@ export class GameEngine {
         return self.settings.language;
       },
       openUpgradeModal: (victoryAfter) => this.openUpgradeModal(victoryAfter),
-      equipSpecialWeapon: (weaponId) => this.equipSpecialWeapon(weaponId),
+      equipOffhandRelic: (relicId) => this.equipOffhandRelic(relicId),
       applyNamedUpgrade: (id) => this.applyNamedUpgrade(id),
       spawnFloatingText: this.combatCtx.spawnFloatingText,
       showBanner: (text, tone, duration) => this.showBanner(text, tone, duration),
@@ -350,9 +352,6 @@ export class GameEngine {
       onReloadComplete: () => {
         this.audio.playReload(false);
         this.emitHud();
-      },
-      onRailgunChargeStart: () => {
-        this.audio.playSniperCharge();
       },
     };
 
@@ -408,6 +407,9 @@ export class GameEngine {
         this.particles.ring(x, y, COLORS.BOSS, 24, 0.4);
       },
       onBossHazardPulse: (bx, by) => {
+        if (this.floorNumber === 2 || this.enemies.some((en) => en.kind === 'boss' && en.bossId === 'ibera_lord')) {
+          return;
+        }
         if (this.currentRoom.hazards.length >= 3) return;
         const isLaser = Math.random() < 0.5;
         const vertical = Math.random() < 0.5;
@@ -447,8 +449,7 @@ export class GameEngine {
       },
       onToggleMute: () => this.toggleMute(),
       onTogglePause: () => this.togglePause(),
-      onSwitchWeapon: (delta) => this.switchWeapon(delta),
-      onSelectWeaponSlot: (slot) => this.selectWeaponSlot(slot),
+      onUseOffhand: () => this.useOffhand(),
       onReload: () => this.reloadWeapon(),
       onInteract: () => {
         this.interactionState.interactPressed = true;
@@ -643,10 +644,7 @@ export class GameEngine {
       }
       this.player.shards = floor === 2 ? 16 : 28;
       this.player.shield = floor === 2 ? 1 : 2;
-      if (floor === 3) {
-        const res = equipOrReplaceSpecialWeapon(this.player.weapons, 'plasma_smg');
-        this.player.weapons = res.weapons;
-      }
+      this.player.offhandRelic = floor === 3 ? 'immortality_totem' : 'emp_pulse';
     }
 
     this.syncSharedContexts();
@@ -713,25 +711,16 @@ export class GameEngine {
     this.emitHud();
   }
 
-  public switchWeapon(delta: number): void {
-    if (this.phase !== 'playing' || this.player.weapons.length <= 1) return;
-    const nextIdx = cycleWeaponIndex(this.player.activeWeaponIndex, this.player.weapons.length, delta);
-    this.selectWeaponSlot(nextIdx);
-  }
-
-  public selectWeaponSlot(slotIndex: number): void {
-    if (this.phase !== 'playing') return;
-    if (slotIndex < 0 || slotIndex >= this.player.weapons.length) return;
-    if (slotIndex !== this.player.activeWeaponIndex) {
-      this.player.activeWeaponIndex = slotIndex;
-      this.player.fireCooldown = Math.min(this.player.fireCooldown, 0.12);
-      this.player.reloadTimer = 0;
-      this.player.reloadDuration = 0;
-      this.player.activeReloadLocked = false;
-      this.player.chargeTimer = 0;
-      this.audio.playWeaponSwitch();
-      this.emitHud();
+  public useOffhand(): void {
+    if (
+      this.phase !== 'playing' ||
+      this.pendingEndPhase !== null ||
+      this.pendingFloorAdvance ||
+      this.floorTransitionState
+    ) {
+      return;
     }
+    useOffhandRelic(this.combatCtx);
   }
 
   public reloadWeapon(): void {
@@ -922,20 +911,14 @@ export class GameEngine {
     this.showBanner(locUpgrade.name.toUpperCase(), 'gold', 1.7);
   }
 
-  private equipSpecialWeapon(weaponId: WeaponId): void {
-    const res = equipOrReplaceSpecialWeapon(this.player.weapons, weaponId);
-    this.player.weapons = res.weapons;
-    this.player.activeWeaponIndex = res.activeIndex;
-    const equipped = this.player.weapons[res.activeIndex];
-    if (equipped) {
-      scaleSpecialWeaponForFloor(equipped, this.floorNumber);
-    }
-    const def = WEAPON_CATALOG[weaponId];
-    this.audio.playUpgradePickup();
-    this.particles.ring(this.player.x, this.player.y, def.accent, 18, 0.45);
-    this.particles.burst(this.player.x, this.player.y, def.accent, 16, 70, 210, 2.5, 5.5, 0.2, 0.45);
-    const locWpn = getLocalizedWeapon(weaponId, this.settings.language);
-    this.showBanner(locWpn.name.toUpperCase(), 'gold', 1.8);
+  private equipOffhandRelic(relicId: OffhandRelicId): void {
+    const def = OFFHAND_RELIC_CATALOG[relicId];
+    this.player.offhandRelic = relicId;
+    this.audio.playRelicPickup();
+    this.particles.ring(this.player.x, this.player.y, def.accent, 20, 0.45);
+    this.particles.burst(this.player.x, this.player.y, def.glowColor, 14, 60, 190, 2.5, 5, 0.2, 0.42, 'diamond');
+    const locRelic = getLocalizedRelic(relicId, this.settings.language);
+    this.showBanner(locRelic.name.toUpperCase(), 'gold', 1.8);
     this.emitHud();
   }
 
@@ -1006,7 +989,7 @@ export class GameEngine {
     this.interactionState.interactPressed = true;
   }
 
-  public triggerSwitchWeapon(delta = 1): void {
+  public triggerUseOffhand(): void {
     if (
       this.phase !== 'playing' ||
       this.pendingEndPhase !== null ||
@@ -1016,7 +999,7 @@ export class GameEngine {
       return;
     }
     this.audio.unlock();
-    this.switchWeapon(delta);
+    this.useOffhand();
   }
 
   public triggerPause(): void {
@@ -1051,7 +1034,14 @@ export class GameEngine {
     this.bannerTimer = duration;
   }
 
-  private spawnPickup(kind: PickupEntity['kind'], x: number, y: number, value = 1, magnetized = false): void {
+  private spawnPickup(
+    kind: PickupEntity['kind'],
+    x: number,
+    y: number,
+    value = 1,
+    magnetized = false,
+    relicId?: OffhandRelicId
+  ): void {
     const ang = Math.random() * Math.PI * 2;
     const spd = 70 + Math.random() * 115;
     this.currentRoom.pickups.push({
@@ -1062,6 +1052,7 @@ export class GameEngine {
       vx: Math.cos(ang) * spd,
       vy: Math.sin(ang) * spd,
       value,
+      relicId,
       magnetized,
       age: 0,
     });
@@ -1193,7 +1184,6 @@ export class GameEngine {
       this.playerInput.firing = this.input.mouseDown || this.input.consumeFireBuffered();
     }
 
-    this.player.chargeDuration = getRailgunChargeDuration(this.player.stats, this.floorNumber);
     updatePlayer(
       this.player,
       this.playerInput,
@@ -1351,9 +1341,6 @@ export class GameEngine {
     this.runStats.totalCombatRooms += newCombatRooms;
     this.interactionState.floorSeed = nextSeed;
     this.interactionState.floorNumber = this.floorNumber;
-    for (let i = 0; i < this.player.weapons.length; i++) {
-      scaleSpecialWeaponForFloor(this.player.weapons[i], this.floorNumber);
-    }
 
     this.syncSharedContexts();
     this.resetRoomEntities(WORLD.ROOM_WIDTH / 2, WORLD.ROOM_HEIGHT / 2, 1.1, 0.45);
@@ -1469,18 +1456,9 @@ export class GameEngine {
 
     const shakeScale = this.settings.screenShakeScale;
     const shakeMag = computeScaledShake(this.trauma, shakeScale);
-    const activeWeapon = this.player.weapons[this.player.activeWeaponIndex] ?? this.player.weapons[0];
-    const activeDef = WEAPON_CATALOG[activeWeapon.id];
-    const baseSpread =
-      activeWeapon.id === 'scatter_blaster'
-        ? 0.45
-        : activeWeapon.id === 'plasma_smg'
-          ? 0.14 + (this.player.smgSpread / 0.38) * 0.65
-          : activeWeapon.id === 'railgun'
-            ? Math.max(0.02, 0.24 - this.player.chargeTimer * 0.4)
-            : 0.1;
+    const activeDef = WEAPON_CATALOG.pulse;
     const reticleSpread = clamp(
-      baseSpread +
+      0.1 +
         Math.min(0.3, Math.max(0, this.player.stats.projectileCount - 1) * 0.12) +
         (this.player.fireCooldown > 0
           ? Math.min(0.25, (this.player.fireCooldown / Math.max(0.08, activeDef.cooldown)) * 0.22)
