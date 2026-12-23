@@ -1,9 +1,10 @@
-import type { HudSnapshot, FloorNumber, FloorTheme, MinimapRoomCell, WeaponHudSlot } from '../game/types';
+import type { HudSnapshot, FloorNumber, FloorTheme, MinimapRoomCell, OffhandHudSlot, WeaponHudSlot } from '../game/types';
 import { getLocalizedFloor, getLocalizedRoomLabel, getStrings } from '../game/i18n';
 import { formatKeyCode, GameSettings, Language, MinimapSize } from '../game/settings';
 import {
   HeartSocketIcon,
   PauseIcon,
+  RelicIcon,
   ShardIcon,
   ShieldSocketIcon,
   SoundIcon,
@@ -17,7 +18,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onTogglePause: () => void;
   onTeleportRoom: (roomKey: string) => void;
-  onSelectWeapon: (slotIndex: number) => void;
+  onUseOffhand: () => void;
   onToggleDamageNumbers?: () => void;
   onToggleMinimap?: () => void;
 }
@@ -266,18 +267,24 @@ function Minimap({
 
 function WeaponDock({
   weapons,
-  onSelectWeapon,
+  offhandRelic,
+  aegisActiveRemaining,
+  useOffhandKey,
+  onUseOffhand,
   language,
   compact = false,
 }: {
   weapons: WeaponHudSlot[];
-  onSelectWeapon: (slotIndex: number) => void;
+  offhandRelic: OffhandHudSlot | null;
+  aegisActiveRemaining: number;
+  useOffhandKey: string;
+  onUseOffhand: () => void;
   language: 'es' | 'en';
   compact?: boolean;
 }) {
   const strings = getStrings(language).hud;
   const slot1 = weapons[0];
-  const slot2 = weapons[1] ?? null;
+  const offhandKeyLabel = formatKeyCode(useOffhandKey, language);
 
   return (
     <div
@@ -285,57 +292,19 @@ function WeaponDock({
       className="relative z-30 flex items-end gap-1.5 sm:gap-2 pointer-events-auto"
       aria-label={strings.weaponInventoryLabel}
     >
-      {[slot1, slot2].map((slot, idx) => {
-        if (!slot) {
-          if (compact) return null;
-          return (
-            <div
-              key={`empty-${idx}`}
-              className="cyber-hud-cluster rounded-md px-2.5 py-1.5 w-[134px] opacity-55 border-dashed border-slate-700/80"
-            >
-              <div className="text-[10px] font-mono text-slate-500">
-                [{idx + 1}] {strings.emptySlot}
-              </div>
-              <div className="mt-1.5 h-1 w-full bg-slate-800/70 rounded-[1px]" />
-            </div>
-          );
-        }
-
-        const isInfinite = slot.maxAmmo === null;
-        const magRatio = Math.max(0, Math.min(1, slot.magAmmo / slot.magSize));
-        const isMagEmpty = slot.magAmmo <= 0;
-
+      {slot1 && (() => {
+        const magRatio = Math.max(0, Math.min(1, slot1.magAmmo / slot1.magSize));
+        const isMagEmpty = slot1.magAmmo <= 0;
         return (
-          <button
-            key={`${slot.id}-${idx}`}
-            type="button"
-            tabIndex={-1}
-            data-weapon-slot={idx}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onSelectWeapon(idx);
-            }}
-            aria-label={`${slot.name}`}
-            className={`cyber-hud-cluster rounded-md text-left transition-colors cursor-pointer ${
-              compact ? 'px-2 py-1 min-w-[108px] min-h-[44px] flex flex-col justify-center' : 'px-2.5 py-1.5 min-w-[172px]'
-            } ${
-              slot.active
-                ? 'border-sky-300/90 bg-slate-900/95'
-                : 'border-slate-700/70 opacity-75 hover:opacity-100 hover:border-slate-500'
+          <div
+            data-weapon-slot={0}
+            className={`cyber-hud-cluster rounded-md text-left border-sky-300/90 bg-slate-900/95 ${
+              compact ? 'px-2 py-1 min-w-[108px] min-h-[44px] flex flex-col justify-center' : 'px-2.5 py-1.5 min-w-[178px]'
             }`}
           >
             <div className="flex items-center justify-between gap-1.5 sm:gap-2">
               <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-                {!compact && (
-                  <span
-                    className={`text-[10px] font-mono ${
-                      slot.active ? 'text-sky-300 font-bold' : 'text-slate-500'
-                    }`}
-                  >
-                    [{idx + 1}]
-                  </span>
-                )}
-                {slot.empowered && (
+                {slot1.empowered && (
                   <span
                     className="text-amber-400"
                     aria-hidden="true"
@@ -344,21 +313,21 @@ function WeaponDock({
                     ✦
                   </span>
                 )}
-                <WeaponIcon id={slot.id} color={slot.accent} className="w-4 h-4 shrink-0" />
+                <WeaponIcon id={slot1.id} color={slot1.accent} className="w-4 h-4 shrink-0" />
                 <span className={`${compact ? 'text-[10px] max-w-[66px]' : 'text-[11px]'} font-mono font-semibold text-slate-100 truncate`}>
-                  {slot.name}
+                  {slot1.name}
                 </span>
               </div>
               <div className="flex items-baseline gap-1 text-right shrink-0">
                 <span
                   className="text-[11px] font-mono tabular-nums font-bold"
-                  style={{ color: isMagEmpty ? '#fb7185' : slot.accent }}
+                  style={{ color: isMagEmpty ? '#fb7185' : slot1.accent }}
                 >
-                  {slot.magAmmo}/{slot.magSize}
+                  {slot1.magAmmo}/{slot1.magSize}
                 </span>
                 {!compact && (
                   <span className="text-[10px] font-mono tabular-nums text-slate-400">
-                    · {isInfinite ? '∞' : `${slot.ammo ?? 0}/${slot.maxAmmo}`}
+                    · ∞
                   </span>
                 )}
               </div>
@@ -368,19 +337,80 @@ function WeaponDock({
               <div
                 className="h-full origin-left transition-transform duration-100"
                 style={{
-                  backgroundColor: isMagEmpty ? '#fb7185' : slot.accent,
+                  backgroundColor: isMagEmpty ? '#fb7185' : slot1.accent,
                   transform: `scaleX(${magRatio})`,
                 }}
               />
             </div>
-          </button>
+          </div>
         );
-      })}
+      })()}
 
-      {!compact && weapons.length > 1 && (
-        <span className="hidden sm:inline-block pb-1 text-[10px] font-mono text-slate-400 hud-text-shadow">
-          [Q/E]
-        </span>
+      {offhandRelic ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          data-testid="hud-offhand-slot"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onUseOffhand();
+          }}
+          aria-label={offhandRelic.name}
+          className={`cyber-hud-cluster rounded-md text-left transition-colors cursor-pointer bg-slate-900/95 ${
+            compact ? 'px-2 py-1 min-w-[92px] min-h-[44px] flex flex-col justify-center' : 'px-2.5 py-1.5 min-w-[168px]'
+          }`}
+          style={{
+            borderColor: `${offhandRelic.accent}cc`,
+            boxShadow: `0 0 12px ${offhandRelic.accent}24`,
+          }}
+        >
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {!compact && (
+                <span
+                  className="text-[10px] font-mono font-bold shrink-0"
+                  style={{ color: offhandRelic.accent }}
+                >
+                  {offhandRelic.mode === 'passive_auto' ? strings.autoBadge : `[${offhandKeyLabel}]`}
+                </span>
+              )}
+              <RelicIcon id={offhandRelic.id} color={offhandRelic.accent} className="w-4 h-4 shrink-0" />
+              <span className={`${compact ? 'text-[10px] max-w-[60px]' : 'text-[11px]'} font-mono font-semibold text-slate-100 truncate`}>
+                {offhandRelic.name}
+              </span>
+            </div>
+            {offhandRelic.mode === 'passive_auto' && compact && (
+              <span className="text-[9px] font-mono font-bold px-1 rounded bg-amber-500/20 text-amber-300 border border-amber-400/50">
+                {strings.autoBadge}
+              </span>
+            )}
+          </div>
+          <div className="mt-1 h-1 w-full bg-slate-800 rounded-[1px] overflow-hidden">
+            <div
+              className="h-full w-full"
+              style={{ backgroundColor: offhandRelic.accent }}
+            />
+          </div>
+        </button>
+      ) : !compact ? (
+        <div
+          data-testid="hud-offhand-slot"
+          className="cyber-hud-cluster rounded-md px-2.5 py-1.5 min-w-[144px] opacity-55 border-dashed border-slate-700/80"
+        >
+          <div className="text-[10px] font-mono text-slate-500 truncate">
+            [{offhandKeyLabel}] {strings.offhandLabel}: {strings.emptySlot}
+          </div>
+          <div className="mt-1.5 h-1 w-full bg-slate-800/70 rounded-[1px]" />
+        </div>
+      ) : null}
+
+      {aegisActiveRemaining > 0 && (
+        <div
+          data-testid="hud-aegis-badge"
+          className="cyber-hud-cluster rounded-md px-2 py-1 border-cyan-300/85 bg-cyan-950/75 text-[10px] font-mono font-bold text-cyan-200 tabular-nums"
+        >
+          {strings.aegisActiveLabel} {aegisActiveRemaining.toFixed(1)}s
+        </div>
       )}
     </div>
   );
@@ -392,7 +422,7 @@ export function GameHud({
   onToggleMute,
   onTogglePause,
   onTeleportRoom,
-  onSelectWeapon,
+  onUseOffhand,
   onToggleDamageNumbers,
   onToggleMinimap,
 }: GameHudProps) {
@@ -748,7 +778,10 @@ export function GameHud({
       >
         <WeaponDock
           weapons={hud.weapons}
-          onSelectWeapon={onSelectWeapon}
+          offhandRelic={hud.offhandRelic}
+          aegisActiveRemaining={hud.aegisActiveRemaining}
+          useOffhandKey={hud.settings.keybinds.useOffhand}
+          onUseOffhand={onUseOffhand}
           language={hud.settings.language}
           compact={touchUiActive}
         />

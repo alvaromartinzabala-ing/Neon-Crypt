@@ -1,10 +1,11 @@
-import { BossId, EnemyKind, WeaponId } from './types';
+import { BossId, EnemyKind, OffhandRelicId, WeaponId } from './types';
 
 export type SpriteEntityKey =
   | 'player'
   | Exclude<EnemyKind, 'boss'>
   | BossId
-  | `weapon:${WeaponId}`;
+  | `weapon:${WeaponId}`
+  | `relic:${OffhandRelicId}`;
 
 export interface SpriteSpec {
   key: SpriteEntityKey;
@@ -40,15 +41,13 @@ export const ALL_SPRITE_ENEMY_KINDS: readonly Exclude<EnemyKind, 'boss'>[] = [
 
 export const ALL_SPRITE_BOSS_IDS: readonly BossId[] = ['warden', 'ibera_lord', 'nameless'];
 
-export const ALL_SPRITE_WEAPON_IDS: readonly WeaponId[] = [
-  'pulse',
-  'scatter_blaster',
-  'railgun',
-  'plasma_smg',
-  'plasma_launcher',
-  'ricochet_disc',
-  'arc_cannon',
-  'sonic_wave',
+export const ALL_SPRITE_WEAPON_IDS: readonly WeaponId[] = ['pulse'];
+
+export const ALL_SPRITE_RELIC_IDS: readonly OffhandRelicId[] = [
+  'healing_potion',
+  'aegis_core',
+  'immortality_totem',
+  'emp_pulse',
 ];
 
 export const PLAYER_SPRITE_FRAME_COUNT = 4;
@@ -72,13 +71,10 @@ const SPRITE_SPECS: Record<SpriteEntityKey, SpriteSpec> = {
   ibera_lord: { key: 'ibera_lord', width: 132, height: 132, frameCount: 2, fps: 4 },
   nameless: { key: 'nameless', width: 136, height: 136, frameCount: 2, fps: 3.6 },
   'weapon:pulse': { key: 'weapon:pulse', width: 64, height: 32, frameCount: 1, fps: 1 },
-  'weapon:scatter_blaster': { key: 'weapon:scatter_blaster', width: 64, height: 32, frameCount: 1, fps: 1 },
-  'weapon:railgun': { key: 'weapon:railgun', width: 80, height: 32, frameCount: 1, fps: 1 },
-  'weapon:plasma_smg': { key: 'weapon:plasma_smg', width: 60, height: 32, frameCount: 1, fps: 1 },
-  'weapon:plasma_launcher': { key: 'weapon:plasma_launcher', width: 72, height: 36, frameCount: 1, fps: 1 },
-  'weapon:ricochet_disc': { key: 'weapon:ricochet_disc', width: 64, height: 36, frameCount: 1, fps: 1 },
-  'weapon:arc_cannon': { key: 'weapon:arc_cannon', width: 72, height: 36, frameCount: 1, fps: 1 },
-  'weapon:sonic_wave': { key: 'weapon:sonic_wave', width: 68, height: 36, frameCount: 1, fps: 1 },
+  'relic:healing_potion': { key: 'relic:healing_potion', width: 48, height: 48, frameCount: 1, fps: 1 },
+  'relic:aegis_core': { key: 'relic:aegis_core', width: 48, height: 48, frameCount: 1, fps: 1 },
+  'relic:immortality_totem': { key: 'relic:immortality_totem', width: 48, height: 48, frameCount: 1, fps: 1 },
+  'relic:emp_pulse': { key: 'relic:emp_pulse', width: 48, height: 48, frameCount: 1, fps: 1 },
 };
 
 export function getAllSpriteKeys(): readonly SpriteEntityKey[] {
@@ -282,7 +278,7 @@ function bakePlayer(
 function bakeWeapon(
   b: CanvasRenderingContext2D,
   e: CanvasRenderingContext2D,
-  id: WeaponId,
+  _id: WeaponId,
   _w: number,
   h: number
 ): void {
@@ -293,149 +289,175 @@ function bakeWeapon(
   b.lineCap = 'round';
   b.lineJoin = 'round';
 
-  if (id === 'pulse') {
+  b.fillStyle = '#1e293b';
+  roundRectPath(b, ox, cy - 5, 36, 10, 2);
+  b.fill();
+  b.stroke();
+  b.fillStyle = '#334155';
+  b.fillRect(ox + 26, cy - 4, 14, 8);
+  b.strokeRect(ox + 26, cy - 4, 14, 8);
+  b.fillStyle = '#0f172a';
+  b.fillRect(ox + 8, cy + 4, 7, 7);
+  e.fillStyle = '#38bdf8';
+  e.fillRect(ox + 6, cy - 2, 18, 3.2);
+  e.fillStyle = '#e0f2fe';
+  e.fillRect(ox + 38, cy - 2.5, 4, 5);
+}
+
+function bakeRelic(
+  b: CanvasRenderingContext2D,
+  e: CanvasRenderingContext2D,
+  id: OffhandRelicId,
+  cx: number,
+  cy: number
+): void {
+  b.strokeStyle = INK;
+  b.lineWidth = 2.4;
+  b.lineJoin = 'round';
+  b.lineCap = 'round';
+
+  if (id === 'healing_potion') {
+    // Glass flask with cork stopper and crimson plasma liquid
+    b.fillStyle = '#92400e';
+    roundRectPath(b, cx - 5, cy - 19, 10, 6, 2);
+    b.fill();
+    b.stroke();
     b.fillStyle = '#1e293b';
-    roundRectPath(b, ox, cy - 5, 36, 10, 2);
+    b.fillRect(cx - 6, cy - 13, 12, 5);
+    b.strokeRect(cx - 6, cy - 13, 12, 5);
+    const bulb = b.createRadialGradient(cx - 4, cy + 2, 2, cx, cy + 4, 16);
+    bulb.addColorStop(0, '#9f1239');
+    bulb.addColorStop(1, '#4c0519');
+    b.fillStyle = bulb;
+    b.beginPath();
+    b.arc(cx, cy + 5, 13.5, 0, Math.PI * 2);
     b.fill();
     b.stroke();
-    b.fillStyle = '#334155';
-    b.fillRect(ox + 26, cy - 4, 14, 8);
-    b.strokeRect(ox + 26, cy - 4, 14, 8);
-    b.fillStyle = '#0f172a';
-    b.fillRect(ox + 8, cy + 4, 7, 7);
-    e.fillStyle = '#38bdf8';
-    e.fillRect(ox + 6, cy - 2, 18, 3.2);
-    e.fillStyle = '#e0f2fe';
-    e.fillRect(ox + 38, cy - 2.5, 4, 5);
-  } else if (id === 'scatter_blaster') {
-    b.fillStyle = '#292524';
-    roundRectPath(b, ox, cy - 7, 22, 14, 2);
-    b.fill();
-    b.stroke();
-    b.fillStyle = '#475569';
-    b.fillRect(ox + 18, cy - 6.5, 22, 5.5);
-    b.strokeRect(ox + 18, cy - 6.5, 22, 5.5);
-    b.fillRect(ox + 18, cy + 1, 22, 5.5);
-    b.strokeRect(ox + 18, cy + 1, 22, 5.5);
-    e.fillStyle = '#fb923c';
-    e.fillRect(ox + 8, cy - 3.5, 8, 7);
-    e.fillStyle = '#fed7aa';
-    e.fillRect(ox + 23, cy - 4.5, 3, 2);
-    e.fillRect(ox + 23, cy + 2.5, 3, 2);
-  } else if (id === 'railgun') {
-    b.fillStyle = '#1e293b';
-    roundRectPath(b, ox, cy - 6, 20, 12, 2);
-    b.fill();
-    b.stroke();
-    b.fillStyle = '#334155';
-    b.fillRect(ox + 18, cy - 6.5, 44, 4);
-    b.strokeRect(ox + 18, cy - 6.5, 44, 4);
-    b.fillRect(ox + 18, cy + 2.5, 44, 4);
-    b.strokeRect(ox + 18, cy + 2.5, 44, 4);
-    e.fillStyle = '#22d3ee';
-    e.fillRect(ox + 16, cy - 2, 46, 4);
-    e.fillStyle = '#e0f2fe';
-    e.fillRect(ox + 22, cy - 0.8, 38, 1.6);
-  } else if (id === 'plasma_smg') {
-    b.fillStyle = '#1e293b';
-    roundRectPath(b, ox, cy - 5.5, 30, 11, 2.5);
-    b.fill();
-    b.stroke();
-    b.fillStyle = '#0f172a';
-    b.fillRect(ox + 12, cy + 4, 8, 9);
-    b.strokeRect(ox + 12, cy + 4, 8, 9);
-    b.fillStyle = '#334155';
-    b.fillRect(ox + 28, cy - 3.5, 10, 7);
-    b.strokeRect(ox + 28, cy - 3.5, 10, 7);
-    e.fillStyle = '#34d399';
-    e.fillRect(ox + 5, cy - 2, 20, 3);
-    e.fillRect(ox + 13.5, cy + 6, 5, 5);
-  } else if (id === 'plasma_launcher') {
-    b.fillStyle = '#2e1065';
-    roundRectPath(b, ox, cy - 8.5, 44, 17, 4);
-    b.fill();
-    b.stroke();
-    b.fillStyle = '#475569';
-    b.fillRect(ox + 38, cy - 9.5, 10, 19);
-    b.strokeRect(ox + 38, cy - 9.5, 10, 19);
-    e.fillStyle = '#e879f9';
+
+    e.fillStyle = '#fb7185';
     e.beginPath();
-    e.arc(ox + 20, cy, 5.5, 0, Math.PI * 2);
+    e.arc(cx, cy + 6, 9.5, 0, Math.PI * 2);
     e.fill();
-    e.fillStyle = '#fae8ff';
-    e.beginPath();
-    e.arc(ox + 20, cy, 2.6, 0, Math.PI * 2);
-    e.fill();
-  } else if (id === 'ricochet_disc') {
-    b.fillStyle = '#1e293b';
-    roundRectPath(b, ox, cy - 6, 22, 12, 2);
-    b.fill();
-    b.stroke();
-    b.fillStyle = '#334155';
-    b.fillRect(ox + 20, cy - 8.5, 16, 4);
-    b.strokeRect(ox + 20, cy - 8.5, 16, 4);
-    b.fillRect(ox + 20, cy + 4.5, 16, 4);
-    b.strokeRect(ox + 20, cy + 4.5, 16, 4);
-    e.strokeStyle = '#2dd4bf';
-    e.lineWidth = 2.6;
-    e.beginPath();
-    e.arc(ox + 32, cy, 6.2, 0, Math.PI * 2);
-    e.stroke();
-    e.fillStyle = '#ccfbf1';
-    e.beginPath();
-    e.arc(ox + 32, cy, 2.3, 0, Math.PI * 2);
-    e.fill();
-  } else if (id === 'arc_cannon') {
-    b.fillStyle = '#1e293b';
-    roundRectPath(b, ox, cy - 6, 26, 12, 2.5);
-    b.fill();
-    b.stroke();
-    // Tesla coil rings
-    b.fillStyle = '#64748b';
-    for (let r = 0; r < 3; r++) {
-      b.fillRect(ox + 26 + r * 7, cy - 8.5 + r * 1, 4.5, 17 - r * 2);
-      b.strokeRect(ox + 26 + r * 7, cy - 8.5 + r * 1, 4.5, 17 - r * 2);
-    }
-    e.fillStyle = '#facc15';
-    e.beginPath();
-    e.arc(ox + 49, cy, 4.2, 0, Math.PI * 2);
-    e.fill();
-    e.strokeStyle = '#fef08a';
-    e.lineWidth = 1.8;
-    e.beginPath();
-    e.moveTo(ox + 18, cy);
-    e.lineTo(ox + 31, cy - 3);
-    e.lineTo(ox + 39, cy + 3);
-    e.lineTo(ox + 48, cy);
-    e.stroke();
-  } else {
-    // sonic_wave parabolic emitter
-    b.fillStyle = '#1e293b';
-    roundRectPath(b, ox, cy - 5.5, 24, 11, 2.5);
-    b.fill();
-    b.stroke();
-    b.fillStyle = '#334155';
+    e.fillStyle = '#ffe4e6';
+    e.fillRect(cx - 1.8, cy + 1, 3.6, 10);
+    e.fillRect(cx - 5, cy + 4.2, 10, 3.6);
+  } else if (id === 'aegis_core') {
+    // Hexagonal cyan hard-light shield generator core
+    const grad = b.createLinearGradient(cx - 15, cy - 16, cx + 15, cy + 16);
+    grad.addColorStop(0, '#0284c7');
+    grad.addColorStop(0.55, '#0f172a');
+    grad.addColorStop(1, '#082f49');
+    b.fillStyle = grad;
     poly(b, [
-      [ox + 22, cy - 4],
-      [ox + 40, cy - 12],
-      [ox + 44, cy - 9],
-      [ox + 34, cy],
-      [ox + 44, cy + 9],
-      [ox + 40, cy + 12],
-      [ox + 22, cy + 4],
+      [cx, cy - 18],
+      [cx + 15, cy - 10],
+      [cx + 13, cy + 7],
+      [cx, cy + 19],
+      [cx - 13, cy + 7],
+      [cx - 15, cy - 10],
     ]);
     b.fill();
     b.stroke();
-    e.strokeStyle = '#818cf8';
+
+    e.strokeStyle = '#38bdf8';
+    e.lineWidth = 2.6;
+    poly(e, [
+      [cx, cy - 11],
+      [cx + 8, cy - 5],
+      [cx + 7, cy + 4],
+      [cx, cy + 11],
+      [cx - 7, cy + 4],
+      [cx - 8, cy - 5],
+    ]);
+    e.stroke();
+    e.fillStyle = '#e0f2fe';
+    e.beginPath();
+    e.arc(cx, cy - 1, 4.2, 0, Math.PI * 2);
+    e.fill();
+  } else if (id === 'immortality_totem') {
+    // Golden winged relic totem with radiant emerald/gold core
+    const goldGrad = b.createLinearGradient(cx - 14, cy - 18, cx + 14, cy + 18);
+    goldGrad.addColorStop(0, '#fde68a');
+    goldGrad.addColorStop(0.5, '#d97706');
+    goldGrad.addColorStop(1, '#78350f');
+    b.fillStyle = goldGrad;
+    // Outstretched wing arms
+    poly(b, [
+      [cx - 19, cy - 6],
+      [cx - 7, cy - 2],
+      [cx - 9, cy + 5],
+      [cx - 17, cy + 1],
+    ]);
+    b.fill();
+    b.stroke();
+    poly(b, [
+      [cx + 19, cy - 6],
+      [cx + 7, cy - 2],
+      [cx + 9, cy + 5],
+      [cx + 17, cy + 1],
+    ]);
+    b.fill();
+    b.stroke();
+    // Central idol torso & crown
+    poly(b, [
+      [cx, cy - 19],
+      [cx + 9, cy - 12],
+      [cx + 7, cy + 14],
+      [cx, cy + 19],
+      [cx - 7, cy + 14],
+      [cx - 9, cy - 12],
+    ]);
+    b.fill();
+    b.stroke();
+
+    e.fillStyle = '#fef08a';
+    e.beginPath();
+    e.arc(cx, cy - 7, 3.6, 0, Math.PI * 2);
+    e.fill();
+    e.fillStyle = '#34d399';
+    e.fillRect(cx - 4.5, cy - 11, 2.8, 2.8);
+    e.fillRect(cx + 1.7, cy - 11, 2.8, 2.8);
+    e.fillStyle = '#fef9c3';
+    poly(e, [
+      [cx, cy - 1],
+      [cx + 4.5, cy + 5],
+      [cx, cy + 11],
+      [cx - 4.5, cy + 5],
+    ]);
+    e.fill();
+  } else {
+    // emp_pulse: violet capacitor grenade/coil emitter
+    b.fillStyle = '#2e1065';
+    b.beginPath();
+    b.arc(cx, cy, 13.5, 0, Math.PI * 2);
+    b.fill();
+    b.stroke();
+    // Side coil fins
+    b.fillStyle = '#64748b';
+    b.fillRect(cx - 18, cy - 4, 6, 8);
+    b.strokeRect(cx - 18, cy - 4, 6, 8);
+    b.fillRect(cx + 12, cy - 4, 6, 8);
+    b.strokeRect(cx + 12, cy - 4, 6, 8);
+    b.fillRect(cx - 4, cy - 18, 8, 6);
+    b.strokeRect(cx - 4, cy - 18, 8, 6);
+    b.fillRect(cx - 4, cy + 12, 8, 6);
+    b.strokeRect(cx - 4, cy + 12, 8, 6);
+
+    e.strokeStyle = '#d946ef';
     e.lineWidth = 2.4;
     e.beginPath();
-    e.arc(ox + 34, cy, 7.5, -Math.PI * 0.42, Math.PI * 0.42);
+    e.arc(cx, cy, 8.5, 0, Math.PI * 2);
     e.stroke();
-    e.strokeStyle = '#c7d2fe';
-    e.lineWidth = 1.6;
-    e.beginPath();
-    e.arc(ox + 34, cy, 4.2, -Math.PI * 0.45, Math.PI * 0.45);
-    e.stroke();
+    e.fillStyle = '#f5d0fe';
+    poly(e, [
+      [cx + 2, cy - 6],
+      [cx - 4, cy + 1],
+      [cx, cy + 1],
+      [cx - 2, cy + 6],
+      [cx + 4, cy - 1],
+      [cx, cy - 1],
+    ]);
+    e.fill();
   }
 }
 
@@ -1171,6 +1193,8 @@ export function getSpriteFrameAsset(
     bakePlayer(bctx, ectx, cx, cy, safeFrame);
   } else if (key.startsWith('weapon:')) {
     bakeWeapon(bctx, ectx, key.slice(7) as WeaponId, spec.width, spec.height);
+  } else if (key.startsWith('relic:')) {
+    bakeRelic(bctx, ectx, key.slice(6) as OffhandRelicId, cx, cy);
   } else if (key === 'warden' || key === 'ibera_lord' || key === 'nameless') {
     bakeBoss(bctx, ectx, key, cx, cy, safeFrame);
   } else {

@@ -228,9 +228,12 @@ export function createPlayer(): PlayerEntity {
     reloadWindowStart: 0.46,
     reloadWindowEnd: 0.7,
     activeReloadLocked: false,
-    chargeTimer: 0,
-    chargeDuration: 0.22,
-    smgSpread: 0,
+    offhandRelic: null,
+    aegisTimer: 0,
+    aegisHitCooldown: 0,
+    totemFlashTimer: 0,
+    empWaveTimer: 0,
+    offhandFeedbackCooldown: 0,
   };
 }
 
@@ -249,7 +252,6 @@ export interface PlayerUpdateCallbacks {
   onFire: () => void;
   onReloadComplete?: () => void;
   onReloadStart?: () => void;
-  onRailgunChargeStart?: () => void;
 }
 
 export function startPlayerReload(player: PlayerEntity): boolean {
@@ -265,7 +267,6 @@ export function startPlayerReload(player: PlayerEntity): boolean {
   player.reloadWindowStart = 0.46;
   player.reloadWindowEnd = 0.7;
   player.activeReloadLocked = false;
-  player.chargeTimer = 0;
   return true;
 }
 
@@ -310,6 +311,13 @@ export function updatePlayer(
   if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - dt);
   if (player.recoilOffset > 0) player.recoilOffset = Math.max(0, player.recoilOffset - dt * 28);
   if (player.muzzleFlash > 0) player.muzzleFlash = Math.max(0, player.muzzleFlash - dt);
+  if (player.aegisTimer > 0) player.aegisTimer = Math.max(0, player.aegisTimer - dt);
+  if (player.aegisHitCooldown > 0) player.aegisHitCooldown = Math.max(0, player.aegisHitCooldown - dt);
+  if (player.totemFlashTimer > 0) player.totemFlashTimer = Math.max(0, player.totemFlashTimer - dt);
+  if (player.empWaveTimer > 0) player.empWaveTimer = Math.max(0, player.empWaveTimer - dt);
+  if (player.offhandFeedbackCooldown > 0) {
+    player.offhandFeedbackCooldown = Math.max(0, player.offhandFeedbackCooldown - dt);
+  }
 
   if (player.reloadTimer > 0) {
     player.reloadTimer = Math.max(0, player.reloadTimer - dt);
@@ -323,11 +331,6 @@ export function updatePlayer(
       player.activeReloadLocked = false;
       callbacks.onReloadComplete?.();
     }
-  }
-
-  const activeWeapon = player.weapons[player.activeWeaponIndex];
-  if (!input.firing || !activeWeapon || activeWeapon.id !== 'plasma_smg') {
-    player.smgSpread = Math.max(0, player.smgSpread - dt * 0.85);
   }
 
   // Compact active afterimages in-place without allocating a new array
@@ -430,25 +433,8 @@ export function updatePlayer(
     return;
   }
 
-  if (player.reloadTimer <= 0 && player.dashTimer <= 0) {
-    if (activeWeapon && activeWeapon.id === 'railgun' && activeWeapon.magAmmo > 0) {
-      if (input.firing && player.fireCooldown <= 0) {
-        if (player.chargeTimer <= 0) {
-          callbacks.onRailgunChargeStart?.();
-        }
-        player.chargeTimer += dt;
-        if (player.chargeTimer >= player.chargeDuration) {
-          callbacks.onFire();
-          player.chargeTimer = 0;
-        }
-      } else if (!input.firing) {
-        player.chargeTimer = 0;
-      }
-    } else if (input.firing && player.fireCooldown <= 0) {
-      callbacks.onFire();
-    }
-  } else if (!input.firing) {
-    player.chargeTimer = 0;
+  if (player.reloadTimer <= 0 && player.dashTimer <= 0 && input.firing && player.fireCooldown <= 0) {
+    callbacks.onFire();
   }
 }
 

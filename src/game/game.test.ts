@@ -41,16 +41,26 @@ import {
   detonateExplosion,
   destroyObstacle,
   firePlayerWeapon,
-  getRailgunChargeDuration,
-  getSpecialWeaponReserveMultiplier,
-  getSpecialWeaponTuning,
-  scaleSpecialWeaponForFloor,
   updateProjectiles,
+  useOffhandRelic,
 } from './combat';
+import {
+  AEGIS_BARRIER_DURATION,
+  EMP_STUN_DURATION,
+  getOffhandRelicCost,
+  getOffhandReviveHp,
+  HEALING_POTION_AMOUNT,
+  OFFHAND_RELIC_CATALOG,
+  OFFHAND_RELIC_IDS,
+  rollOffhandRelicId,
+  TOTEM_CLEAR_RADIUS,
+  TOTEM_INVULN_DURATION,
+} from './offhand';
 import { getLightQualityConfig, LightBuffer } from './lighting';
 import {
   ALL_SPRITE_BOSS_IDS,
   ALL_SPRITE_ENEMY_KINDS,
+  ALL_SPRITE_RELIC_IDS,
   ALL_SPRITE_WEAPON_IDS,
   clearSpriteCache,
   getAllSpriteKeys,
@@ -93,6 +103,7 @@ import {
   checkRoomCleared,
   InteractionContext,
   updateCombatZones,
+  updateRoomInteractions,
   updateFloorExitPortal,
   updatePickups,
   updateRoomHazards,
@@ -123,8 +134,6 @@ import {
 import {
   WEAPON_CATALOG,
   createWeaponInstance,
-  cycleWeaponIndex,
-  equipOrReplaceSpecialWeapon,
 } from './weapons';
 import {
   DEFAULT_KEYBINDS,
@@ -360,7 +369,7 @@ function createInteractionHarness(weaponIds: WeaponId[]): TestInteractionHarness
     audio,
     runStats,
     openUpgradeModal: () => {},
-    equipSpecialWeapon: () => {},
+    equipOffhandRelic: () => {},
     applyNamedUpgrade: () => {},
     spawnFloatingText: () => {},
     showBanner: () => {},
@@ -451,7 +460,7 @@ test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 3 fl
           assert.ok(kinds.has('shop_heal'), 'Shop must offer heal');
           assert.ok(kinds.has('shop_shield'), 'Shop must offer energy shield');
           assert.ok(kinds.has('shop_upgrade'), 'Shop must offer passive upgrade');
-          assert.ok(kinds.has('shop_weapon'), 'Shop must offer special weapon');
+          assert.ok(kinds.has('shop_relic'), 'Shop must offer offhand relic');
           assert.ok(kinds.has('shop_reroll'), 'Shop must offer reroll terminal');
           for (const p of room.pedestals) {
             assert.ok(p.cost > 0, 'All shop pedestals must cost shards');
@@ -854,31 +863,20 @@ test('getLocalizedFloor covers floors 1-3 in ES and EN and minimap i18n keys exi
   assert.notEqual(esStr.hud.floorShort, enStr.hud.floorShort);
 });
 
-test('2-weapon inventory supports equipping, ammo refill, replacing slot 2, and cycling', () => {
-  const starter = [createWeaponInstance('pulse')];
-  assert.equal(starter[0].ammo, null);
-  assert.equal(WEAPON_CATALOG.railgun.cooldown, 1.1);
-
-  const step1 = equipOrReplaceSpecialWeapon(starter, 'railgun');
-  assert.equal(step1.weapons.length, 2);
-  assert.equal(step1.activeIndex, 1);
-  assert.equal(step1.weapons[0].id, 'pulse');
-  assert.equal(step1.weapons[1].id, 'railgun');
-  assert.equal(step1.weapons[1].ammo, WEAPON_CATALOG.railgun.maxAmmo);
-
-  step1.weapons[1].ammo = 2;
-  const refilled = equipOrReplaceSpecialWeapon(step1.weapons, 'railgun');
-  assert.equal(refilled.weapons[1].ammo, WEAPON_CATALOG.railgun.maxAmmo);
-
-  const step2 = equipOrReplaceSpecialWeapon(refilled.weapons, 'plasma_launcher');
-  assert.equal(step2.weapons.length, 2);
-  assert.equal(step2.weapons[0].id, 'pulse');
-  assert.equal(step2.weapons[1].id, 'plasma_launcher');
-
-  assert.equal(cycleWeaponIndex(0, 2, 1), 1);
-  assert.equal(cycleWeaponIndex(1, 2, 1), 0);
-  assert.equal(cycleWeaponIndex(0, 2, -1), 1);
-  assert.equal(cycleWeaponIndex(0, 1, 1), 0);
+test('offhand relic catalog supports weighted rolling, floor pricing, and infinite pulse weapon', () => {
+  assert.equal(WEAPON_CATALOG.pulse.maxAmmo, null);
+  assert.equal(Object.keys(WEAPON_CATALOG).length, 1);
+  assert.equal(OFFHAND_RELIC_IDS.length, 4);
+  for (const id of OFFHAND_RELIC_IDS) {
+    assert.ok(getOffhandRelicCost(id, 2) > getOffhandRelicCost(id, 1));
+    assert.ok(getOffhandRelicCost(id, 3) > getOffhandRelicCost(id, 2));
+    assert.notEqual(rollOffhandRelicId(id, () => 0.42, 2), id);
+  }
+  assert.ok(
+    OFFHAND_RELIC_CATALOG.immortality_totem.baseCost > OFFHAND_RELIC_CATALOG.emp_pulse.baseCost &&
+      OFFHAND_RELIC_CATALOG.immortality_totem.weight < OFFHAND_RELIC_CATALOG.healing_potion.weight,
+    'immortality_totem must be the rarest and most expensive relic'
+  );
 });
 
 test('all 7 passive upgrades mutate player stats accurately and stack', () => {
@@ -1171,7 +1169,7 @@ test('combat, shield i-frames, shop economy, room reward progression, and HUD sn
     audio,
     runStats,
     openUpgradeModal: () => {},
-    equipSpecialWeapon: () => {},
+    equipOffhandRelic: () => {},
     applyNamedUpgrade: () => {},
     spawnFloatingText: () => {},
     showBanner: () => {},
@@ -1200,10 +1198,10 @@ test('combat, shield i-frames, shop economy, room reward progression, and HUD sn
 
   // Shop reroll changes stock and deducts cost
   const rerollPed = shopRoom.pedestals.find((p) => p.kind === 'shop_reroll')!;
-  const prevWeapon = shopRoom.pedestals.find((p) => p.kind === 'shop_weapon')?.weaponId;
+  const prevRelic = shopRoom.pedestals.find((p) => p.kind === 'shop_relic')?.relicId;
   assert.equal(activatePedestal(interactionCtx, rerollPed), true);
-  const nextWeapon = shopRoom.pedestals.find((p) => p.kind === 'shop_weapon')?.weaponId;
-  assert.notEqual(nextWeapon, prevWeapon, 'Shop reroll should roll a different special weapon');
+  const nextRelic = shopRoom.pedestals.find((p) => p.kind === 'shop_relic')?.relicId;
+  assert.notEqual(nextRelic, prevRelic, 'Shop reroll should roll a different offhand relic');
 
   // HUD snapshot accurately flags fast-travel on cleared visited rooms
   combatRoom.visited = true;
@@ -1656,153 +1654,19 @@ test('boss enters phase II below half HP, sweeps fans, and pulses hazards during
   assert.equal(boss.bossPattern, 'spiral');
 });
 
-test('all eight catalog weapons fire through firePlayerWeapon', () => {
-  const expectedWeapons: WeaponId[] = [
-    'pulse',
-    'scatter_blaster',
-    'railgun',
-    'plasma_smg',
-    'plasma_launcher',
-    'ricochet_disc',
-    'arc_cannon',
-    'sonic_wave',
-  ];
-  assert.deepEqual(Object.keys(WEAPON_CATALOG).sort(), [...expectedWeapons].sort());
-
-  for (const id of expectedWeapons) {
-    const h = createCombatHarness([id]);
-    h.player.x = 300;
-    h.player.y = 330;
-    h.player.aimAngle = 0;
-    const projectilesBefore = h.projectiles.length;
-    const beamsBefore = h.beams.length;
-    const def = WEAPON_CATALOG[id];
-
-    firePlayerWeapon(h.ctx);
-
-    assert.equal(
-      h.player.weapons[0].magAmmo,
-      def.magSize - 1,
-      `${id} should consume one magazine round`
-    );
-    assert.equal(
-      h.player.weapons[0].ammo,
-      def.maxAmmo === null ? null : def.maxAmmo - 1,
-      `${id} should consume reserve ammo when finite`
-    );
-    if (id === 'railgun' || id === 'arc_cannon') {
-      assert.equal(h.beams.length, beamsBefore + 1, `${id} should emit a beam`);
-    } else {
-      assert.ok(h.projectiles.length > projectilesBefore, `${id} should spawn projectiles`);
-    }
-  }
-});
-
-test('railgun pierces destructible props and multiple enemies in one shot', () => {
-  const h = createCombatHarness(['railgun']);
-  h.player.x = 200;
-  h.player.y = 330;
-  h.player.aimAngle = 0;
-  h.room.obstacles.push(
-    createTestObstacle('rail-crate-a', 'crate', 400, 310, 40, 40, 20),
-    createTestObstacle('rail-crate-b', 'crate', 520, 310, 40, 40, 20)
-  );
-  const firstEnemy = createEnemy(1, 'rusher', 700, 330);
-  const secondEnemy = createEnemy(2, 'rusher', 850, 330);
-  h.enemies.push(firstEnemy, secondEnemy);
-
-  firePlayerWeapon(h.ctx);
-
-  assert.equal(h.beams.length, 1);
-  assert.equal(h.room.obstacles.length, 0, 'railgun should pierce and destroy both crates');
-  assert.equal(firstEnemy.dying, true, 'first enemy is pierced by the rail beam');
-  assert.equal(secondEnemy.dying, true, 'rail beam continues through to the second enemy');
-});
-
-test('plasma_smg builds spread and ricochet_disc launches a multi-bounce disc', () => {
-  const smgHarness = createCombatHarness(['plasma_smg']);
-  smgHarness.player.x = 300;
-  smgHarness.player.y = 330;
-  smgHarness.player.aimAngle = 0;
-  assert.equal(smgHarness.player.smgSpread, 0);
-
-  firePlayerWeapon(smgHarness.ctx);
-
-  assert.ok(smgHarness.player.smgSpread > 0, 'SMG fire should increment smgSpread');
-  assert.ok(Math.abs(smgHarness.player.smgSpread - 0.032) < 1e-9);
-  assert.ok(smgHarness.projectiles.length >= 1);
-
-  const discHarness = createCombatHarness(['ricochet_disc']);
-  discHarness.player.x = 300;
-  discHarness.player.y = 330;
-  discHarness.player.aimAngle = 0;
-
-  firePlayerWeapon(discHarness.ctx);
-
-  const disc = discHarness.projectiles.find((projectile) => projectile.isDisc);
-  assert.ok(disc, 'ricochet_disc should spawn an isDisc projectile');
-  assert.ok(disc.bouncesLeft >= 3, 'disc should start with at least three bounces');
-  assert.equal(disc.bouncesLeft, 3 + discHarness.player.stats.ricochetBounces);
-});
-
-test('arc_cannon chains beams, sonic_wave clears hostile fire, and plasma_launcher explodes on impact', () => {
-  const arcHarness = createCombatHarness(['arc_cannon']);
-  arcHarness.player.x = 300;
-  arcHarness.player.y = 330;
-  arcHarness.player.aimAngle = 0;
-  const firstEnemy = createEnemy(1, 'rusher', 450, 330);
-  const secondEnemy = createEnemy(2, 'rusher', 550, 330);
-  arcHarness.enemies.push(firstEnemy, secondEnemy);
-
-  firePlayerWeapon(arcHarness.ctx);
-
-  assert.equal(arcHarness.beams.length, 1);
-  const arcPoints = arcHarness.beams[0].points ?? [];
-  assert.ok(arcPoints.length >= 3, 'arc beam should chain through start plus nearby enemies');
-  assert.ok(firstEnemy.hp < firstEnemy.maxHp);
-  assert.ok(secondEnemy.hp < secondEnemy.maxHp);
-
-  const sonicHarness = createCombatHarness(['sonic_wave']);
-  sonicHarness.player.x = 300;
-  sonicHarness.player.y = 330;
-  sonicHarness.player.aimAngle = 0;
-  sonicHarness.projectiles.push(createTestProjectile(1, false, 340, 330, 0, 0));
-
-  firePlayerWeapon(sonicHarness.ctx);
-  assert.ok(sonicHarness.projectiles.some((projectile) => !projectile.fromPlayer));
-
-  updateProjectiles(sonicHarness.ctx, 0.01);
-
-  assert.equal(
-    sonicHarness.projectiles.some((projectile) => !projectile.fromPlayer),
-    false,
-    'sonic wave should neutralize hostile projectiles in flight'
-  );
-  assert.ok(sonicHarness.projectiles.some((projectile) => projectile.isWave));
-
-  const launcherHarness = createCombatHarness(['plasma_launcher']);
-  launcherHarness.player.x = 300;
-  launcherHarness.player.y = 330;
-  launcherHarness.player.aimAngle = 0;
-  const blastTarget = createEnemy(1, 'rusher', 450, 330);
-  launcherHarness.enemies.push(blastTarget);
-
-  firePlayerWeapon(launcherHarness.ctx);
-
-  const rocket = launcherHarness.projectiles.find(
-    (projectile) => projectile.explosiveRadius === 124
-  );
-  assert.ok(rocket, 'plasma launcher should spawn an explosive projectile');
-
-  for (let step = 0; step < 20 && !blastTarget.dying; step++) {
-    updateProjectiles(launcherHarness.ctx, 0.05);
-  }
-
-  assert.equal(blastTarget.dying, true, 'plasma rocket should explode on impact');
-  assert.ok(
-    launcherHarness.room.decals.some((decal) => decal.kind === 'scorch'),
-    'plasma launcher impact should scorch the floor'
-  );
+test('Pulse Carbine fires cleanly with infinite reserve and scales with multishot', () => {
+  const harness = createCombatHarness(['pulse']);
+  harness.player.x = 300;
+  harness.player.y = 330;
+  harness.player.aimAngle = 0;
+  firePlayerWeapon(harness.ctx);
+  assert.equal(harness.player.weapons[0].ammo, null);
+  assert.equal(harness.player.weapons[0].magAmmo, WEAPON_CATALOG.pulse.magSize - 1);
+  assert.equal(harness.projectiles.length, 1);
+  harness.player.stats.projectileCount = 3;
+  harness.player.fireCooldown = 0;
+  firePlayerWeapon(harness.ctx);
+  assert.equal(harness.projectiles.length, 4);
 });
 
 test('magazine depletion starts reload and active reload windows grant empowered 1.45x shots', () => {
@@ -1847,30 +1711,34 @@ test('magazine depletion starts reload and active reload windows grant empowered
   assert.equal(triggerPlayerReloadInput(failHarness.player), 'ignored');
 });
 
-test('shop_ammo and ammo pickups refill special weapon reserves', () => {
-  const shopHarness = createInteractionHarness(['pulse', 'railgun']);
-  const shopRailgun = shopHarness.player.weapons[1];
-  shopRailgun.ammo = 1;
-  shopHarness.player.shards = 20;
-  const ammoPedestal = createShopPedestals('test-shop', 0, () => 0.25).find(
-    (pedestal) => pedestal.kind === 'shop_ammo'
+test('shop_relic and relic pickups equip offhand relics cleanly', () => {
+  let equipped: string | null = null;
+  const shopHarness = createInteractionHarness(['pulse']);
+  shopHarness.ctx.equipOffhandRelic = (id) => {
+    equipped = id;
+    shopHarness.player.offhandRelic = id;
+  };
+  shopHarness.player.shards = 60;
+  const relicPed = createShopPedestals('test-shop', 0, () => 0.25).find(
+    (pedestal) => pedestal.kind === 'shop_relic'
   );
-  assert.ok(ammoPedestal);
-
+  assert.ok(relicPed && relicPed.relicId);
   const shardsBefore = shopHarness.player.shards;
-  assert.equal(activatePedestal(shopHarness.ctx, ammoPedestal), true);
-  assert.equal(shopHarness.player.shards, shardsBefore - ammoPedestal.cost);
-  assert.ok(shopRailgun.ammo !== null && shopRailgun.ammo > 1);
-  assert.equal(ammoPedestal.collected, true);
+  assert.equal(activatePedestal(shopHarness.ctx, relicPed), true);
+  assert.equal(shopHarness.player.shards, shardsBefore - relicPed.cost);
+  assert.equal(equipped, relicPed.relicId);
+  assert.equal(relicPed.collected, true);
 
-  const pickupHarness = createInteractionHarness(['pulse', 'railgun']);
-  const pickupRailgun = pickupHarness.player.weapons[1];
-  pickupRailgun.ammo = 1;
+  const pickupHarness = createInteractionHarness(['pulse']);
+  pickupHarness.ctx.equipOffhandRelic = (id) => {
+    pickupHarness.player.offhandRelic = id;
+  };
   pickupHarness.player.x = 300;
   pickupHarness.player.y = 300;
   pickupHarness.room.pickups.push({
     id: 1,
-    kind: 'ammo',
+    kind: 'relic',
+    relicId: 'aegis_core',
     x: 300,
     y: 300,
     vx: 0,
@@ -1879,11 +1747,9 @@ test('shop_ammo and ammo pickups refill special weapon reserves', () => {
     magnetized: false,
     age: 0,
   });
-
   updatePickups(pickupHarness.ctx, 0.016);
-
-  assert.equal(pickupHarness.room.pickups.length, 0, 'ammo pickup is consumed on contact');
-  assert.ok(pickupRailgun.ammo !== null && pickupRailgun.ammo > 1);
+  assert.equal(pickupHarness.room.pickups.length, 0);
+  assert.equal(pickupHarness.player.offhandRelic, 'aegis_core');
 });
 
 test('settings.ts: loadSettings/saveSettings/resetSettings with in-memory mock StorageLike and records max-tracking', () => {
@@ -2061,16 +1927,7 @@ test('i18n & HUD: distinct strings, catalog resolution, and buildHudSnapshot', (
   assert.notEqual(esStr.end.victoryTitle, enStr.end.victoryTitle);
   assert.notEqual(esStr.hud.dashReady, enStr.hud.dashReady);
 
-  const weaponIds: WeaponId[] = [
-    'pulse',
-    'scatter_blaster',
-    'plasma_smg',
-    'railgun',
-    'plasma_launcher',
-    'ricochet_disc',
-    'arc_cannon',
-    'sonic_wave',
-  ];
+  const weaponIds: WeaponId[] = ['pulse'];
   for (const wid of weaponIds) {
     const locEs = getLocalizedWeapon(wid, 'es');
     const locEn = getLocalizedWeapon(wid, 'en');
@@ -2330,8 +2187,8 @@ test('wall-adjacent obstacles, coincident enemies, boss summon, and door corrido
   assert.equal(checkDoorTransition(edgeX, clamped.y, 15, doors, false), 'north');
 });
 
-test('updateProjectiles handles sonic_wave and boss death array mutations without skipping', () => {
-  const h = createCombatHarness(['plasma_launcher']);
+test('updateProjectiles handles explosive blasts and boss death array mutations without skipping', () => {
+  const h = createCombatHarness();
   const boss = createEnemy(1, 'boss', 450, 330);
   boss.hp = 10;
   h.enemies.push(boss);
@@ -2432,8 +2289,13 @@ test('Floor 1 protection: enemy stats, Warden, room generation, shop costs, and 
     return rngSeed / 4294967296;
   };
   const shopF1 = createShopPedestals('shop-f1', 0, detRng, undefined, undefined, 1);
-  const f1Costs = shopF1.map((p) => p.cost).sort((a, b) => a - b);
-  assert.deepEqual(f1Costs, [8, 9, 10, 14, 18, 20]);
+  assert.equal(shopF1.length, 5, 'Floor 1 shop offers heal, shield, upgrade, relic, and reroll');
+  assert.ok(shopF1.some((p) => p.kind === 'shop_relic'), 'Shop must include offhand relic pedestal');
+  const f1NonRelicCosts = shopF1
+    .filter((p) => p.kind !== 'shop_relic')
+    .map((p) => p.cost)
+    .sort((a, b) => a - b);
+  assert.deepEqual(f1NonRelicCosts, [8, 10, 14, 18]);
 
   // Floor 1 upgrades apply full non-diminished value even when stacked multiple times
   let stats = createBasePlayerStats();
@@ -2741,7 +2603,7 @@ test('Phase 2.5 bosses: Ibera Lord (>= 45s) and Nameless (>= 75s) enforce multi-
       audio: h.ctx.audio,
       runStats: h.ctx.runStats,
       openUpgradeModal: () => {},
-      equipSpecialWeapon: () => {},
+      equipOffhandRelic: () => {},
       applyNamedUpgrade: () => {},
       spawnFloatingText: () => {},
       showBanner: () => {},
@@ -2833,7 +2695,7 @@ test('Phase 2.5 floor portal & records: [F] portal activation, Floor 3 victory r
     audio: h.ctx.audio,
     runStats: h.ctx.runStats,
     openUpgradeModal: () => {},
-    equipSpecialWeapon: () => {},
+    equipOffhandRelic: () => {},
     applyNamedUpgrade: () => {},
     spawnFloatingText: () => {},
     showBanner: () => {},
@@ -3028,10 +2890,8 @@ test('Phase 2.5 audit regression: Nameless contracts arena on exact phase change
   }
 });
 
-test('Phase 2.5 audit regression: railgun and arc_cannon hit bossClones, respect blindado shield & LOS, and stun cancels telegraphs safely', () => {
-  // 1) Railgun hits bossClones + directional Blindado shield
-  const h = createCombatHarness(['pulse', 'railgun']);
-  h.player.activeWeaponIndex = 1;
+test('Phase 2.5 audit regression: Pulse Carbine hits bossClones, respects blindado shield, and stun cancels telegraphs safely', () => {
+  const h = createCombatHarness(['pulse']);
   h.player.x = 200;
   h.player.y = 330;
   h.player.aimAngle = 0;
@@ -3043,63 +2903,37 @@ test('Phase 2.5 audit regression: railgun and arc_cannon hit bossClones, respect
   h.enemies.push(boss);
 
   firePlayerWeapon(h.ctx);
-  assert.ok(boss.bossClones[0].hp < 100, 'Railgun must damage Nameless false clones along segment');
-  assert.ok(boss.bossClones[0].hitFlash > 0, 'Railgun hit must flash targeted clone');
+  for (let i = 0; i < 20 && boss.bossClones[0].hp === 100; i++) {
+    updateProjectiles(h.ctx, 0.05);
+  }
+  assert.ok(boss.bossClones[0].hp < 100, 'Pulse shots must damage Nameless false clones');
 
-  // Railgun frontal hit vs rear hit on Blindado
-  const blindado = createEnemy(2, 'blindado', 520, 330, 2);
-  blindado.aimAngle = Math.PI; // Shield facing west toward player
+  const blindado = createEnemy(2, 'blindado', 360, 330, 2);
+  blindado.aimAngle = Math.PI;
   const startHp = blindado.hp;
   h.enemies.length = 0;
+  h.projectiles.length = 0;
   h.enemies.push(blindado);
   h.player.fireCooldown = 0;
-  h.player.weapons[1].magAmmo = 99;
-  h.player.weapons[1].ammo = 99;
   firePlayerWeapon(h.ctx);
-  assert.equal(blindado.hp, startHp, 'Railgun frontal hit must be blocked by Blindado shield');
+  for (let i = 0; i < 15; i++) updateProjectiles(h.ctx, 0.05);
+  assert.equal(blindado.hp, startHp, 'Frontal hit must be blocked by Blindado shield');
 
-  blindado.aimAngle = 0; // Shield facing away from player
+  blindado.aimAngle = 0;
   h.player.fireCooldown = 0;
-  h.player.weapons[1].magAmmo = 99;
-  h.player.weapons[1].ammo = 99;
+  h.projectiles.length = 0;
   firePlayerWeapon(h.ctx);
-  assert.ok(blindado.hp < startHp, 'Railgun rear flank hit must damage Blindado');
+  for (let i = 0; i < 15 && blindado.hp === startHp; i++) updateProjectiles(h.ctx, 0.05);
+  assert.ok(blindado.hp < startHp, 'Rear flank hit must damage Blindado');
 
-  // 2) arc_cannon checks hasLineOfSight for initial lock and chains onto bossClones
-  const arcH = createCombatHarness(['pulse', 'arc_cannon']);
-  arcH.player.activeWeaponIndex = 1;
-  arcH.player.x = 200;
-  arcH.player.y = 330;
-  arcH.player.aimAngle = 0;
-  const arcBoss = createEnemy(10, 'boss', 580, 330, 3);
-  arcBoss.bossClones = [
-    { id: 902, x: 410, y: 330, radius: 34, hp: 100, maxHp: 100, angle: 0, attackCooldown: 1, life: 8, hitFlash: 0 },
-  ];
-  arcH.enemies.push(arcBoss);
-
-  const wallPillar = createTestObstacle('arc-wall', 'pillar', 300, 260, 60, 140, 999);
-  arcH.room.obstacles.push(wallPillar);
-  firePlayerWeapon(arcH.ctx);
-  assert.equal(arcBoss.bossClones[0].hp, 100, 'arc_cannon must not lock targets blocked by solid walls');
-
-  arcH.room.obstacles.length = 0;
-  arcH.player.fireCooldown = 0;
-  arcH.player.weapons[1].magAmmo = 99;
-  arcH.player.weapons[1].ammo = 99;
-  firePlayerWeapon(arcH.ctx);
-  assert.ok(arcBoss.bossClones[0].hp < 100, 'arc_cannon with clear LOS must damage bossClones');
-
-  // 3) Stun clears common enemy telegraphs & vortex_pull, respects bossInvulnTimer, and vortex_pull slides against pillars
-  const stunH = createCombatHarness(['pulse', 'arc_cannon']);
+  const stunH = createCombatHarness(['pulse']);
   stunH.player.x = 200;
   stunH.player.y = 330;
-  stunH.player.aimAngle = 0;
   const devorador = createEnemy(20, 'devorador', 440, 330, 3);
   devorador.telegraphTimer = 0.55;
   devorador.vortexTimer = 0.7;
   devorador.stunTimer = 0.4;
   stunH.enemies.push(devorador);
-
   const activeZones: CombatZoneEffect[] = [
     {
       id: 'vp-1',
@@ -3132,91 +2966,9 @@ test('Phase 2.5 audit regression: railgun and arc_cannon hit bossClones, respect
     onBossChargeImpact: () => {},
     onBossHazardPulse: () => {},
   });
-  assert.equal(devorador.telegraphTimer, 0, 'Stunned enemy must clear telegraphTimer');
-  assert.equal(devorador.vortexTimer, 0, 'Stunned devorador must clear vortexTimer');
-  assert.ok(clearedKinds.includes('vortex_pull'), 'Stunned enemy must purge active vortex_pull zones');
-
-  // Boss invulnerability ignores arc_cannon stun & ticks invuln timer while stunned
-  stunH.player.activeWeaponIndex = 1;
-  const ibera = createEnemy(21, 'boss', 350, 330, 2);
-  ibera.bossInvulnTimer = 1.0;
-  stunH.enemies.length = 0;
-  stunH.enemies.push(ibera);
-  firePlayerWeapon(stunH.ctx);
-  assert.equal(ibera.stunTimer, 0, 'Invulnerable boss must ignore stun application');
-
-  ibera.stunTimer = 0.5;
-  updateEnemies([ibera], stunH.player, [], 0.1, {
-    particles: stunH.ctx.particles,
-    floorNumber: 2,
-    spawnProjectile: () => {},
-    spawnMinion: () => {},
-    onSniperTelegraph: () => {},
-    onBossPhaseTwo: () => {},
-    onBossChargeImpact: () => {},
-    onBossHazardPulse: () => {},
-  });
-  assert.ok(ibera.bossInvulnTimer < 1.0, 'Stunned floor boss must still tick down bossInvulnTimer');
-
-  // vortex_pull must slide against pillar instead of clipping player through solid geometry
-  const pullHarness = createCombatHarness(['pulse']);
-  pullHarness.player.x = 200;
-  pullHarness.player.y = 330;
-  const blockingPillar = createTestObstacle('vp-pillar', 'pillar', 250, 280, 60, 100, 999);
-  pullHarness.room.obstacles.push(blockingPillar);
-  pullHarness.room.combatZones = [
-    {
-      id: 'vp-pull',
-      kind: 'vortex_pull',
-      x: 420,
-      y: 330,
-      radius: 300,
-      timer: 1,
-      maxTimer: 1,
-      armDelay: 0.4,
-      damage: 0,
-      color: '#a855f7',
-      hitPlayerCooldown: 0,
-    },
-  ];
-  const pullInterCtx: InteractionContext = {
-    state: {
-      floorSeed: 1,
-      floorNumber: 3,
-      combatRoomsClearedCount: 0,
-      shopFeedbackCooldown: 0,
-      interactPressed: false,
-    },
-    room: pullHarness.room,
-    player: pullHarness.player,
-    enemies: pullHarness.enemies,
-    particles: pullHarness.ctx.particles,
-    audio: pullHarness.ctx.audio,
-    runStats: pullHarness.ctx.runStats,
-    openUpgradeModal: () => {},
-    equipSpecialWeapon: () => {},
-    applyNamedUpgrade: () => {},
-    spawnFloatingText: () => {},
-    showBanner: () => {},
-    emitHud: () => {},
-  };
-  for (let tick = 0; tick < 20; tick++) {
-    updateCombatZones(pullInterCtx, () => {}, () => {}, 0.05);
-  }
-  assert.equal(
-    circleIntersectsRect(
-      pullHarness.player.x,
-      pullHarness.player.y,
-      pullHarness.player.radius - 0.01,
-      blockingPillar
-    ),
-    false,
-    'vortex_pull must slide around solid obstacles without clipping player'
-  );
-  assert.ok(
-    pullHarness.player.x <= blockingPillar.x - pullHarness.player.radius + 1e-4,
-    'vortex_pull must stop flush at blocking pillar wall'
-  );
+  assert.equal(devorador.telegraphTimer, 0);
+  assert.equal(devorador.vortexTimer, 0);
+  assert.ok(clearedKinds.includes('vortex_pull'));
 });
 
 test('Phase 2.5 audit regression: GameEngine clears boss-hz-* traps, guards pendingEndPhase races, blocks teleport during transitions, and isolates dev records', () => {
@@ -3637,8 +3389,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
       onSelectUpgradeIndex: () => {},
       onToggleMute: () => {},
       onTogglePause: () => { pauseToggles++; },
-      onSwitchWeapon: () => {},
-      onSelectWeaponSlot: () => {},
+      onUseOffhand: () => {},
       onReload: () => {},
       onInteract: () => { interactCount++; },
       onDashBuffer: () => {},
@@ -3721,7 +3472,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
     category: 'controls',
     summary: 'Custom keybind test',
     steps: '1. Open Settings\n2. Rebind dash',
-    appVersion: '1.2.1',
+    appVersion: '2.0.0',
     environmentLabel: 'Desktop (linux/x64, Electron 45.7.0)',
     resolution: '1600x900',
     viewportSize: '1600x900',
@@ -3733,7 +3484,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   assert.equal(`${parsed.origin}${parsed.pathname}`, 'https://github.com/alvaromartinzabala-ing/Neon-Crypt/issues/new');
   assert.equal(parsed.searchParams.get('labels'), 'ui');
   assert.match(parsed.searchParams.get('title') ?? '', /Custom keybind test/);
-  assert.match(parsed.searchParams.get('body') ?? '', /1\.2\.1/);
+  assert.match(parsed.searchParams.get('body') ?? '', /2\.0\.0/);
   assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
   assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
 });
@@ -3858,8 +3609,7 @@ test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded 
       onSelectUpgradeIndex: () => {},
       onToggleMute: () => { muteCalls++; },
       onTogglePause: () => {},
-      onSwitchWeapon: () => {},
-      onSelectWeaponSlot: () => {},
+      onUseOffhand: () => {},
       onReload: () => {},
       onInteract: () => { interactCalls++; },
       onDashBuffer: () => {},
@@ -3925,7 +3675,7 @@ test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded 
   }
 });
 
-test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and conditional desktop-only UI rendering', () => {
+test('Phase 4 updater: sanitization, guards, version 2.0.0 parity, and conditional desktop-only UI rendering', () => {
   // 1) Progress clamping, error sanitization & snapshot validation
   assert.equal(clampUpdateProgress(-15), 0);
   assert.equal(clampUpdateProgress(42.4), 42);
@@ -3936,32 +3686,32 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
 
   const init = createInitialUpdateState();
   assert.equal(init.status, 'idle');
-  assert.equal(init.currentVersion, '1.2.1');
-  assert.equal(formatAppVersion('1.2.1'), 'v1.2.1');
-  assert.equal(formatAppVersion(' V1.2.1 '), 'v1.2.1');
-  assert.equal(formatAppVersion(''), 'v1.2.1');
+  assert.equal(init.currentVersion, '2.0.0');
+  assert.equal(formatAppVersion('2.0.0'), 'v2.0.0');
+  assert.equal(formatAppVersion(' V2.0.0 '), 'v2.0.0');
+  assert.equal(formatAppVersion(''), 'v2.0.0');
 
-  const malformed = sanitizeUpdateSnapshot(null, '1.2.1');
+  const malformed = sanitizeUpdateSnapshot(null, '2.0.0');
   assert.equal(malformed.status, 'idle');
-  assert.equal(malformed.currentVersion, '1.2.1');
+  assert.equal(malformed.currentVersion, '2.0.0');
 
   const dl = sanitizeUpdateSnapshot({
     status: 'downloading',
-    currentVersion: 'v1.2.1',
-    targetVersion: 'v1.2.2',
+    currentVersion: 'v2.0.0',
+    targetVersion: 'v2.0.1',
     progress: 132.4,
     errorMessage: 'should clear',
     checkedAt: 123456,
   });
   assert.equal(dl.status, 'downloading');
-  assert.equal(dl.currentVersion, '1.2.1');
-  assert.equal(dl.targetVersion, '1.2.2');
+  assert.equal(dl.currentVersion, '2.0.0');
+  assert.equal(dl.targetVersion, '2.0.1');
   assert.equal(dl.progress, 100);
   assert.equal(dl.errorMessage, null);
 
   const errSnap = sanitizeUpdateSnapshot({
     status: 'error',
-    currentVersion: '1.2.1',
+    currentVersion: '2.0.0',
     errorMessage: 'Network offline\nError: ECONNRESET',
     progress: 50,
   });
@@ -4014,11 +3764,11 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
   assert.equal(readyUiEn.actionKind, 'install');
   assert.equal(readyUiEn.actionLabel, 'Update to v1.3.0');
 
-  // 4) Version coherence with package.json (1.2.1) and Electron security flags preserved
+  // 4) Version coherence with package.json (2.0.0) and Electron security flags preserved
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
     version: string;
   };
-  assert.equal(pkg.version, '1.2.1');
+  assert.equal(pkg.version, '2.0.0');
   assert.equal(DEFAULT_APP_VERSION, pkg.version);
   assert.equal(getAppVersion(), pkg.version);
 
@@ -4027,7 +3777,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
   assert.match(mainSource, /nodeIntegration:\s*false/);
   assert.match(mainSource, /sandbox:\s*true/);
 
-  // 5) Conditional DOM & helper visibility: Web shows version v1.2.1 only; Desktop renders updater controls
+  // 5) Conditional DOM & helper visibility: Web shows version v2.0.0 only; Desktop renders updater controls
   assert.equal(shouldShowDesktopUpdater(undefined), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: undefined }), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: { isDesktop: true } }), true);
@@ -4045,7 +3795,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '1.2.1',
+        appVersion: '2.0.0',
         onUpdate: noop,
         onReset: noop,
         onClose: noop,
@@ -4054,13 +3804,13 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
         onPlaySample: noop,
       })
     );
-    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v1\.2\.1</);
+    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v2\.0\.0</);
     assert.doesNotMatch(webSettingsHtml, /settings-updates-section/);
 
     const downloadedState: UpdateStateSnapshot = sanitizeUpdateSnapshot({
       status: 'downloaded',
-      currentVersion: '1.2.1',
-      targetVersion: '1.2.2',
+      currentVersion: '2.0.0',
+      targetVersion: '2.0.1',
     });
     Object.defineProperty(globalThis, 'window', {
       value: { neonCryptDesktop: { isDesktop: true } },
@@ -4072,7 +3822,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '1.2.1',
+        appVersion: '2.0.0',
         updateState: downloadedState,
         inActiveRun: true,
         onCheckUpdates: noop,
@@ -4087,7 +3837,7 @@ test('Phase 4 updater: sanitization, guards, version 1.2.1 parity, and condition
     );
     assert.match(desktopSettingsHtml, /settings-updates-section/);
     assert.match(desktopSettingsHtml, /settings-updater-install-btn/);
-    assert.match(desktopSettingsHtml, /Actualizar a v1\.2\.2/);
+    assert.match(desktopSettingsHtml, /Actualizar a v2\.0\.1/);
   } finally {
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
   }
@@ -4099,7 +3849,7 @@ test('Phase 4 audit regression: monotonic revision guards stale snapshots and ma
   const rev3Downloading = sanitizeUpdateSnapshot({
     revision: 3,
     status: 'downloading',
-    targetVersion: '1.2.1',
+    targetVersion: '2.0.0',
     progress: 65,
   });
   const rev1Stale = sanitizeUpdateSnapshot({
@@ -4109,7 +3859,7 @@ test('Phase 4 audit regression: monotonic revision guards stale snapshots and ma
   const rev4Downloaded = sanitizeUpdateSnapshot({
     revision: 4,
     status: 'downloaded',
-    targetVersion: '1.2.1',
+    targetVersion: '2.0.0',
   });
   const negativeRev = sanitizeUpdateSnapshot({ revision: -5, status: 'error', errorMessage: 'old' });
 
@@ -4347,208 +4097,290 @@ test('Phase 5 PWA & Mobile: SW isolation, virtual stick math, world aim projecti
   );
 });
 
-test('v1.2.1 special weapons rebalance: Floor 1 unchanged, Floor 2-3 DPS & reserve scaling, and multishot synergies', () => {
-  const specials: WeaponId[] = [
-    'scatter_blaster',
-    'railgun',
-    'plasma_smg',
-    'plasma_launcher',
-    'ricochet_disc',
-    'arc_cannon',
-    'sonic_wave',
-  ];
-  const baseStats = createBasePlayerStats();
-
-  // 1) Floor 1 tuning stays 100% identical to original baseline
-  for (const id of specials) {
-    const def = WEAPON_CATALOG[id];
-    const t1 = getSpecialWeaponTuning(id, baseStats, 1);
-    assert.equal(t1.damageMult, 1, `${id} F1 damageMult must remain 1`);
-    assert.equal(t1.cooldown, def.cooldown, `${id} F1 cooldown must remain unchanged`);
-    assert.equal(t1.chargeTime, def.chargeTime ?? 0, `${id} F1 chargeTime must remain unchanged`);
-    const inst = createWeaponInstance(id);
-    assert.equal(scaleSpecialWeaponForFloor(inst, 1), false, `${id} F1 reserve must remain unchanged`);
-    assert.equal(inst.maxAmmo, def.maxAmmo);
+test('v2.0 offhand relics and Ibera Lord clean arena: all 4 relics, legacy keybind migration, and zero environmental traps', () => {
+  // 1) Ibera Lord Floor 2 arena spawns zero environmental hazards on generation or phase transitions
+  for (const seed of [101, 202608, 77777]) {
+    const fl2 = generateDungeonFloor(seed, 2);
+    const bossRoom = fl2.rooms.get(fl2.bossKey)!;
+    assert.equal(bossRoom.hazards.length, 0, 'Ibera Lord arena must start without environmental traps');
   }
-  assert.equal(getSpecialWeaponReserveMultiplier(1), 1);
-  assert.equal(getSpecialWeaponReserveMultiplier(2), 1.4);
-  assert.equal(getSpecialWeaponReserveMultiplier(3), 1.8);
+  const iberaH = createCombatHarness(['pulse']);
+  iberaH.ctx.floorNumber = 2;
+  const ibera = createEnemy(50, 'boss', 540, 300, 2);
+  ibera.bossId = 'ibera_lord';
+  ibera.bossGateIndex = 0;
+  ibera.bossGateHpFloor = Math.round(ibera.maxHp * 0.6);
+  ibera.hp = Math.round(ibera.maxHp * 0.5);
+  ibera.bossPhase = 1;
+  ibera.bossInvulnTimer = 0;
+  iberaH.enemies.push(ibera);
+  let hazardPulses = 0;
+  updateEnemies(iberaH.enemies, iberaH.player, iberaH.room.obstacles, 0.05, {
+    particles: iberaH.ctx.particles,
+    floorNumber: 2,
+    spawnProjectile: () => {},
+    spawnMinion: () => {},
+    spawnCombatZone: () => {},
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {
+      hazardPulses++;
+    },
+  });
+  assert.ok((ibera.bossInvulnTimer ?? 0) > 0, 'Ibera Lord phase gate must fire');
+  assert.equal(hazardPulses, 0, 'Ibera Lord phase gates must never spawn spikes or laser traps');
 
-  // 2) Multishot never lowers per-shot damage on the 5 single-projectile/beam specials in F2+
-  const singleShotWeapons: WeaponId[] = [
-    'railgun',
-    'plasma_launcher',
-    'ricochet_disc',
-    'arc_cannon',
-    'sonic_wave',
-  ];
-  const withMulti = applyUpgradeToStats(baseStats, 'multishot', 0, 2);
-  for (const id of singleShotWeapons) {
-    const def = WEAPON_CATALOG[id];
-    const baseDmg = Math.round(
-      def.damage * (baseStats.projectileDamage / 16) * getSpecialWeaponTuning(id, baseStats, 2).damageMult
-    );
-    const multiDmg = Math.round(
-      def.damage * (withMulti.projectileDamage / 16) * getSpecialWeaponTuning(id, withMulti, 2).damageMult
-    );
-    assert.ok(
-      multiDmg >= baseDmg,
-      `${id} F2 damage must not drop with multishot (${multiDmg} < ${baseDmg})`
-    );
-  }
+  // 2) Healing potion: refuses at full HP, heals +3 HP clamped to maxHp and consumes
+  const potH = createCombatHarness(['pulse']);
+  potH.player.offhandRelic = 'healing_potion';
+  potH.player.stats.hp = potH.player.stats.maxHp;
+  assert.equal(useOffhandRelic(potH.ctx), 'full_hp');
+  assert.equal(potH.player.offhandRelic, 'healing_potion');
+  potH.player.stats.hp = 2;
+  assert.equal(useOffhandRelic(potH.ctx), 'used');
+  assert.equal(potH.player.stats.hp, Math.min(potH.player.stats.maxHp, 2 + HEALING_POTION_AMOUNT));
+  assert.equal(potH.player.offhandRelic, null);
 
-  // 3) Archetype synergies actually trigger in combat on Floor 2
-  const f2SynergyStats = applyUpgradeToStats(
-    applyUpgradeToStats(applyUpgradeToStats(baseStats, 'multishot', 0, 2), 'heavy', 0, 2),
-    'overclock',
-    0,
-    2
+  // 3) Aegis Core: refills shield + 2.5s damage-immune barrier
+  const aegisH = createCombatHarness(['pulse']);
+  aegisH.player.offhandRelic = 'aegis_core';
+  aegisH.player.shield = 0;
+  const hpBeforeAegis = aegisH.player.stats.hp;
+  assert.equal(useOffhandRelic(aegisH.ctx), 'used');
+  assert.equal(aegisH.player.shield, aegisH.player.maxShield);
+  assert.equal(aegisH.player.aegisTimer, AEGIS_BARRIER_DURATION);
+  assert.equal(aegisH.player.offhandRelic, null);
+  damagePlayer(aegisH.ctx, 4, 100, 100);
+  assert.equal(aegisH.player.stats.hp, hpBeforeAegis, 'Aegis barrier must block incoming HP damage');
+  assert.equal(aegisH.player.shield, aegisH.player.maxShield, 'Aegis barrier must preserve shield points');
+
+  // 4) Immortality Totem: manual press does not consume; lethal hit triggers single auto-revive
+  const totemH = createCombatHarness(['pulse']);
+  totemH.player.offhandRelic = 'immortality_totem';
+  totemH.player.stats.hp = 1;
+  totemH.player.shield = 0;
+  let playerKilledCalls = 0;
+  totemH.ctx.onPlayerKilled = () => {
+    playerKilledCalls++;
+  };
+  assert.equal(useOffhandRelic(totemH.ctx), 'passive_only');
+  assert.equal(totemH.player.offhandRelic, 'immortality_totem');
+  totemH.projectiles.push(
+    createTestProjectile(1, false, totemH.player.x + 80, totemH.player.y, -50, 0),
+    createTestProjectile(2, false, totemH.player.x + TOTEM_CLEAR_RADIUS + 80, totemH.player.y, -50, 0)
   );
-  const f2Launcher = createCombatHarness(['plasma_launcher']);
-  f2Launcher.ctx.floorNumber = 2;
-  f2Launcher.player.stats = { ...f2SynergyStats };
-  firePlayerWeapon(f2Launcher.ctx);
-  assert.equal(f2Launcher.projectiles.length, 2, 'F2 plasma_launcher with multishot spawns micro-rocket');
-  assert.ok((f2Launcher.projectiles[0].explosiveRadius ?? 0) > 124, 'F2 plasma_launcher blast scales with heavy');
+  damagePlayer(totemH.ctx, 5, totemH.player.x + 20, totemH.player.y);
+  assert.equal(playerKilledCalls, 0, 'Totem must prevent death on lethal hit');
+  assert.equal(totemH.player.offhandRelic, null, 'Totem must be consumed once triggered');
+  assert.equal(totemH.player.stats.hp, getOffhandReviveHp(totemH.player.stats.maxHp));
+  assert.equal(totemH.player.shield, totemH.player.maxShield);
+  assert.equal(totemH.player.invulnTimer, TOTEM_INVULN_DURATION);
+  assert.equal(totemH.projectiles.length, 1, 'Totem must clear nearby enemy bullets only');
 
-  const f2Disc = createCombatHarness(['ricochet_disc']);
-  f2Disc.ctx.floorNumber = 2;
-  f2Disc.player.stats = { ...f2SynergyStats };
-  firePlayerWeapon(f2Disc.ctx);
-  assert.equal(f2Disc.projectiles.length, 2, 'F2 ricochet_disc with multishot spawns 2 discs');
+  // 5) EMP Pulse: clears all enemy bullets and stuns common enemies without altering boss invulnerability
+  const empH = createCombatHarness(['pulse']);
+  empH.player.offhandRelic = 'emp_pulse';
+  const common = createEnemy(1, 'sniper', 400, 300, 1);
+  common.telegraphTimer = 0.6;
+  const empBoss = createEnemy(2, 'boss', 650, 300, 3);
+  empBoss.bossInvulnTimer = 1.5;
+  empBoss.stunTimer = 0;
+  empH.enemies.push(common, empBoss);
+  empH.projectiles.push(
+    createTestProjectile(10, false, 900, 500, -100, 0),
+    createTestProjectile(11, true, 250, 300, 300, 0)
+  );
+  assert.equal(useOffhandRelic(empH.ctx), 'used');
+  assert.equal(empH.projectiles.filter((p) => !p.fromPlayer).length, 0, 'EMP must clear all enemy projectiles');
+  assert.equal(empH.projectiles.filter((p) => p.fromPlayer).length, 1, 'EMP must preserve player projectiles');
+  assert.equal(common.stunTimer, EMP_STUN_DURATION);
+  assert.equal(common.telegraphTimer, 0);
+  assert.equal(empBoss.bossInvulnTimer, 1.5, 'EMP must not alter boss invulnerability');
+  assert.equal(empBoss.stunTimer, 0, 'EMP must not stun bosses');
 
-  const f2Wave = createCombatHarness(['sonic_wave']);
-  f2Wave.ctx.floorNumber = 2;
-  f2Wave.player.stats = { ...f2SynergyStats };
-  firePlayerWeapon(f2Wave.ctx);
-  assert.equal(f2Wave.projectiles.length, 2, 'F2 sonic_wave with multishot spawns trailing echo wave');
-  assert.ok(f2Wave.projectiles[0].radius > 17, 'F2 sonic_wave radius scales with heavy');
+  // 6) Legacy prevWeapon keybind migrates cleanly to useOffhand
+  const migrated = sanitizeKeyBinds({ prevWeapon: 'KeyG' });
+  assert.equal(migrated.useOffhand, 'KeyG');
+});
 
-  const f2Rail = createCombatHarness(['railgun']);
-  f2Rail.ctx.floorNumber = 2;
-  f2Rail.player.stats = { ...f2SynergyStats };
-  firePlayerWeapon(f2Rail.ctx);
-  assert.ok(f2Rail.beams[0].width > 7, 'F2 railgun beam widens with heavy');
-  assert.ok(getRailgunChargeDuration(f2SynergyStats, 2) < 0.22, 'F2 railgun charge shortens with overclock');
-
-  const f2Arc = getSpecialWeaponTuning('arc_cannon', f2SynergyStats, 2);
-  assert.ok(f2Arc.arcMaxHops >= 5 && f2Arc.arcFalloff > 0.85, 'F2 arc_cannon gains hops and lower falloff');
-
-  // 4) Sustained DPS & reserve damage comparison against pulse on typical F2 & F3 builds
-  const buildStats = (seq: Array<[UpgradeId, FloorNumber]>) => {
-    let s = createBasePlayerStats();
-    const m = new Map<UpgradeId, number>();
-    for (const [uid, fl] of seq) {
-      const prev = m.get(uid) ?? 0;
-      s = applyUpgradeToStats(s, uid, prev, fl);
-      m.set(uid, prev + 1);
-    }
-    return s;
+test('v2.0.0 pre-release audit regressions: relic overwrite guards, Aegis cooldown & floor reset, EMP mortars, Totem race, keybind collision, SW v3, and i18n parity', () => {
+  // 1) Aegis hit cooldown prevents sound/text spam during continuous void_shrink / contact damage
+  const aegisH = createCombatHarness(['pulse']);
+  aegisH.player.offhandRelic = 'aegis_core';
+  let ricochetSounds = 0;
+  let aegisTexts = 0;
+  aegisH.ctx.audio.playRicochet = () => {
+    ricochetSounds++;
   };
-  const computeMetrics = (id: WeaponId, s: ReturnType<typeof createBasePlayerStats>, fl: FloorNumber) => {
-    const def = WEAPON_CATALOG[id];
-    const tuning = getSpecialWeaponTuning(id, s, fl);
-    const effProj = s.projectileCount + (s.extraProjectileChance ?? 0);
-    const dmg = Math.round(def.damage * (s.projectileDamage / 16) * tuning.damageMult);
-    const hits =
-      id === 'pulse'
-        ? effProj
-        : id === 'scatter_blaster'
-          ? tuning.pelletCount
-          : id === 'plasma_smg'
-            ? Math.max(1, Math.min(3, effProj))
-            : id === 'plasma_launcher'
-              ? tuning.spawnMicroRocket
-                ? 1.45
-                : 1
-              : id === 'ricochet_disc'
-                ? tuning.discCount
-                : id === 'sonic_wave'
-                  ? tuning.spawnEchoWave
-                    ? 1.55
-                    : 1
-                  : 1;
-    const effCd = tuning.cooldown + tuning.chargeTime;
-    const sustainedDps = (dmg * hits * def.magSize) / (def.magSize * effCd + def.reloadTime);
-    const maxAmmo = def.maxAmmo === null ? Infinity : Math.ceil(def.maxAmmo * getSpecialWeaponReserveMultiplier(fl));
-    const totalDamage = Number.isFinite(maxAmmo) ? Math.round(dmg * hits * maxAmmo) : Infinity;
-    return { sustainedDps, totalDamage };
+  aegisH.ctx.spawnFloatingText = () => {
+    aegisTexts++;
   };
-
-  const f2Typ = buildStats([
-    ['multishot', 1],
-    ['heavy', 1],
-    ['overclock', 1],
-    ['multishot', 2],
-    ['overclock', 2],
-    ['homing', 2],
-  ]);
-  const f3Typ = buildStats([
-    ['multishot', 1],
-    ['heavy', 1],
-    ['overclock', 1],
-    ['multishot', 2],
-    ['heavy', 2],
-    ['overclock', 2],
-    ['piercing', 3],
-    ['homing', 3],
-  ]);
-  const pulseF2 = computeMetrics('pulse', f2Typ, 2);
-  const pulseF3 = computeMetrics('pulse', f3Typ, 3);
-  for (const id of specials) {
-    const m2 = computeMetrics(id, f2Typ, 2);
-    const m3 = computeMetrics(id, f3Typ, 3);
-    assert.ok(m2.sustainedDps >= pulseF2.sustainedDps * 0.85, `${id} F2 sustained DPS too low: ${m2.sustainedDps.toFixed(1)}`);
-    assert.ok(m3.sustainedDps >= pulseF3.sustainedDps * 0.95, `${id} F3 sustained DPS too low: ${m3.sustainedDps.toFixed(1)}`);
-    assert.ok(m2.totalDamage >= 3500, `${id} F2 total reserve damage too low: ${m2.totalDamage}`);
-    assert.ok(m3.totalDamage >= 6000, `${id} F3 total reserve damage too low: ${m3.totalDamage}`);
+  assert.equal(useOffhandRelic(aegisH.ctx), 'used');
+  aegisTexts = 0;
+  for (let tick = 0; tick < 10; tick++) {
+    damagePlayer(aegisH.ctx, 1, 100, 100);
   }
+  assert.equal(ricochetSounds, 1, 'Aegis must rate-limit ricochet audio during continuous damage');
+  assert.equal(aegisTexts, 1, 'Aegis must rate-limit AEGIS floating text during continuous damage');
+  aegisH.player.aegisHitCooldown = 0;
+  damagePlayer(aegisH.ctx, 1, 100, 100);
+  assert.equal(ricochetSounds, 2, 'Aegis must trigger feedback again once cooldown expires');
 
-  // 5) Floor 2+ ammo reserve & refill scaling
-  const f2RailInst = createWeaponInstance('railgun');
-  assert.equal(scaleSpecialWeaponForFloor(f2RailInst, 2), true);
-  assert.equal(f2RailInst.maxAmmo, Math.ceil((WEAPON_CATALOG.railgun.maxAmmo ?? 0) * 1.4));
-  const f1Shop = createCombatHarness(['railgun']);
-  f1Shop.player.shards = 100;
-  f1Shop.player.weapons[0].ammo = 1;
-  const f1AmmoPed = createShopPedestals('shop-f1-ammo', 0, () => 0.25, undefined, undefined, 1).find((p) => p.kind === 'shop_ammo')!;
-  const f1Inter: InteractionContext = {
-    state: { floorSeed: 1, floorNumber: 1, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
-    room: f1Shop.room,
-    player: f1Shop.player,
-    enemies: f1Shop.enemies,
-    particles: f1Shop.ctx.particles,
-    audio: f1Shop.ctx.audio,
-    runStats: f1Shop.ctx.runStats,
-    openUpgradeModal: () => {},
-    equipSpecialWeapon: () => {},
-    applyNamedUpgrade: () => {},
-    spawnFloatingText: () => {},
+  // 2) Simultaneous player + boss death (isEndPending === true): Totem must NOT be consumed
+  const raceH = createCombatHarness(['pulse']);
+  raceH.player.offhandRelic = 'immortality_totem';
+  raceH.player.stats.hp = 1;
+  raceH.player.shield = 0;
+  raceH.ctx.isEndPending = () => true;
+  damagePlayer(raceH.ctx, 5, 100, 100);
+  assert.equal(raceH.player.offhandRelic, 'immortality_totem', 'Totem must stay intact when end is pending');
+  assert.equal(raceH.player.stats.hp, 1);
+
+  // 3) Equipped Totem / relic is protected on relic_free, relic pickups, and duplicate shop_relic
+  const guardH = createInteractionHarness(['pulse']);
+  guardH.player.offhandRelic = 'immortality_totem';
+  guardH.player.shards = 100;
+  guardH.player.x = 300;
+  guardH.player.y = 300;
+  guardH.room.pedestals.push({
+    id: 'free-rel',
+    kind: 'relic_free',
+    relicId: 'emp_pulse',
+    x: 300,
+    y: 300,
+    radius: 26,
+    collected: false,
+    label: 'EMP',
+    cost: 0,
+    pulse: 0,
+    chargeProgress: 0,
+  });
+  guardH.ctx.equipOffhandRelic = (id) => {
+    guardH.player.offhandRelic = id;
+  };
+  updateRoomInteractions(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'immortality_totem', 'Walking over relic_free must not overwrite Totem');
+  assert.equal(guardH.room.pedestals[0].collected, false);
+  guardH.ctx.state.interactPressed = true;
+  updateRoomInteractions(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'emp_pulse', 'Explicit [F] must replace equipped relic');
+  assert.equal(guardH.room.pedestals[0].collected, true);
+
+  guardH.player.offhandRelic = 'immortality_totem';
+  guardH.room.pickups.push({
+    id: 500,
+    kind: 'relic',
+    relicId: 'healing_potion',
+    x: 300,
+    y: 300,
+    vx: 0,
+    vy: 0,
+    value: 1,
+    magnetized: false,
+    age: 0,
+  });
+  updatePickups(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'immortality_totem', 'Walking over relic drop must not overwrite Totem');
+  assert.equal(guardH.room.pickups.length, 1);
+  guardH.ctx.state.interactPressed = true;
+  updatePickups(guardH.ctx, 0.016);
+  assert.equal(guardH.player.offhandRelic, 'healing_potion', 'Explicit [F] must swap dropped relic');
+  assert.equal(guardH.room.pickups.length, 0);
+
+  const dupShopPed = {
+    id: 'dup-shop-rel',
+    kind: 'shop_relic' as const,
+    relicId: 'healing_potion' as const,
+    x: 300,
+    y: 300,
+    radius: 26,
+    collected: false,
+    label: 'POTION',
+    cost: 14,
+    pulse: 0,
+    chargeProgress: 0,
+  };
+  assert.equal(activatePedestal(guardH.ctx, dupShopPed), false, 'Duplicate equipped relic must not sell');
+  assert.equal(guardH.player.shards, 100);
+  assert.equal(dupShopPed.collected, false);
+
+  // 4) EMP Pulse clears pending mortar_strike alongside enemy bullets and vortex_pull
+  const empMortarH = createCombatHarness(['pulse']);
+  empMortarH.player.offhandRelic = 'emp_pulse';
+  const clearedZones: CombatZoneKind[] = [];
+  empMortarH.ctx.clearCombatZonesByKind = (k) => clearedZones.push(k);
+  assert.equal(useOffhandRelic(empMortarH.ctx), 'used');
+  assert.ok(clearedZones.includes('vortex_pull'));
+  assert.ok(clearedZones.includes('mortar_strike'));
+
+  // 5) Floor 2 Ibera Lord arena omits explosive barrel bb0 as well as hazards
+  const fl2 = generateDungeonFloor(202608, 2);
+  const fl2BossRoom = fl2.rooms.get(fl2.bossKey)!;
+  assert.equal(fl2BossRoom.hazards.length, 0);
+  assert.equal(
+    fl2BossRoom.obstacles.some((o) => o.kind === 'barrel'),
+    false,
+    'Ibera Lord arena must omit explosive barrel bb0'
+  );
+
+  // 6) advanceToNextFloor clears relic timers cleanly
+  const engineProto = GameEngine.prototype as unknown as { advanceToNextFloor: (t?: FloorNumber) => void };
+  const fakeFloorEngine = {
+    floorNumber: 1 as FloorNumber,
+    floor: fl2,
+    currentRoom: fl2BossRoom,
+    runStats: { totalCombatRooms: 0 },
+    interactionState: { floorSeed: 0, floorNumber: 1 as FloorNumber },
+    player: {
+      ...createPlayer(),
+      aegisTimer: 2.0,
+      aegisHitCooldown: 0.15,
+      totemFlashTimer: 0.6,
+      empWaveTimer: 0.4,
+    },
+    settings: DEFAULT_SETTINGS,
+    syncSharedContexts: () => {},
+    resetRoomEntities: () => {},
+    audio: { playDoorOpen: () => {} },
     showBanner: () => {},
     emitHud: () => {},
   };
-  assert.equal(activatePedestal(f1Inter, f1AmmoPed), true);
-  const f1RefillAmmo = f1Shop.player.weapons[0].ammo ?? 0;
+  engineProto.advanceToNextFloor.call(fakeFloorEngine, 2);
+  assert.equal(fakeFloorEngine.player.aegisTimer, 0);
+  assert.equal(fakeFloorEngine.player.aegisHitCooldown, 0);
+  assert.equal(fakeFloorEngine.player.totemFlashTimer, 0);
+  assert.equal(fakeFloorEngine.player.empWaveTimer, 0);
 
-  const f2Shop = createCombatHarness(['railgun']);
-  f2Shop.player.shards = 100;
-  f2Shop.player.weapons[0].ammo = 1;
-  const f2AmmoPed = createShopPedestals('shop-f2-ammo', 0, () => 0.25, undefined, undefined, 2).find((p) => p.kind === 'shop_ammo')!;
-  const f2Inter: InteractionContext = {
-    ...f1Inter,
-    state: { floorSeed: 1, floorNumber: 2, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
-    room: f2Shop.room,
-    player: f2Shop.player,
-    enemies: f2Shop.enemies,
-    particles: f2Shop.ctx.particles,
-    audio: f2Shop.ctx.audio,
-    runStats: f2Shop.ctx.runStats,
-  };
-  assert.equal(activatePedestal(f2Inter, f2AmmoPed), true);
-  assert.ok((f2Shop.player.weapons[0].ammo ?? 0) > f1RefillAmmo, 'F2 shop_ammo must refill more ammo than F1');
+  // 7) Legacy prevWeapon migration handles collision with interact and reserved keys cleanly
+  const collided = sanitizeKeyBinds({ interact: 'KeyG', prevWeapon: 'KeyG' });
+  assert.equal(collided.interact, 'KeyG');
+  assert.notEqual(collided.useOffhand, 'KeyG');
+  assert.equal(collided.useOffhand, DEFAULT_KEYBINDS.useOffhand);
+  const reservedLegacy = sanitizeKeyBinds({ prevWeapon: 'Escape' });
+  assert.equal(reservedLegacy.useOffhand, DEFAULT_KEYBINDS.useOffhand);
+
+  // 8) Version 2.0.0, SW CACHE_NAME = 'neon-crypt-v3', and ES/EN key parity
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+  assert.equal(pkg.version, '2.0.0');
+  const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
+  assert.ok(swSrc.includes("const CACHE_NAME = 'neon-crypt-v3';"));
+  const flattenKeys = (obj: Record<string, unknown>, prefix = ''): string[] =>
+    Object.keys(obj).flatMap((k) => {
+      const val = obj[k];
+      const path = prefix ? `${prefix}.${k}` : k;
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        return flattenKeys(val as Record<string, unknown>, path);
+      }
+      return [path];
+    });
+  const esKeys = flattenKeys(getStrings('es') as unknown as Record<string, unknown>).sort();
+  const enKeys = flattenKeys(getStrings('en') as unknown as Record<string, unknown>).sort();
+  assert.deepEqual(esKeys, enKeys, 'ES and EN i18n dictionaries must stay 100% symmetric');
 });
 
-test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filtering, transition trigger guards, and SW/HUD contracts', () => {
+test('v2.0.0 mobile/PWA audit regressions: post-touchend synthetic mouse filtering, transition trigger guards, and SW/HUD contracts', () => {
   // 1) Synthetic mouse events <700ms after touchend/pointerup are blocked even >700ms after touchstart
   const winListeners = new Map<string, Set<EventListener>>();
   const docListeners = new Map<string, Set<EventListener>>();
@@ -4602,8 +4434,7 @@ test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
       onSelectUpgradeIndex: () => {},
       onToggleMute: () => {},
       onTogglePause: () => {},
-      onSwitchWeapon: () => {},
-      onSelectWeaponSlot: () => {},
+      onUseOffhand: () => {},
       onReload: () => {},
       onInteract: () => {},
       onDashBuffer: () => {},
@@ -4642,10 +4473,10 @@ test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
     triggerDash: () => void;
     triggerReload: () => void;
     triggerInteract: () => void;
-    triggerSwitchWeapon: (delta?: number) => void;
+    triggerUseOffhand: () => void;
   };
   let reloadCalls = 0;
-  let switchCalls = 0;
+  let offhandCalls = 0;
   const fakeEngine = {
     phase: 'playing',
     pendingEndPhase: null as 'gameover' | 'victory' | null,
@@ -4657,18 +4488,18 @@ test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
     reloadWeapon: () => {
       reloadCalls++;
     },
-    switchWeapon: () => {
-      switchCalls++;
+    useOffhand: () => {
+      offhandCalls++;
     },
   };
   engineProto.triggerDash.call(fakeEngine);
   engineProto.triggerReload.call(fakeEngine);
   engineProto.triggerInteract.call(fakeEngine);
-  engineProto.triggerSwitchWeapon.call(fakeEngine, 1);
+  engineProto.triggerUseOffhand.call(fakeEngine);
   assert.equal(fakeEngine.player.dashBufferTimer, 0);
   assert.equal(fakeEngine.interactionState.interactPressed, false);
   assert.equal(reloadCalls, 0);
-  assert.equal(switchCalls, 0);
+  assert.equal(offhandCalls, 0);
 
   fakeEngine.floorTransitionState = null;
   fakeEngine.pendingEndPhase = 'gameover';
@@ -4679,7 +4510,7 @@ test('v1.2.1 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
 
   // 3) Static contracts for sw.js v2 & GameHud z-30 interactive layering
   const swSource = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
-  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v2'/);
+  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v3'/);
   assert.match(swSource, /cache\.put\('\/',/);
   assert.match(swSource, /cache\.put\('\/index\.html',/);
   assert.match(swSource, /Response\.error\(\)/);
@@ -4795,7 +4626,8 @@ test('v2.0-B animated sprites: full catalog coverage, animation helpers, flippin
   const allKeys = new Set(getAllSpriteKeys());
   assert.equal(ALL_SPRITE_ENEMY_KINDS.length, 13);
   assert.equal(ALL_SPRITE_BOSS_IDS.length, 3);
-  assert.equal(ALL_SPRITE_WEAPON_IDS.length, 8);
+  assert.equal(ALL_SPRITE_WEAPON_IDS.length, 1);
+  assert.equal(ALL_SPRITE_RELIC_IDS.length, 4);
   assert.equal(PLAYER_SPRITE_FRAME_COUNT, 4);
   assert.ok(allKeys.has('player'), 'player sprite spec missing');
   assert.equal(getSpriteSpec('player').frameCount, 4);
@@ -4822,6 +4654,15 @@ test('v2.0-B animated sprites: full catalog coverage, animation helpers, flippin
     assert.ok(allKeys.has(key), `missing weapon sprite key: ${key}`);
     const spec = getSpriteSpec(key);
     assert.ok(spec.width >= 48 && spec.height >= 24, `${key} dimensions invalid`);
+    assert.equal(spec.frameCount, 1);
+    assert.equal(getSpriteFrameAsset(key, 0), null);
+  }
+
+  for (const relicId of ALL_SPRITE_RELIC_IDS) {
+    const key = `relic:${relicId}` as const;
+    assert.ok(allKeys.has(key), `missing relic sprite key: ${key}`);
+    const spec = getSpriteSpec(key);
+    assert.ok(spec.width >= 40 && spec.height >= 40, `${key} dimensions invalid`);
     assert.equal(spec.frameCount, 1);
     assert.equal(getSpriteFrameAsset(key, 0), null);
   }

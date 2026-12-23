@@ -560,42 +560,6 @@ export class ProceduralAudio {
     });
   }
 
-  public playRailgun(): void {
-    this.playTone({
-      type: 'sawtooth',
-      startFreq: this.jitter(1480, 0.08),
-      endFreq: 95,
-      gain: 0.18,
-      duration: 0.26,
-    });
-  }
-
-  public playPlasmaShot(): void {
-    this.playTone({
-      type: 'triangle',
-      startFreq: this.jitter(360, 0.08),
-      endFreq: 110,
-      gain: 0.16,
-      duration: 0.21,
-    });
-  }
-
-  public playScatterShot(): void {
-    this.playTone({
-      type: 'square',
-      startFreq: this.jitter(250, 0.08),
-      endFreq: 62,
-      gain: 0.15,
-      duration: 0.16,
-    });
-    this.playNoise({
-      filterType: 'bandpass',
-      startFreq: 950,
-      gain: 0.16,
-      duration: 0.13,
-    });
-  }
-
   public playShieldBreak(): void {
     const freqs = [980, 720, 420];
     for (let i = 0; i < freqs.length; i++) {
@@ -622,13 +586,90 @@ export class ProceduralAudio {
     }
   }
 
-  public playWeaponSwitch(): void {
+  public playRelicPickup(): void {
+    const freqs = [523.25, 659.25, 987.77];
+    for (let i = 0; i < freqs.length; i++) {
+      this.playTone({
+        type: 'triangle',
+        startFreq: freqs[i],
+        gain: 0.11,
+        duration: 0.16,
+        delay: i * 0.055,
+      });
+    }
+  }
+
+  public playRelicDenied(): void {
     this.playTone({
-      type: 'square',
-      startFreq: 520,
-      endFreq: 760,
-      gain: 0.06,
-      duration: 0.055,
+      type: 'triangle',
+      startFreq: 240,
+      endFreq: 185,
+      gain: 0.09,
+      duration: 0.11,
+    });
+  }
+
+  public playPotionUse(): void {
+    const freqs = [440, 587.33, 783.99];
+    for (let i = 0; i < freqs.length; i++) {
+      this.playTone({
+        type: 'sine',
+        startFreq: freqs[i],
+        gain: 0.12,
+        duration: 0.18,
+        delay: i * 0.06,
+      });
+    }
+  }
+
+  public playAegisUse(): void {
+    const freqs = [329.63, 493.88, 659.25, 987.77];
+    for (let i = 0; i < freqs.length; i++) {
+      this.playTone({
+        type: 'triangle',
+        startFreq: freqs[i],
+        gain: 0.11,
+        duration: 0.22,
+        delay: i * 0.04,
+      });
+    }
+  }
+
+  public playTotemRevive(): void {
+    const freqs = [392, 523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < freqs.length; i++) {
+      this.playTone({
+        type: 'triangle',
+        startFreq: freqs[i],
+        gain: 0.15,
+        duration: 0.42,
+        delay: i * 0.06,
+      });
+    }
+    this.playTone({
+      type: 'sine',
+      startFreq: 130.81,
+      endFreq: 261.63,
+      gain: 0.16,
+      duration: 0.55,
+    });
+  }
+
+  public playEmpPulse(): void {
+    this.playTone({
+      type: 'sawtooth',
+      startFreq: 980,
+      endFreq: 68,
+      gain: 0.17,
+      duration: 0.42,
+    });
+    this.playNoise({
+      filterType: 'bandpass',
+      q: 2.2,
+      startFreq: 1600,
+      endFreq: 260,
+      gain: 0.18,
+      duration: 0.34,
     });
   }
 
@@ -639,71 +680,6 @@ export class ProceduralAudio {
       endFreq: 1040,
       gain: 0.13,
       duration: 0.21,
-    });
-  }
-
-  public playSmgShot(): void {
-    this.playTone({
-      type: 'triangle',
-      startFreq: this.jitter(720, 0.08),
-      endFreq: 540,
-      gain: 0.09,
-      duration: 0.05,
-    });
-    this.playTone({
-      type: 'square',
-      startFreq: this.jitter(410, 0.08),
-      gain: 0.045,
-      duration: 0.03,
-    });
-  }
-
-  public playDiscShot(): void {
-    this.playTone({
-      type: 'square',
-      startFreq: this.jitter(780, 0.08),
-      endFreq: 650,
-      gain: 0.1,
-      duration: 0.06,
-    });
-    this.playTone({
-      type: 'triangle',
-      startFreq: this.jitter(1620, 0.08),
-      gain: 0.05,
-      duration: 0.04,
-    });
-  }
-
-  public playArcShot(): void {
-    this.playNoise({
-      filterType: 'highpass',
-      startFreq: 2400,
-      endFreq: 700,
-      gain: 0.15,
-      duration: 0.1,
-    });
-    this.playTone({
-      type: 'sawtooth',
-      startFreq: this.jitter(300, 0.08),
-      gain: 0.07,
-      duration: 0.09,
-    });
-  }
-
-  public playSonicShot(): void {
-    this.playTone({
-      type: 'sine',
-      startFreq: this.jitter(120, 0.08),
-      endFreq: 360,
-      gain: 0.16,
-      duration: 0.24,
-    });
-    this.playNoise({
-      filterType: 'bandpass',
-      q: 1.6,
-      startFreq: 950,
-      gain: 0.12,
-      duration: 0.17,
     });
   }
 

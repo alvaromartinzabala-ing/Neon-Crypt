@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getStrings } from '../game/i18n';
 import { computeStickVector, shouldAutoFireFromStick } from '../game/touch';
 import type { HudSnapshot } from '../game/types';
+import { RelicIcon } from './Icons';
 
 interface StickVisual {
   active: boolean;
@@ -21,7 +22,7 @@ export interface TouchControlsProps {
   onTouchAim: (angle: number, active: boolean, firing: boolean) => void;
   onDash: () => void;
   onReload: () => void;
-  onSwitchWeapon: () => void;
+  onUseOffhand: () => void;
   onInteract: () => void;
 }
 
@@ -59,7 +60,7 @@ export function TouchControls({
   onTouchAim,
   onDash,
   onReload,
-  onSwitchWeapon,
+  onUseOffhand,
   onInteract,
 }: TouchControlsProps) {
   const [leftStick, setLeftStick] = useState<StickVisual>(EMPTY_STICK);
@@ -204,7 +205,8 @@ export function TouchControls({
 
   const t = getStrings(hud.settings.language).mobile;
   const dashReady = hud.dashReadyRatio >= 0.999;
-  const hasMultipleWeapons = hud.weapons.length > 1;
+  const offhand = hud.offhandRelic;
+  const isTotem = offhand?.id === 'immortality_totem';
   const isReloading = hud.reloadProgress !== null;
   const inActiveReloadWindow =
     hud.reloadProgress !== null &&
@@ -321,19 +323,29 @@ export function TouchControls({
           </button>
         )}
 
-        {hasMultipleWeapons && (
+        {offhand && (
           <button
             type="button"
-            data-testid="touch-weapon-btn"
+            data-testid="touch-offhand-btn"
+            aria-label={offhand.name}
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onUnlockAudio();
-              onSwitchWeapon();
+              onUseOffhand();
             }}
-            className="w-12 h-12 rounded-full bg-slate-900/75 border border-sky-400/55 text-sky-200 font-mono text-[10px] font-bold flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+            className="relative w-12 h-12 rounded-full bg-slate-900/85 border-2 flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+            style={{
+              borderColor: offhand.accent,
+              boxShadow: `0 0 14px ${offhand.accent}45`,
+            }}
           >
-            {t.switchWeapon}
+            <RelicIcon id={offhand.id} color={offhand.accent} className="w-6 h-6" />
+            {isTotem && (
+              <span className="absolute -bottom-1.5 px-1 rounded bg-amber-500 text-slate-950 font-mono text-[8px] font-extrabold leading-tight">
+                {t.autoBadge}
+              </span>
+            )}
           </button>
         )}
 

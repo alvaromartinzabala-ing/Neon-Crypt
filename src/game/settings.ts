@@ -15,8 +15,7 @@ export type KeyAction =
   | 'dash'
   | 'reload'
   | 'interact'
-  | 'prevWeapon'
-  | 'nextWeapon'
+  | 'useOffhand'
   | 'pause'
   | 'mute';
 export type KeyBinds = Record<KeyAction, string>;
@@ -29,8 +28,7 @@ export const DEFAULT_KEYBINDS: KeyBinds = {
   dash: 'Space',
   reload: 'KeyR',
   interact: 'KeyF',
-  prevWeapon: 'KeyQ',
-  nextWeapon: 'KeyE',
+  useOffhand: 'KeyQ',
   pause: 'KeyP',
   mute: 'KeyM',
 };
@@ -43,8 +41,7 @@ export const KEY_ACTION_ORDER: readonly KeyAction[] = [
   'dash',
   'reload',
   'interact',
-  'prevWeapon',
-  'nextWeapon',
+  'useOffhand',
   'pause',
   'mute',
 ];
@@ -221,14 +218,17 @@ export function isReservedKeyCode(code: string): boolean {
   return RESERVED_KEYS.has(code);
 }
 
-export function sanitizeKeyBinds(raw?: Partial<Record<KeyAction, string>>): KeyBinds {
+export function sanitizeKeyBinds(
+  raw?: Partial<Record<KeyAction | 'prevWeapon' | 'nextWeapon', string>>
+): KeyBinds {
   const result: KeyBinds = { ...DEFAULT_KEYBINDS };
   const candidate: Partial<Record<KeyAction, string>> = {};
   const used = new Set<string>();
 
   for (let i = 0; i < KEY_ACTION_ORDER.length; i++) {
     const action = KEY_ACTION_ORDER[i];
-    const proposed = raw?.[action];
+    const proposed =
+      action === 'useOffhand' ? (raw?.useOffhand ?? raw?.prevWeapon) : raw?.[action];
     if (
       typeof proposed === 'string' &&
       proposed.trim().length > 0 &&

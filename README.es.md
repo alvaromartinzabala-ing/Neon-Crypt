@@ -10,12 +10,12 @@
 
 ---
 
-## Aplicación de escritorio (Windows y Linux · v1.2.0)
+## Aplicación de escritorio (Windows y Linux · v2.0.0)
 
-Descarga los instaladores desde **[Release v1.2.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v1.2.0)** ([último release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
+Descarga los instaladores desde **[Release v2.0.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v2.0.0)** ([último release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
 
-- **Windows:** ejecuta `Neon-Crypt-1.2.0-x64.exe`. El instalador no está firmado, así que SmartScreen puede advertir sobre un editor desconocido: *Más información* → *Ejecutar de todas formas*.
-- **Linux:** `chmod +x Neon-Crypt-1.2.0-x86_64.AppImage` y ejecútalo. Si tu distribución no trae FUSE 2, instálalo antes (`sudo pacman -S fuse2` en Arch/CachyOS). Guárdalo en una carpeta con permiso de escritura para que pueda autoactualizarse.
+- **Windows:** ejecuta `Neon-Crypt-2.0.0-x64.exe`. El instalador no está firmado, así que SmartScreen puede advertir sobre un editor desconocido: *Más información* → *Ejecutar de todas formas*.
+- **Linux:** `chmod +x Neon-Crypt-2.0.0-x86_64.AppImage` y ejecútalo. Si tu distribución no trae FUSE 2, instálalo antes (`sudo pacman -S fuse2` en Arch/CachyOS). Guárdalo en una carpeta con permiso de escritura para que pueda autoactualizarse.
 - **Actualizador integrado estilo Discord:** las builds de escritorio instaladas comprueban GitHub Releases al iniciar y cada hora, y muestran un control manual de **Buscar actualizaciones** (con estado en vivo, barra de progreso con porcentaje y botón **Reiniciar para actualizar**) en la esquina superior izquierda del menú principal y dentro de Configuración. Tanto el flujo de actualizaciones como el botón **Salir** permanecen ocultos en la versión web. `F11` alterna la pantalla completa.
 
 Para ejecutar o empaquetar localmente: `npm run desktop` (ejecución en Electron) o `npm run dist` (genera instaladores y manifiestos `latest*.yml` en `release/`). Para publicar una versión nueva, sube `version` en `package.json`, actualiza `CHANGELOG.md`, fusiona en `main` y sube la etiqueta (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`).
@@ -24,10 +24,11 @@ Para ejecutar o empaquetar localmente: `npm run desktop` (ejecución en Electron
 
 ## Características
 
-- **3 pisos procedurales con identidad visual propia:** desciende desde **Piso 1 — Cripta** hacia **Piso 2 — Reactor** y **Piso 3 — Vacío** sobre grillas `9×9` de `16` a `20` salas conectadas, `14` diseños tácticos de combate sin repetición entre salas vecinas, decoración estática cacheada en canvas aparte, salas del tesoro, tiendas, props destructibles (barriles explosivos en cadena, urnas, cajas y cobertura baja), peligros temáticos por piso (pinchos, láseres cíclicos y suelos electrificados), zonas oscuras y portales emparejados en el Vacío. Al derrotar a cada jefe cae primero la recompensa y luego se activa un portal central (`F`) con transición suave y sin ataques.
-- **Progresión equilibrada, 13 enemigos comunes, élites y 3 jefes multifase:** mantiene intacto todo el Piso 1 e introduce rendimientos decrecientes del 50 % por copia repetida de mejoras desde el Piso 2, escalado de vida/TTK enemigo (`×1.8` en Piso 2 y `×2.8` en Piso 3), menos curación gratuita y precios de tienda ajustados. Reúne 13 tipos de enemigos (*Rusher*, *Sniper*, *Shotgunner*, *Orbiter*, *Shieldbearer*, *Predictor*, *Hex-Caster*, más los exclusivos de Pisos 2 y 3 **Chispa**, **Artillero**, **Blindado**, **Sombra**, **Devorador** y **Eco**), élites ocasionales con modificador visible (**Veloz**, **Blindado**, **Explosivo**) y tres jefes únicos (**The Warden**, **Ibera Lord** y **Nameless**).
-- **Arsenal de 8 armas con recarga activa y 7 mejoras:** arma base infinita (`Pulse Carbine`) más ranura especial (`Scatter Blaster`, `Railgun`, `Plasma SMG`, `Plasma Launcher`, `Ricochet Disc`, `Arc Cannon`, `Sonic Resonator`) con recarga activa (`R`), 7 mejoras pasivas acumulables y escudo de energía recargable.
-- **Bestiario animado en Canvas 2D:** previsualización animada en vivo de los 13 enemigos y 3 jefes dentro de la pestaña correspondiente de la Armería, mostrando piso, vida, daño y comportamiento en español e inglés.
+- **Visuales 2.5D, sprites animados e iluminación dinámica 2D (`v2.0.0`):** tilesets 2.5D con biseles (`tilesets.ts`) en **Piso 1 — Cripta**, **Piso 2 — Reactor** y **Piso 3 — Vacío** con estados de daño en destructibles, sombras de contacto, partículas ambientales, mapa de luz offscreen (`lighting.ts`), ajuste `visualQuality` (`high` / `medium` / `low`) y atlas de sprites animados pre-horneados (`sprites.ts`) para el cazador, los 13 enemigos comunes y los 3 jefes articulados (**The Warden**, **Ibera Lord** y **Nameless**).
+- **3 pisos procedurales, arena limpia de Ibera Lord y progresión equilibrada:** grillas `9×9` de `16` a `20` salas, `14` diseños de combate, tesoros, tiendas, trampas, zonas oscuras y portales emparejados en el Vacío. La sala de **Ibera Lord** elimina trampas ambientales y barriles para centrarse en sus oleadas electrificadas, embestidas y Chispas. Al vencer a cada jefe aparece la recompensa y luego un portal central interactivo (`F`).
+- **`Pulse Carbine` única + 4 Reliquias de Segunda Mano (`offhand.ts`):** arma principal infinita con recarga activa (`R`, `×1.45` potenciada) y escalado pasivo completo, junto a un slot de **Segunda Mano** (**Poción de Curación** `+3 HP`, **Núcleo Aegis** escudo lleno + `2.5 s` inmune, **Tótem Inmortal** auto-revive `AUTO`, y **Pulso EMP** que borra balas, morteros pendientes y vórtices + aturde comunes `2.0 s`), con protección contra reemplazo accidental.
+- **PWA móvil instalable y controles táctiles Twin-Stick:** aplicación web en horizontal (`public/manifest.webmanifest`, `public/sw.js` `neon-crypt-v3`, aislada de Electron) con joysticks flotantes multi-touch, botones ergonómicos ≥48 px incluido el botón de Reliquia de Segunda Mano, desbloqueo de audio WebKit/Chrome y botón de instalación exclusivo en Web.
+- **Bestiario animado y pestaña de Reliquias:** previsualización animada en Canvas 2D de los 13 enemigos y 3 jefes más pestaña dedicada de **Reliquias** en ES/EN.
 - **Configuración persistente avanzada (`localStorage`):** volúmenes independientes Maestro, SFX e interfaz (`uiGain`), silenciado, presets de resolución (`auto`, `1280x720`, `1600x900`, `1920x1080`), pantalla completa sincronizada (`F11`), límite de FPS (`30` / `60` / `120` / ilimitado), brillo (`70 %–130 %`), intensidad de partículas (`Off` / `Bajo` / `Medio` / `Alto`), minimapa configurable (simple o ampliado con `Tab`, tamaño, opacidad, leyenda, tienda, tesoro y número de piso), telemetría FPS (`F3`), vibración de cámara, números de daño, recarga automática, retícula personalizable y reasignación completa de teclas con bloqueo de teclas reservadas e intercambio de colisiones.
 - **Récords separados, reporte de fallos y acabado ES/EN:** métricas separadas en la tarjeta de récords (**Mejor piso** `1`/`2`/`3`/`Completado`, **Salas completadas**, **Bajas** y **Victorias**), modal **Reportar un problema** prellenado con versión del juego y entorno hacia GitHub Issues, enlace a GitHub del proyecto, firma **Zstudio**, cambio instantáneo ES/EN, síntesis de audio con **Web Audio API** y ejecución 100 % client-side.
 
@@ -44,8 +45,8 @@ Las acciones principales de juego pueden reasignarse desde **Configuración** (l
 | **Disparar** | Clic izquierdo (mantener presionado) |
 | **Recargar / Recarga activa** | `R` (pulsar de nuevo en la ventana dorada) |
 | **Esquivar / Dash** | `Espacio` o `Shift` (*i-frames* + *buffer* de `120 ms`) |
-| **Cambiar arma** | `Q` / `E`, `1` / `2` o Rueda del mouse |
-| **Interactuar (Tienda / Portal de piso)** | `F` (o pasar sobre el pedestal en tienda) |
+| **Usar Segunda Mano** | `Q` (o `E` / `2` si no están reasignadas) |
+| **Interactuar (Tienda / Reemplazar reliquia / Portal)** | `F` (o pasar sobre pedestal sin reliquia equipada) |
 | **Ampliar minimapa** | `Tab` |
 | **Viaje rápido** | Clic en una sala despejada del minimapa ampliado |
 | **Pausa / Silenciar** | `P` / `Esc` · `M` |
@@ -98,38 +99,48 @@ electron/
 ├── main.cjs                  # Ciclo de vida Electron, IPC validado y máquina de actualizaciones
 └── preload.cjs               # Puente contextBridge mínimo (window.neonCryptDesktop)
 public/
-└── favicon.svg               # Emblema hexagonal vectorial de Neon Crypt
+├── favicon.svg               # Emblema hexagonal vectorial de Neon Crypt
+├── manifest.webmanifest      # Manifiesto PWA web (horizontal standalone)
+├── sw.js                     # Service Worker network-first / SWR (neon-crypt-v3)
+└── icons/                    # Íconos PWA 192/512/maskable/Apple touch
 src/
 ├── components/
-│   ├── ArmoryModal.tsx       # Armería, mejoras y Bestiario animado en Canvas
+│   ├── ArmoryModal.tsx       # Pestaña Reliquias, controles y Bestiario animado en Canvas
 │   ├── EndModal.tsx          # Pantalla de victoria / derrota y métricas de partida
-│   ├── GameHud.tsx           # Vida, escudo, Data Shards, armas y minimapa interactivo
-│   ├── Icons.tsx             # Iconografía vectorial SVG
+│   ├── GameHud.tsx           # Vida, escudo, Data Shards, Pulse + Segunda Mano y minimapa
+│   ├── Icons.tsx             # Iconografía vectorial SVG (incl. RelicIcon)
 │   ├── PauseModal.tsx        # Menú de pausa
 │   ├── ReportIssueModal.tsx  # Modal de reporte prellenado hacia GitHub Issues
-│   ├── SettingsModal.tsx     # Ajustes persistentes, controles y sección de actualizaciones
-│   ├── TitleScreen.tsx       # Menú principal, récords, lanzadores DEV y pill de versión/update
+│   ├── SettingsModal.tsx     # Ajustes persistentes, calidad visual, controles y actualizaciones
+│   ├── TitleScreen.tsx       # Menú principal, récords, lanzadores DEV, PWA y pill de update
+│   ├── TouchControls.tsx     # Controles táctiles twin-stick y botón de Segunda Mano
 │   └── UpgradeModal.tsx      # Selector de mejoras pasivas
 ├── game/
-│   ├── audio.ts              # Sintetizador Web Audio con canales Maestro, SFX e interfaz
-│   ├── combat.ts             # Armas, proyectiles anti-tunneling, explosiones y escudo
-│   ├── dungeon.ts            # Generador procedural 9x9, 14 diseños de sala, tienda y trampas
+│   ├── audio.ts              # Sintetizador Web Audio (Maestro/SFX/UI + SFX de reliquias)
+│   ├── combat.ts             # Pulse Carbine, reliquias, Aegis/Tótem y anti-tunneling
+│   ├── dungeon.ts            # Generador 9x9, 14 diseños, tienda y arena limpia de Ibera Lord
 │   ├── engine.ts             # Orquestador del bucle RAF, límite FPS, transiciones y fases
 │   ├── entities.ts           # Jugador, catálogo de enemigos, bestiario y pool de partículas
 │   ├── floorEnemies.ts       # IA de enemigos de Pisos 2 y 3 y jefes Ibera Lord y Nameless
 │   ├── game.test.ts          # Suite automatizada de pruebas unitarias y regresión
-│   ├── hud.ts                # Snapshot puro del HUD y minimapa
+│   ├── hud.ts                # Snapshot puro del HUD, segunda mano y minimapa
 │   ├── i18n.ts               # Diccionario completo ES/EN
-│   ├── input.ts              # Teclas reasignables, puntero relativo al resize y buffers
-│   ├── interactions.ts       # Pedestales, zonas de combate, portales de piso y pickups
+│   ├── input.ts              # Teclas reasignables, puntero relativo y filtrado táctil
+│   ├── interactions.ts       # Pedestales, reemplazo protegido de reliquias y portales
 │   ├── issueReport.ts        # Resolución de versión, detección desktop y URL de GitHub Issues
+│   ├── lighting.ts           # Mapa de luz dinámico 2D a media resolución y caché radial
+│   ├── offhand.ts            # Catálogo, precios y peso de las 4 reliquias de segunda mano
 │   ├── physics.ts            # Colisiones deslizantes, barridos continuos, raycasts y LOS
-│   ├── renderer.ts           # Renderizado Canvas 2D, cache por tema y vista previa de bestiario
-│   ├── settings.ts           # Ajustes, controles y récords separados en localStorage
+│   ├── pwa.ts                # Aislamiento del Service Worker web y prompt de instalación
+│   ├── renderer.ts           # Pipeline Canvas 2D, sprites, VFX de reliquias y bestiario
+│   ├── settings.ts           # Ajustes, calidad visual, controles y récords en localStorage
+│   ├── sprites.ts            # Atlas offscreen pre-horneado (jugador/reliquias/enemigos/jefes)
+│   ├── tilesets.ts           # Tilesets 2.5D cacheados, destructibles y motas ambientales
+│   ├── touch.ts              # Matemática pura de joysticks y proyección de mira táctil
 │   ├── types.ts              # Contratos de estado, entidades y constantes del mundo
 │   ├── updater.ts            # Sanitización pura de snapshots y mapeo UI estilo Discord
 │   ├── upgrades.ts           # Catálogo de mejoras y rendimientos decrecientes desde Piso 2
-│   └── weapons.ts            # Catálogo de 8 armas y gestión de inventario dual
+│   └── weapons.ts            # Catálogo de arma principal única (Pulse Carbine)
 ├── types/
 │   └── desktop.d.ts          # Tipado del puente preload y __APP_VERSION__
 ├── App.tsx                   # Montaje de Canvas, sincronía de pantalla y actualizador

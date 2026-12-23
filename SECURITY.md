@@ -6,9 +6,9 @@
 
 | Version | Supported |
 | :--- | :--- |
-| `1.2.x` | Yes |
-| `1.1.x` | No |
-| `< 1.1` | No |
+| `2.0.x` | Yes |
+| `1.2.x` | No |
+| `< 1.2` | No |
 
 ## Security model (Web & Electron Desktop)
 

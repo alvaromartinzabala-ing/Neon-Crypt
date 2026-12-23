@@ -717,7 +717,9 @@ function advanceBossPhaseGates(
     }
 
     callbacks.particles.ring(e.x, e.y, '#38bdf8', e.radius + 16, 0.55);
-    callbacks.onBossHazardPulse?.(e.x, e.y);
+    if (bossId !== 'ibera_lord') {
+      callbacks.onBossHazardPulse?.(e.x, e.y);
+    }
     return true;
   }
 

@@ -33,10 +33,11 @@ import {
   ReticleShape,
   VisualQuality,
 } from './settings';
-import { getLocalizedUpgrade, getLocalizedWeapon, getStrings } from './i18n';
+import { getLocalizedRelic, getLocalizedUpgrade, getStrings } from './i18n';
 import { dist, getDoorRect } from './physics';
+import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { WEAPON_CATALOG } from './weapons';
-import { getLightQualityConfig, LightBuffer } from './lighting';
+import { clearLightSpriteCache, getLightQualityConfig, LightBuffer } from './lighting';
 import {
   clearTilesetCache,
   drawAmbientBiomeAtmosphere,
@@ -47,6 +48,7 @@ import {
   getRoomWallLights,
 } from './tilesets';
 import {
+  clearSpriteCache,
   drawSpriteAsset,
   getAnimationFrameIndex,
   getSpriteFrameAsset,
@@ -137,6 +139,20 @@ const lightBuffer = new LightBuffer();
 
 export function clearRenderCaches(): void {
   clearTilesetCache();
+}
+
+export function clearAllRenderResources(): void {
+  clearTilesetCache();
+  clearLightSpriteCache();
+  clearSpriteCache();
+  cachedLowHpGrad = null;
+  cachedLowHpW = 0;
+  cachedLowHpH = 0;
+  cachedTitleScrim = null;
+  cachedTitleScrimW = 0;
+  cachedTitleScrimH = 0;
+  voidMaskCanvas = null;
+  voidMaskContext = null;
 }
 
 export function getStaticRoomCanvas(
@@ -989,9 +1005,9 @@ function getPedestalAccent(ped: Pedestal): string {
       return COLORS.PLAYER_SHIELD;
     case 'shop_reroll':
       return COLORS.SHOP;
-    case 'weapon_free':
-    case 'shop_weapon':
-      return ped.weaponId ? WEAPON_CATALOG[ped.weaponId].accent : '#38bdf8';
+    case 'relic_free':
+    case 'shop_relic':
+      return ped.relicId ? OFFHAND_RELIC_CATALOG[ped.relicId].accent : '#fbbf24';
     default:
       return COLORS.TREASURE;
   }
@@ -1006,13 +1022,6 @@ interface WeaponDrawMetric {
 
 const WEAPON_DRAW_METRICS: Record<WeaponId, WeaponDrawMetric> = {
   pulse: { scale: 0.62, gripX: 18, tipCanvasX: 52 },
-  scatter_blaster: { scale: 0.62, gripX: 18, tipCanvasX: 50 },
-  railgun: { scale: 0.6, gripX: 18, tipCanvasX: 72 },
-  plasma_smg: { scale: 0.62, gripX: 18, tipCanvasX: 48 },
-  plasma_launcher: { scale: 0.6, gripX: 18, tipCanvasX: 58 },
-  ricochet_disc: { scale: 0.62, gripX: 18, tipCanvasX: 48, discCanvasX: 42 },
-  arc_cannon: { scale: 0.6, gripX: 18, tipCanvasX: 62 },
-  sonic_wave: { scale: 0.62, gripX: 18, tipCanvasX: 54 },
 };
 
 function drawPlayerHeldWeapon(
@@ -1040,27 +1049,6 @@ function drawPlayerHeldWeapon(
     ctx.scale(1.12, 0.9);
   }
 
-  // Railgun charge beam preview anchored directly at the railgun tip
-  if (player.chargeTimer > 0 && weaponId === 'railgun') {
-    const charge = Math.min(1, player.chargeTimer / Math.max(0.01, player.chargeDuration));
-    ctx.save();
-    ctx.strokeStyle = weaponAccent;
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.2 + charge * 0.58;
-    ctx.lineWidth = 2 + charge * 3.2;
-    ctx.setLineDash(charge >= 1 ? [] : [10, 6]);
-    ctx.beginPath();
-    ctx.moveTo(tipX, 0);
-    ctx.lineTo(tipX + 860, 0);
-    ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.globalAlpha = 0.35 + charge * 0.55;
-    ctx.beginPath();
-    ctx.arc(tipX, 0, 2.5 + charge * 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
   if (weaponSprite) {
     drawSpriteAsset(ctx, weaponSprite, spriteCenterX, 0, drawW, drawH, {
       flipY: flipWeaponY,
@@ -1084,23 +1072,6 @@ function drawPlayerHeldWeapon(
     ctx.beginPath();
     ctx.moveTo(gripWorldX + 4, 0);
     ctx.lineTo(tipX, 0);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Live spinning disc overlay on ricochet_disc launcher
-  if (weaponId === 'ricochet_disc' && metric.discCanvasX !== undefined) {
-    const discX = gripWorldX + (metric.discCanvasX - metric.gripX) * metric.scale;
-    ctx.save();
-    ctx.translate(discX, 0);
-    ctx.rotate(time * 11);
-    ctx.strokeStyle = '#99f6e4';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 4.3, 0, Math.PI * 1.45);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, 4.3, Math.PI, Math.PI * 1.45 + Math.PI);
     ctx.stroke();
     ctx.restore();
   }
@@ -1133,148 +1104,6 @@ function drawPlayerHeldWeapon(
   }
 
   ctx.restore();
-}
-
-function drawWeaponPedestalGlyph(
-  ctx: CanvasRenderingContext2D,
-  weaponId: Pedestal['weaponId'],
-  accent: string
-): void {
-  if (weaponId === 'railgun') {
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-14, -3);
-    ctx.lineTo(13, -3);
-    ctx.moveTo(-14, 3);
-    ctx.lineTo(9, 3);
-    ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillRect(8, -5, 6, 6);
-  } else if (weaponId === 'plasma_launcher') {
-    ctx.fillStyle = '#090b10';
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.fillRect(-13, -5, 17, 10);
-    ctx.strokeRect(-13, -5, 17, 10);
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(10, 0, 5, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (weaponId === 'pulse') {
-    ctx.fillStyle = accent;
-    ctx.fillRect(-11, -3, 12, 5);
-    ctx.strokeStyle = '#fdba74';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(2, -4);
-    ctx.lineTo(9, -6);
-    ctx.moveTo(2, 4);
-    ctx.lineTo(9, 6);
-    ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillRect(8, -2, 3, 3);
-  } else if (weaponId === 'scatter_blaster') {
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    for (const off of [-5, 0, 5]) {
-      ctx.beginPath();
-      ctx.moveTo(-5, off - 2.5);
-      ctx.lineTo(8, off - 2.5);
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(9, -7);
-    ctx.lineTo(13, -2);
-    ctx.lineTo(9, 3);
-    ctx.stroke();
-  } else if (weaponId === 'plasma_smg') {
-    ctx.fillStyle = accent;
-    ctx.fillRect(-12, -4, 14, 7);
-    ctx.strokeStyle = '#fdba74';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-4, -2);
-    ctx.lineTo(-4, 2);
-    ctx.moveTo(0, -2);
-    ctx.lineTo(0, 2);
-    ctx.moveTo(4, -2);
-    ctx.lineTo(4, 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(4, -5);
-    ctx.lineTo(12, -8);
-    ctx.stroke();
-  } else if (weaponId === 'ricochet_disc') {
-    ctx.fillStyle = '#090b10';
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-9, 0);
-    ctx.lineTo(9, 0);
-    ctx.stroke();
-  } else if (weaponId === 'arc_cannon') {
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-6, -3);
-    ctx.lineTo(4, -3);
-    ctx.moveTo(-6, 3);
-    ctx.lineTo(4, 3);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(4, -3);
-    ctx.lineTo(8, -7);
-    ctx.moveTo(4, 3);
-    ctx.lineTo(8, 7);
-    ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.beginPath();
-    ctx.arc(8, -7, 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(8, 7, 2, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (weaponId === 'sonic_wave') {
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(-2, 0, 8, -0.85, 0.85);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(-2, 0, 5, -0.65, 0.65);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(5, -3);
-    ctx.lineTo(11, 0);
-    ctx.lineTo(5, 3);
-    ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.beginPath();
-    ctx.arc(2, 0, 2, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = accent;
-    ctx.fillRect(-13, -4, 15, 7);
-    ctx.strokeStyle = '#fdba74';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(4, -5);
-    ctx.lineTo(13, -8);
-    ctx.moveTo(4, 0);
-    ctx.lineTo(14, 0);
-    ctx.moveTo(4, 5);
-    ctx.lineTo(13, 8);
-    ctx.stroke();
-  }
 }
 
 function drawPedestals(
@@ -1371,20 +1200,16 @@ function drawPedestals(
         ctx.lineTo(6, 2);
         ctx.closePath();
         ctx.fill();
-      } else if (ped.kind === 'shop_ammo') {
-        ctx.fillStyle = '#090b10';
-        ctx.fillRect(-6, -5, 12, 10);
-        ctx.strokeRect(-6, -5, 12, 10);
-        ctx.fillStyle = accent;
-        ctx.fillRect(-2, -9, 4, 4);
-        ctx.fillRect(6, -9, 4, 4);
-        ctx.strokeStyle = accent;
-        ctx.beginPath();
-        ctx.moveTo(-4, 3);
-        ctx.lineTo(4, 3);
-        ctx.stroke();
-      } else if (ped.kind === 'weapon_free' || ped.kind === 'shop_weapon') {
-        drawWeaponPedestalGlyph(ctx, ped.weaponId, accent);
+      } else if ((ped.kind === 'relic_free' || ped.kind === 'shop_relic') && ped.relicId) {
+        const relicSprite = getSpriteFrameAsset(`relic:${ped.relicId}`, 0);
+        if (relicSprite) {
+          drawSpriteAsset(ctx, relicSprite, 0, 0, 34, 34);
+        } else {
+          ctx.fillStyle = accent;
+          drawPolygon(ctx, 0, 0, 11, 6, Math.PI / 6);
+          ctx.fill();
+          ctx.stroke();
+        }
       } else {
         ctx.fillStyle = '#fef08a';
         drawPolygon(ctx, 0, 0, 12, 4, time * 1.5);
@@ -1401,9 +1226,6 @@ function drawPedestals(
       } else if (ped.kind === 'shop_shield') {
         resolvedLabel = strings.feedback.shieldLabel;
         resolvedSub = strings.feedback.shieldSub;
-      } else if (ped.kind === 'shop_ammo') {
-        resolvedLabel = strings.feedback.ammoLabel;
-        resolvedSub = strings.feedback.ammoSub;
       } else if (ped.kind === 'shop_reroll') {
         resolvedLabel = strings.feedback.rerollLabel;
         resolvedSub = strings.feedback.rerollSub;
@@ -1415,9 +1237,12 @@ function drawPedestals(
       } else if (ped.kind === 'upgrade_choice') {
         resolvedLabel = strings.feedback.pedestalUpgrade;
         resolvedSub = strings.feedback.pedestalUpgradeSub;
-      } else if (ped.kind === 'shop_weapon' || ped.kind === 'weapon_free') {
-        if (ped.weaponId) resolvedLabel = getLocalizedWeapon(ped.weaponId, lang).name;
-        resolvedSub = strings.feedback.specialWeaponSub;
+      } else if ((ped.kind === 'shop_relic' || ped.kind === 'relic_free') && ped.relicId) {
+        resolvedLabel = getLocalizedRelic(ped.relicId, lang).name;
+        resolvedSub =
+          OFFHAND_RELIC_CATALOG[ped.relicId].mode === 'passive_auto'
+            ? strings.feedback.relicAutoSub
+            : strings.feedback.relicActiveSub;
       }
 
       ctx.textAlign = 'center';
@@ -1439,6 +1264,11 @@ function drawPedestals(
         ctx.font = '600 10px "DM Sans", sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.fillText(resolvedSub, x, y + 58);
+        if (ped.kind === 'relic_free' && player.offhandRelic !== null) {
+          ctx.font = '700 10px "JetBrains Mono", monospace';
+          ctx.fillStyle = player.offhandRelic === 'immortality_totem' ? '#fde047' : '#cbd5e1';
+          ctx.fillText(`[${formatKeyCode(interactCode, lang)}]`, x, y - 38);
+        }
       }
     } else {
       ctx.textAlign = 'center';
@@ -1451,7 +1281,14 @@ function drawPedestals(
   }
 }
 
-function drawPickups(ctx: CanvasRenderingContext2D, pickups: PickupEntity[], time: number): void {
+function drawPickups(
+  ctx: CanvasRenderingContext2D,
+  pickups: PickupEntity[],
+  time: number,
+  player?: PlayerEntity,
+  interactCode: string = DEFAULT_KEYBINDS.interact,
+  lang: Language = 'es'
+): void {
   ctx.save();
   for (let i = 0; i < pickups.length; i++) {
     const item = pickups[i];
@@ -1479,28 +1316,32 @@ function drawPickups(ctx: CanvasRenderingContext2D, pickups: PickupEntity[], tim
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-    } else if (item.kind === 'ammo') {
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+    } else if (item.kind === 'relic' && item.relicId) {
+      const def = OFFHAND_RELIC_CATALOG[item.relicId];
+      ctx.fillStyle = `${def.accent}36`;
       ctx.beginPath();
-      ctx.arc(px, py, 10, 0, Math.PI * 2);
+      ctx.arc(px, py, 14, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.fillStyle = COLORS.AMMO;
-      ctx.strokeStyle = '#b45309';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.roundRect(px - 7, py - 7, 14, 14, 2.5);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#090b10';
-      ctx.fillRect(px - 3, py - 8, 6, 2.5);
-      ctx.fillRect(px - 3, py + 5.5, 6, 2.5);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(px + 3, py - 3, 2, 0, Math.PI * 2);
-      ctx.fill();
+      const relicSprite = getSpriteFrameAsset(`relic:${item.relicId}`, 0);
+      if (relicSprite) {
+        drawSpriteAsset(ctx, relicSprite, px, py, 26, 26);
+      } else {
+        ctx.fillStyle = def.accent;
+        ctx.beginPath();
+        ctx.arc(px, py, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (
+        player &&
+        player.offhandRelic !== null &&
+        player.offhandRelic !== item.relicId &&
+        dist(player.x, player.y, item.x, item.y) <= player.radius + 20
+      ) {
+        ctx.textAlign = 'center';
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.fillStyle = player.offhandRelic === 'immortality_totem' ? '#fde047' : '#cbd5e1';
+        ctx.fillText(`[${formatKeyCode(interactCode, lang)}]`, px, py - 22);
+      }
     } else {
       ctx.fillStyle = 'rgba(255, 42, 95, 0.24)';
       ctx.beginPath();
@@ -1767,6 +1608,64 @@ function drawPlayer(
     drawPolygon(ctx, 0, 0, player.radius + 14, 6, time * 1.1);
     ctx.fill();
     ctx.stroke();
+  }
+
+  // Active Aegis Core dome (2.5s damage immunity barrier)
+  if (player.aegisTimer > 0) {
+    const pulse = 1 + Math.sin(time * 14) * 0.05;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    ctx.lineWidth = 3.2;
+    ctx.globalAlpha = Math.min(1, 0.45 + player.aegisTimer * 0.3);
+    ctx.beginPath();
+    ctx.arc(0, 0, (player.radius + 20) * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 1.6;
+    drawPolygon(ctx, 0, 0, (player.radius + 23) * pulse, 6, -time * 2.2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Golden Immortality Totem revive shockwave
+  if (player.totemFlashTimer > 0) {
+    const progress = 1 - player.totemFlashTimer / 0.75;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.globalAlpha = Math.max(0, 1 - progress) * 0.9;
+    ctx.lineWidth = 6 * (1 - progress * 0.6);
+    ctx.beginPath();
+    ctx.arc(0, 0, player.radius + progress * 300, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, player.radius + progress * 190, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Violet room-wide EMP pulse shockwave
+  if (player.empWaveTimer > 0) {
+    const progress = 1 - player.empWaveTimer / 0.55;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#e879f9';
+    ctx.globalAlpha = Math.max(0, 1 - progress) * 0.85;
+    ctx.lineWidth = 7 * (1 - progress * 0.55);
+    ctx.beginPath();
+    ctx.arc(0, 0, player.radius + progress * 760, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, player.radius + progress * 520, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   ctx.restore();
@@ -3215,7 +3114,7 @@ export function renderGameFrame(
     drawPedestals(ctx, state.room.pedestals, state.player, state.time, lang, keybinds.interact);
   }
   if (state.room.pickups.length > 0) {
-    drawPickups(ctx, state.room.pickups, state.time);
+    drawPickups(ctx, state.room.pickups, state.time, state.player, keybinds.interact, lang);
   }
   drawParticles(ctx, state.particles);
   drawEnemies(ctx, state.enemies, state.time, state.language ?? 'es');

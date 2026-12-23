@@ -1,6 +1,6 @@
 import { KeyAction, Language } from './settings';
 import { IssueCategory } from './issueReport';
-import { BossId, EliteModifier, EnemyKind, FloorNumber, RoomType, UpgradeId, WeaponId } from './types';
+import { BossId, EliteModifier, EnemyKind, FloorNumber, OffhandRelicId, RoomType, UpgradeId, WeaponId } from './types';
 
 export interface I18nStrings {
   title: {
@@ -27,7 +27,7 @@ export interface I18nStrings {
     dash: string;
     reload: string;
     activeReload: string;
-    switchWeapon: string;
+    autoBadge: string;
     interact: string;
     pause: string;
     movePadAria: string;
@@ -71,7 +71,10 @@ export interface I18nStrings {
   floors: Record<FloorNumber, { name: string; banner: string; subtitle: string }>;
   armory: {
     title: string;
-    weaponsTab: string;
+    relicsTab: string;
+    relicModeActive: string;
+    relicModeAuto: string;
+    relicCostLabel: string;
     enemiesTab: string;
     controlsTab: string;
     close: string;
@@ -193,6 +196,9 @@ export interface I18nStrings {
     hostiles: string;
     clear: string;
     emptySlot: string;
+    offhandLabel: string;
+    autoBadge: string;
+    aegisActiveLabel: string;
     reloading: string;
     reloadLocked: string;
     reloadHint: string;
@@ -225,6 +231,7 @@ export interface I18nStrings {
   elites: Record<EliteModifier, string>;
   rooms: Record<RoomType, string>;
   weapons: Record<WeaponId, { name: string; shortRole: string }>;
+  relics: Record<OffhandRelicId, { name: string; shortRole: string; description: string }>;
   upgrades: Record<UpgradeId, { name: string; shortLabel: string; description: string; effectText: string }>;
   feedback: {
     sectorGenerated: string;
@@ -236,13 +243,10 @@ export interface I18nStrings {
     shop: string;
     stockUpdated: string;
     pulseCarbine: string;
-    outOfAmmo: string;
     activeReload: string;
     reloadJam: string;
     shieldHit: string;
     blocked: string;
-    plusAmmo: string;
-    fullAmmo: string;
     maxHp: string;
     maxShield: string;
     missingShards: string;
@@ -252,13 +256,20 @@ export interface I18nStrings {
     healSub: string;
     shieldLabel: string;
     shieldSub: string;
-    ammoLabel: string;
-    ammoSub: string;
     rerollLabel: string;
     rerollSub: string;
     upgradeLabel: string;
     upgradeSub: string;
-    specialWeaponSub: string;
+    relicActiveSub: string;
+    relicAutoSub: string;
+    relicEquippedAlready: string;
+    relicReplacePromptFmt: string;
+    relicReplaceTotemFmt: string;
+    potionHealedFmt: string;
+    aegisActivated: string;
+    aegisBlocked: string;
+    totemAutoHint: string;
+    totemTriggered: string;
     missingShardsFmt: string;
     pressReload: string;
     bannerRoomTreasure: string;
@@ -306,7 +317,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       dash: 'DASH',
       reload: 'RECARGAR',
       activeReload: '¡ACTIVA!',
-      switchWeapon: 'ARMA',
+      autoBadge: 'AUTO',
       interact: 'USAR',
       pause: 'Pausa',
       movePadAria: 'Joystick de movimiento',
@@ -360,7 +371,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     },
     armory: {
       title: 'ARMERÍA Y BESTIARIO',
-      weaponsTab: 'Armas',
+      relicsTab: 'Reliquias',
+      relicModeActive: 'ACTIVO',
+      relicModeAuto: 'AUTOMÁTICO',
+      relicCostLabel: 'Base',
       enemiesTab: 'Enemigos',
       controlsTab: 'Controles',
       close: 'Cerrar',
@@ -456,8 +470,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         dash: 'Dash',
         reload: 'Recargar',
         interact: 'Interactuar',
-        prevWeapon: 'Arma anterior',
-        nextWeapon: 'Arma siguiente',
+        useOffhand: 'Usar Segunda Mano',
         pause: 'Pausa',
         mute: 'Silenciar',
       },
@@ -524,6 +537,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hostiles: 'Hostiles',
       clear: 'LIBRE',
       emptySlot: 'Ranura Vacía',
+      offhandLabel: 'Segunda mano',
+      autoBadge: 'AUTO',
+      aegisActiveLabel: 'AEGIS',
       reloading: 'RECARGANDO',
       reloadLocked: 'BLOQUEADO',
       reloadHint: 'Pulsa R para recarga activa',
@@ -571,13 +587,28 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     },
     weapons: {
       pulse: { name: 'Pulse Carbine', shortRole: 'Infinita · Cadencia estable' },
-      scatter_blaster: { name: 'Scatter Blaster', shortRole: '6 perdigones · Aturde y empuja' },
-      railgun: { name: 'Railgun', shortRole: 'Carga breve · Láser perforante' },
-      plasma_smg: { name: 'Plasma SMG', shortRole: 'Ráfaga rápida · Dispersión progresiva' },
-      plasma_launcher: { name: 'Plasma Launcher', shortRole: 'Cohete de impacto · Área' },
-      ricochet_disc: { name: 'Ricochet Disc', shortRole: 'Disco · Hasta 3 rebotes' },
-      arc_cannon: { name: 'Arc Cannon', shortRole: 'Arco eléctrico encadenado' },
-      sonic_wave: { name: 'Sonic Resonator', shortRole: 'Onda sónica · Empuje y perforación' },
+    },
+    relics: {
+      healing_potion: {
+        name: 'Poción de Curación',
+        shortRole: 'Cura +3 HP al instante',
+        description: 'Restaura 3 puntos de vida sin superar el máximo. No se gasta si ya tienes la vida llena.',
+      },
+      aegis_core: {
+        name: 'Núcleo Aegis',
+        shortRole: 'Escudo lleno + 2.5 s inmune',
+        description: 'Recarga todo tu escudo y despliega una barrera absorbente de energía durante 2.5 s.',
+      },
+      immortality_totem: {
+        name: 'Tótem Inmortal',
+        shortRole: 'Auto-revive al morir',
+        description: 'Se activa automáticamente ante un golpe letal: revive con 50% HP, escudo lleno, 2.2 s invulnerable y limpia proyectiles cercanos.',
+      },
+      emp_pulse: {
+        name: 'Pulso EMP',
+        shortRole: 'Limpia balas y morteros + aturde 2 s',
+        description: 'Emite una onda electromagnética que borra proyectiles enemigos, morteros pendientes y vórtices, y aturde 2 s a los enemigos comunes.',
+      },
     },
     upgrades: {
       multishot: {
@@ -633,13 +664,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       shop: 'Terminal de tienda conectado',
       stockUpdated: 'STOCK ACTUALIZADO',
       pulseCarbine: 'PULSE CARBINE',
-      outOfAmmo: '¡SIN MUNICIÓN!',
       activeReload: '¡RECARGA ACTIVA!',
       reloadJam: 'FALLO',
       shieldHit: 'ESCUDO',
       blocked: 'BLOQUEADO',
-      plusAmmo: '+MUNICIÓN',
-      fullAmmo: 'MUNICIÓN LLENA',
       maxHp: 'VIDA AL MÁXIMO',
       maxShield: 'ESCUDO LLENO',
       missingShards: 'Esquirlas insuficientes',
@@ -649,13 +677,20 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       healSub: 'Cura 2 de HP',
       shieldLabel: 'Blindaje Cuántico',
       shieldSub: 'Añade 1 punto de escudo',
-      ammoLabel: 'Recarga de Munición',
-      ammoSub: 'Restaura munición de armas especiales',
       rerollLabel: 'Reescanear Tienda',
       rerollSub: 'Cambia el inventario disponible',
       upgradeLabel: 'Módulo de Mejora',
       upgradeSub: 'Mejora pasiva aleatoria',
-      specialWeaponSub: 'Arma especial avanzada',
+      relicActiveSub: 'Reliquia activa',
+      relicAutoSub: 'Auto-revive al morir',
+      relicEquippedAlready: 'YA EQUIPADA',
+      relicReplacePromptFmt: '[{key}] REEMPLAZAR',
+      relicReplaceTotemFmt: '[{key}] CAMBIAR TÓTEM',
+      potionHealedFmt: '+{amount} HP',
+      aegisActivated: 'BARRERA AEGIS',
+      aegisBlocked: 'AEGIS',
+      totemAutoHint: 'AUTOMÁTICO AL MORIR',
+      totemTriggered: '¡TÓTEM ACTIVADO!',
       missingShardsFmt: 'FALTAN {count} ◆',
       pressReload: 'PULSA R',
       bannerRoomTreasure: 'TESORO',
@@ -701,7 +736,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       dash: 'DASH',
       reload: 'RELOAD',
       activeReload: 'ACTIVE!',
-      switchWeapon: 'WEAPON',
+      autoBadge: 'AUTO',
       interact: 'USE',
       pause: 'Pause',
       movePadAria: 'Movement joystick',
@@ -755,7 +790,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     },
     armory: {
       title: 'ARMORY & BESTIARY',
-      weaponsTab: 'Weapons',
+      relicsTab: 'Relics',
+      relicModeActive: 'ACTIVE',
+      relicModeAuto: 'AUTOMATIC',
+      relicCostLabel: 'Base',
       enemiesTab: 'Enemies',
       controlsTab: 'Controls',
       close: 'Close',
@@ -851,8 +889,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         dash: 'Dash',
         reload: 'Reload',
         interact: 'Interact',
-        prevWeapon: 'Previous Weapon',
-        nextWeapon: 'Next Weapon',
+        useOffhand: 'Use Offhand Relic',
         pause: 'Pause',
         mute: 'Mute Audio',
       },
@@ -919,6 +956,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hostiles: 'Hostiles',
       clear: 'CLEAR',
       emptySlot: 'Empty Slot',
+      offhandLabel: 'Offhand',
+      autoBadge: 'AUTO',
+      aegisActiveLabel: 'AEGIS',
       reloading: 'RELOADING',
       reloadLocked: 'LOCKED',
       reloadHint: 'Press R for active reload',
@@ -966,13 +1006,28 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     },
     weapons: {
       pulse: { name: 'Pulse Carbine', shortRole: 'Infinite · Stable cadence' },
-      scatter_blaster: { name: 'Scatter Blaster', shortRole: '6 pellets · Stun & knockback' },
-      railgun: { name: 'Railgun', shortRole: 'Quick charge · Piercing laser' },
-      plasma_smg: { name: 'Plasma SMG', shortRole: 'Rapid burst · Progressive spread' },
-      plasma_launcher: { name: 'Plasma Launcher', shortRole: 'Impact rocket · Area damage' },
-      ricochet_disc: { name: 'Ricochet Disc', shortRole: 'Disc · Up to 3 bounces' },
-      arc_cannon: { name: 'Arc Cannon', shortRole: 'Chained electric arc' },
-      sonic_wave: { name: 'Sonic Resonator', shortRole: 'Sonic wave · Push & pierce' },
+    },
+    relics: {
+      healing_potion: {
+        name: 'Healing Potion',
+        shortRole: 'Instantly heals +3 HP',
+        description: 'Restores 3 HP up to max health. Cannot be wasted while already at full HP.',
+      },
+      aegis_core: {
+        name: 'Aegis Core',
+        shortRole: 'Full shield + 2.5 s barrier',
+        description: 'Refills energy shield and surrounds you with a damage-immune barrier for 2.5 s.',
+      },
+      immortality_totem: {
+        name: 'Immortal Totem',
+        shortRole: 'Auto-revives on death',
+        description: 'Triggers automatically on fatal damage: revives with 50% HP, full shield, 2.2 s invulnerability, and clears nearby bullets.',
+      },
+      emp_pulse: {
+        name: 'EMP Pulse',
+        shortRole: 'Clears bullets & mortars + 2 s stun',
+        description: 'Releases a room-wide EMP clearing enemy projectiles, pending mortars, and vortexes while stunning common enemies for 2 s.',
+      },
     },
     upgrades: {
       multishot: {
@@ -1028,13 +1083,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       shop: 'Shop terminal connected',
       stockUpdated: 'STOCK UPDATED',
       pulseCarbine: 'PULSE CARBINE',
-      outOfAmmo: 'OUT OF AMMO!',
       activeReload: 'ACTIVE RELOAD!',
       reloadJam: 'JAM!',
       shieldHit: 'SHIELD!',
       blocked: 'BLOCKED',
-      plusAmmo: '+AMMO',
-      fullAmmo: 'AMMO FULL',
       maxHp: 'HEALTH FULL',
       maxShield: 'SHIELD FULL',
       missingShards: 'Insufficient shards',
@@ -1044,13 +1096,20 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       healSub: 'Heals 2 HP',
       shieldLabel: 'Quantum Shield',
       shieldSub: 'Adds 1 shield point',
-      ammoLabel: 'Ammo Refill',
-      ammoSub: 'Restores special weapon ammo',
       rerollLabel: 'Reroll Shop',
       rerollSub: 'Changes available stock',
       upgradeLabel: 'Upgrade Module',
       upgradeSub: 'Random passive upgrade',
-      specialWeaponSub: 'Advanced special weapon',
+      relicActiveSub: 'Active relic',
+      relicAutoSub: 'Auto-revive on death',
+      relicEquippedAlready: 'ALREADY EQUIPPED',
+      relicReplacePromptFmt: '[{key}] REPLACE',
+      relicReplaceTotemFmt: '[{key}] REPLACE TOTEM',
+      potionHealedFmt: '+{amount} HP',
+      aegisActivated: 'AEGIS BARRIER',
+      aegisBlocked: 'AEGIS',
+      totemAutoHint: 'TRIGGERS ON DEATH',
+      totemTriggered: 'TOTEM TRIGGERED!',
       missingShardsFmt: 'MISSING {count} ◆',
       pressReload: 'PRESS R',
       bannerRoomTreasure: 'TREASURE',
@@ -1093,6 +1152,14 @@ export function getLocalizedRoomLabel(type: RoomType, lang: Language): string {
 export function getLocalizedWeapon(id: WeaponId, lang: Language): { name: string; shortRole: string } {
   const strings = getStrings(lang);
   return strings.weapons[id] ?? { name: id, shortRole: '' };
+}
+
+export function getLocalizedRelic(
+  id: OffhandRelicId,
+  lang: Language
+): { name: string; shortRole: string; description: string } {
+  const strings = getStrings(lang);
+  return strings.relics[id] ?? { name: id, shortRole: '', description: '' };
 }
 
 export function getLocalizedUpgrade(

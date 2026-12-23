@@ -1,34 +1,24 @@
 import { ProceduralAudio } from './audio';
 import { createSeededRng, createShopPedestals, findClearFloorPoint } from './dungeon';
 import { ParticlePool } from './entities';
-import { getLocalizedUpgrade, getLocalizedWeapon, getStrings, I18nStrings } from './i18n';
+import { getLocalizedRelic, getLocalizedUpgrade, getStrings, I18nStrings } from './i18n';
 import { circleIntersectsRect, clamp, dist, resolveEntitySlidingCollisions, swapRemove } from './physics';
 import { Language } from './settings';
-import { refillSpecialWeaponsAmmo } from './weapons';
+import { OFFHAND_RELIC_CATALOG } from './offhand';
 import {
   COLORS,
   EnemyEntity,
   FloorHazard,
   FloorNumber,
+  OffhandRelicId,
   Pedestal,
   PlayerEntity,
   RoomData,
   RoomDecal,
   RunStats,
   UpgradeId,
-  WeaponId,
   WORLD,
 } from './types';
-
-function needsAmmoRefill(weapons: PlayerEntity['weapons']): boolean {
-  for (let i = 0; i < weapons.length; i++) {
-    const w = weapons[i];
-    if (w.maxAmmo !== null && w.ammo !== null && w.ammo < w.maxAmmo) {
-      return true;
-    }
-  }
-  return false;
-}
 
 export function updateCombatZones(
   ctx: InteractionContext,
@@ -222,7 +212,7 @@ export interface InteractionContext {
   audio: ProceduralAudio;
   runStats: RunStats;
   openUpgradeModal: (victoryAfter: boolean) => void;
-  equipSpecialWeapon: (weaponId: WeaponId) => void;
+  equipOffhandRelic: (relicId: OffhandRelicId) => void;
   applyNamedUpgrade: (id: UpgradeId) => void;
   spawnFloatingText: (x: number, y: number, text: string, color: string, scale?: number) => void;
   showBanner: (text: string, tone: 'info' | 'danger' | 'gold', duration?: number) => void;
@@ -238,9 +228,6 @@ function localizePedestal(ped: Pedestal, strings: I18nStrings, lang: Language): 
   } else if (ped.kind === 'shop_shield') {
     ped.label = strings.feedback.shieldLabel;
     ped.sublabel = strings.feedback.shieldSub;
-  } else if (ped.kind === 'shop_ammo') {
-    ped.label = strings.feedback.ammoLabel;
-    ped.sublabel = strings.feedback.ammoSub;
   } else if (ped.kind === 'shop_reroll') {
     ped.label = strings.feedback.rerollLabel;
     ped.sublabel = strings.feedback.rerollSub;
@@ -248,17 +235,23 @@ function localizePedestal(ped: Pedestal, strings: I18nStrings, lang: Language): 
     const upg = getLocalizedUpgrade(ped.upgradeId, lang);
     ped.label = upg.name;
     ped.sublabel = strings.feedback.upgradeSub;
-  } else if (ped.kind === 'shop_weapon' && ped.weaponId) {
-    const wpn = getLocalizedWeapon(ped.weaponId, lang);
-    ped.label = wpn.name;
-    ped.sublabel = strings.feedback.specialWeaponSub;
+  } else if (ped.kind === 'shop_relic' && ped.relicId) {
+    const rel = getLocalizedRelic(ped.relicId, lang);
+    ped.label = rel.name;
+    ped.sublabel =
+      OFFHAND_RELIC_CATALOG[ped.relicId].mode === 'passive_auto'
+        ? strings.feedback.relicAutoSub
+        : strings.feedback.relicActiveSub;
   } else if (ped.kind === 'upgrade_choice') {
     ped.label = strings.feedback.pedestalUpgrade;
     ped.sublabel = strings.feedback.pedestalUpgradeSub;
-  } else if (ped.kind === 'weapon_free' && ped.weaponId) {
-    const wpn = getLocalizedWeapon(ped.weaponId, lang);
-    ped.label = wpn.name;
-    ped.sublabel = strings.feedback.specialWeaponSub;
+  } else if (ped.kind === 'relic_free' && ped.relicId) {
+    const rel = getLocalizedRelic(ped.relicId, lang);
+    ped.label = rel.name;
+    ped.sublabel =
+      OFFHAND_RELIC_CATALOG[ped.relicId].mode === 'passive_auto'
+        ? strings.feedback.relicAutoSub
+        : strings.feedback.relicActiveSub;
   }
 }
 
@@ -283,6 +276,29 @@ export function updateRoomInteractions(ctx: InteractionContext, dt: number): voi
     }
 
     if (ped.cost === 0) {
+      if (ped.kind === 'relic_free' && ctx.player.offhandRelic !== null) {
+        if (ctx.state.interactPressed) {
+          ctx.state.interactPressed = false;
+          activatePedestal(ctx, ped);
+          break;
+        }
+        if (ctx.state.shopFeedbackCooldown <= 0) {
+          ctx.state.shopFeedbackCooldown = 1.05;
+          const isTotem = ctx.player.offhandRelic === 'immortality_totem';
+          const keyLabel = 'F';
+          const prompt = isTotem
+            ? strings.feedback.relicReplaceTotemFmt.replace('{key}', keyLabel)
+            : strings.feedback.relicReplacePromptFmt.replace('{key}', keyLabel);
+          ctx.spawnFloatingText(
+            ped.x,
+            ped.y - 30,
+            prompt,
+            isTotem ? '#fde047' : '#cbd5e1',
+            0.85
+          );
+        }
+        continue;
+      }
       activatePedestal(ctx, ped);
       break;
     }
@@ -313,44 +329,16 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     return true;
   }
 
-  if (ped.kind === 'weapon_free' && ped.weaponId) {
-    ped.collected = true;
-    ctx.equipSpecialWeapon(ped.weaponId);
-    return true;
-  }
-
-  if (ped.kind === 'shop_ammo') {
-    if (!needsAmmoRefill(ctx.player.weapons)) {
+  if (ped.kind === 'relic_free' && ped.relicId) {
+    if (ctx.player.offhandRelic === ped.relicId) {
       if (ctx.state.shopFeedbackCooldown <= 0) {
         ctx.state.shopFeedbackCooldown = 0.85;
-        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.fullAmmo, '#94a3b8', 0.9);
+        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.relicEquippedAlready, '#94a3b8', 0.9);
       }
       return false;
     }
-
-    if (ctx.player.shards < ped.cost) {
-      if (ctx.state.shopFeedbackCooldown <= 0) {
-        ctx.state.shopFeedbackCooldown = 0.85;
-        ctx.spawnFloatingText(
-          ped.x,
-          ped.y - 26,
-          strings.feedback.missingShardsFmt.replace('{count}', (ped.cost - ctx.player.shards).toString()),
-          '#fb7185',
-          0.9
-        );
-      }
-      return false;
-    }
-
-    ctx.player.shards -= ped.cost;
-    const shopFloorNum = ctx.state.floorNumber ?? 1;
-    const shopAmmoRatio = shopFloorNum === 1 ? 0.55 : shopFloorNum === 2 ? 0.72 : 0.8;
-    refillSpecialWeaponsAmmo(ctx.player.weapons, shopAmmoRatio);
     ped.collected = true;
-    ctx.audio.playShopBuy();
-    ctx.particles.burst(ped.x, ped.y, COLORS.AMMO, 14, 55, 175, 2.5, 5, 0.18, 0.42, 'square');
-    ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusAmmo, COLORS.AMMO, 1.05);
-    ctx.emitHud();
+    ctx.equipOffhandRelic(ped.relicId);
     return true;
   }
 
@@ -419,21 +407,28 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     return true;
   }
 
-  if (ped.kind === 'shop_weapon' && ped.weaponId) {
+  if (ped.kind === 'shop_relic' && ped.relicId) {
+    if (ctx.player.offhandRelic === ped.relicId) {
+      if (ctx.state.shopFeedbackCooldown <= 0) {
+        ctx.state.shopFeedbackCooldown = 0.85;
+        ctx.spawnFloatingText(ped.x, ped.y - 26, strings.feedback.relicEquippedAlready, '#94a3b8', 0.9);
+      }
+      return false;
+    }
     ctx.player.shards -= ped.cost;
     ped.collected = true;
     ctx.audio.playShopBuy();
-    ctx.equipSpecialWeapon(ped.weaponId);
+    ctx.equipOffhandRelic(ped.relicId);
     return true;
   }
 
   if (ped.kind === 'shop_reroll') {
     let prevUpgrade: UpgradeId | undefined;
-    let prevWeapon: WeaponId | undefined;
+    let prevRelic: OffhandRelicId | undefined;
     for (let i = 0; i < ctx.room.pedestals.length; i++) {
       const existing = ctx.room.pedestals[i];
       if (existing.kind === 'shop_upgrade') prevUpgrade = existing.upgradeId;
-      if (existing.kind === 'shop_weapon') prevWeapon = existing.weaponId;
+      if (existing.kind === 'shop_relic') prevRelic = existing.relicId;
     }
 
     ctx.player.shards -= ped.cost;
@@ -444,7 +439,7 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
       ctx.room.rerollCount,
       rng,
       prevUpgrade,
-      prevWeapon,
+      prevRelic,
       ctx.state.floorNumber ?? 1
     );
     ctx.audio.playShopBuy();
@@ -483,21 +478,10 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         item.vx *= damp;
         item.vy *= damp;
       }
-    } else if (item.kind === 'ammo') {
-      const wantsAmmo = needsAmmoRefill(ctx.player.weapons);
-      if (wantsAmmo && (d < 85 || ctx.room.cleared)) {
-        item.magnetized = true;
-      }
-      if (item.magnetized && wantsAmmo) {
-        const ang = Math.atan2(ctx.player.y - item.y, ctx.player.x - item.x);
-        const pullSpeed = 500;
-        item.vx += (Math.cos(ang) * pullSpeed - item.vx) * Math.min(1, 10 * dt);
-        item.vy += (Math.sin(ang) * pullSpeed - item.vy) * Math.min(1, 10 * dt);
-      } else {
-        const damp = Math.exp(-6 * dt);
-        item.vx *= damp;
-        item.vy *= damp;
-      }
+    } else if (item.kind === 'relic') {
+      const damp = Math.exp(-5.5 * dt);
+      item.vx *= damp;
+      item.vy *= damp;
     } else {
       if (ctx.player.stats.hp < ctx.player.stats.maxHp && d < 64) {
         const ang = Math.atan2(ctx.player.y - item.y, ctx.player.x - item.x);
@@ -535,16 +519,31 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusHalfHp, '#ff2a5f', 1.0);
         swapRemove(pickups, i);
         hudDirty = true;
-      } else if (item.kind === 'ammo') {
-        const pickupFloorNum = ctx.state.floorNumber ?? 1;
-        const pickupAmmoRatio = pickupFloorNum === 1 ? 0.38 : pickupFloorNum === 2 ? 0.5 : 0.55;
-        if (refillSpecialWeaponsAmmo(ctx.player.weapons, pickupAmmoRatio)) {
-          ctx.audio.playReload(false);
-          ctx.particles.burst(item.x, item.y, COLORS.AMMO, 8, 40, 145, 2, 4, 0.15, 0.32, 'square');
-          ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusAmmo, COLORS.AMMO, 1.0);
-          swapRemove(pickups, i);
-          hudDirty = true;
+      } else if (item.kind === 'relic' && item.relicId) {
+        if (ctx.player.offhandRelic === item.relicId) {
+          if (ctx.state.shopFeedbackCooldown <= 0) {
+            ctx.state.shopFeedbackCooldown = 0.9;
+            ctx.spawnFloatingText(item.x, item.y - 20, strings.feedback.relicEquippedAlready, '#94a3b8', 0.86);
+          }
+          continue;
         }
+        if (ctx.player.offhandRelic !== null) {
+          if (!ctx.state.interactPressed) {
+            if (ctx.state.shopFeedbackCooldown <= 0) {
+              ctx.state.shopFeedbackCooldown = 1.05;
+              const isTotem = ctx.player.offhandRelic === 'immortality_totem';
+              const prompt = isTotem
+                ? strings.feedback.relicReplaceTotemFmt.replace('{key}', 'F')
+                : strings.feedback.relicReplacePromptFmt.replace('{key}', 'F');
+              ctx.spawnFloatingText(item.x, item.y - 22, prompt, isTotem ? '#fde047' : '#cbd5e1', 0.82);
+            }
+            continue;
+          }
+          ctx.state.interactPressed = false;
+        }
+        ctx.equipOffhandRelic(item.relicId);
+        swapRemove(pickups, i);
+        hudDirty = true;
       }
     }
   }

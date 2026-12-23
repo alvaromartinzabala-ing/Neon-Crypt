@@ -6,9 +6,9 @@
 
 | Versión | Con soporte |
 | :--- | :--- |
-| `1.2.x` | Sí |
-| `1.1.x` | No |
-| `< 1.1` | No |
+| `2.0.x` | Sí |
+| `1.2.x` | No |
+| `< 1.2` | No |
 
 ## Modelo de seguridad (Web y aplicación de escritorio Electron)
 

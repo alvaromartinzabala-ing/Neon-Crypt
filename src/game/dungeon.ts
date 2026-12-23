@@ -16,11 +16,15 @@ import {
   RoomType,
   UpgradeId,
   Vec2,
-  WeaponId,
+  OffhandRelicId,
   WORLD,
 } from './types';
 import { ALL_UPGRADE_IDS, UPGRADE_CATALOG } from './upgrades';
-import { rollSpecialWeaponId, WEAPON_CATALOG } from './weapons';
+import {
+  getOffhandRelicCost,
+  OFFHAND_RELIC_CATALOG,
+  rollOffhandRelicId,
+} from './offhand';
 import {
   circleIntersectsRect,
   getEntryPositionForDoor,
@@ -470,7 +474,7 @@ export function createShopPedestals(
   rerollCount: number,
   rng: () => number = Math.random,
   excludeUpgradeId?: UpgradeId,
-  excludeWeaponId?: WeaponId,
+  excludeRelicId?: OffhandRelicId,
   floorNumber: FloorNumber = 1
 ): Pedestal[] {
   const cx = WORLD.ROOM_WIDTH / 2;
@@ -482,29 +486,23 @@ export function createShopPedestals(
   const upgradeId: UpgradeId =
     upgradePool[Math.floor(rng() * upgradePool.length)] ?? 'overclock';
   const upgradeDef = UPGRADE_CATALOG[upgradeId];
-  const weaponId = rollSpecialWeaponId(excludeWeaponId, rng);
-  const weaponDef = WEAPON_CATALOG[weaponId];
+  const relicId = rollOffhandRelicId(excludeRelicId, rng, floorNumber);
+  const relicCost = getOffhandRelicCost(relicId, floorNumber);
 
   let healCost = 10;
   let shieldCost = 14;
   let upgradeCost = 18;
-  let weaponCost = 20;
-  let ammoCost = 9;
   let rerollCost = 8 + rerollCount * 4;
 
   if (floorNumber === 2) {
     healCost = 14;
     shieldCost = 19;
     upgradeCost = 24;
-    weaponCost = 27;
-    ammoCost = 12;
     rerollCost = Math.round(11 + rerollCount * 6);
   } else if (floorNumber === 3) {
     healCost = 18;
     shieldCost = 25;
     upgradeCost = 32;
-    weaponCost = 35;
-    ammoCost = 16;
     rerollCost = Math.round(14 + rerollCount * 8);
   }
 
@@ -550,16 +548,16 @@ export function createShopPedestals(
       chargeProgress: 0,
     },
     {
-      id: `${roomKeyStr}-shop-wpn-${rerollCount}`,
-      kind: 'shop_weapon',
+      id: `${roomKeyStr}-shop-relic-${rerollCount}`,
+      kind: 'shop_relic',
       x: cx + 255,
       y: cy - 42,
       radius: 26,
       collected: false,
-      label: weaponDef.name.toUpperCase(),
-      sublabel: 'Arma especial',
-      cost: weaponCost,
-      weaponId,
+      label: relicId.toUpperCase(),
+      sublabel: OFFHAND_RELIC_CATALOG[relicId].mode === 'passive_auto' ? 'Auto' : 'Segunda mano',
+      cost: relicCost,
+      relicId,
       pulse: 3.1,
       chargeProgress: 0,
     },
@@ -574,19 +572,6 @@ export function createShopPedestals(
       sublabel: 'Nuevo stock',
       cost: rerollCost,
       pulse: 0.7,
-      chargeProgress: 0,
-    },
-    {
-      id: `${roomKeyStr}-shop-ammo-${rerollCount}`,
-      kind: 'shop_ammo',
-      x: cx - 190,
-      y: cy + 128,
-      radius: 24,
-      collected: false,
-      label: 'MUNICIÓN',
-      sublabel: 'Recarga armas',
-      cost: ammoCost,
-      pulse: 4.2,
       chargeProgress: 0,
     },
   ];
@@ -899,7 +884,11 @@ function generateCombatObstacles(
   return obstacles;
 }
 
-function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, boolean>): Obstacle[] {
+function generateBossObstacles(
+  roomKeyStr: string,
+  doors: Record<Direction, boolean>,
+  floorNumber: FloorNumber = 1
+): Obstacle[] {
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
   const obstacles: Obstacle[] = [];
@@ -919,7 +908,9 @@ function generateBossObstacles(roomKeyStr: string, doors: Record<Direction, bool
   tryPlace('bp1', cx + 234, cy - 160, 56, 56, 'pillar');
   tryPlace('bp2', cx - 290, cy + 104, 56, 56, 'pillar');
   tryPlace('bp3', cx + 234, cy + 104, 56, 56, 'pillar');
-  tryPlace('bb0', cx - 22, cy + 150, 44, 44, 'barrel');
+  if (floorNumber !== 2) {
+    tryPlace('bb0', cx - 22, cy + 150, 44, 44, 'barrel');
+  }
 
   tryPlace('bu0', cx - 370, cy - 17, 34, 34, 'urn');
   tryPlace('bu1', cx + 322, cy - 17, 34, 34, 'urn');
@@ -1473,8 +1464,7 @@ export function generateDungeonFloor(
     if (tr.type !== 'combat') continue;
     tr.type = 'treasure';
     tr.cleared = true;
-    const weaponId = rollSpecialWeaponId(undefined, rng);
-    const weaponDef = WEAPON_CATALOG[weaponId];
+    const relicId = rollOffhandRelicId(undefined, rng, floorNumber);
 
     tr.pedestals = [
       {
@@ -1491,16 +1481,16 @@ export function generateDungeonFloor(
         chargeProgress: 0,
       },
       {
-        id: `${tr.key}-tr-wpn`,
-        kind: 'weapon_free',
+        id: `${tr.key}-tr-relic`,
+        kind: 'relic_free',
         x: WORLD.ROOM_WIDTH / 2 + 115,
         y: WORLD.ROOM_HEIGHT / 2,
         radius: 26,
         collected: false,
-        label: weaponDef.name.toUpperCase(),
-        sublabel: 'Arma especial',
+        label: relicId.toUpperCase(),
+        sublabel: 'Segunda mano',
         cost: 0,
-        weaponId,
+        relicId,
         pulse: 1.5,
         chargeProgress: 0,
       },
@@ -1568,7 +1558,10 @@ export function generateDungeonFloor(
         room.portals
       );
     } else if (room.type === 'boss') {
-      room.obstacles = generateBossObstacles(room.key, room.doors);
+      room.obstacles = generateBossObstacles(room.key, room.doors, floorNumber);
+      if (floorNumber === 2) {
+        room.hazards = [];
+      }
       room.spawns = [
         {
           kind: 'boss',

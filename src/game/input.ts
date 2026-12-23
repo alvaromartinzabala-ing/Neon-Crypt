@@ -10,8 +10,7 @@ export interface InputCallbacks {
   onSelectUpgradeIndex: (index: number) => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
-  onSwitchWeapon: (delta: number) => void;
-  onSelectWeaponSlot: (slotIndex: number) => void;
+  onUseOffhand: () => void;
   onReload: () => void;
   onInteract: () => void;
   onDashBuffer: () => void;
@@ -194,7 +193,6 @@ export class InputController {
   public destroy(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
-    window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('blur', this.onWindowBlur);
@@ -214,7 +212,6 @@ export class InputController {
   private bind(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
-    window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('blur', this.onWindowBlur);
@@ -360,20 +357,13 @@ export class InputController {
 
     if (phase !== 'playing') return;
 
-    if (code === this.keybinds.prevWeapon && !e.repeat) {
-      this.cb.onSwitchWeapon(-1);
-      return;
-    }
-    if (code === this.keybinds.nextWeapon && !e.repeat) {
-      this.cb.onSwitchWeapon(1);
-      return;
-    }
-    if (code === 'Digit1' && !this.isSecondaryBound('Digit1') && !e.repeat) {
-      this.cb.onSelectWeaponSlot(0);
-      return;
-    }
-    if (code === 'Digit2' && !this.isSecondaryBound('Digit2') && !e.repeat) {
-      this.cb.onSelectWeaponSlot(1);
+    if (
+      (code === this.keybinds.useOffhand ||
+        (code === 'KeyE' && !this.isSecondaryBound('KeyE')) ||
+        (code === 'Digit2' && !this.isSecondaryBound('Digit2'))) &&
+      !e.repeat
+    ) {
+      this.cb.onUseOffhand();
       return;
     }
     if (code === this.keybinds.reload && !e.repeat && !e.ctrlKey && !e.metaKey) {
@@ -397,11 +387,6 @@ export class InputController {
     this.keysHeld.delete(e.code);
   };
 
-  private onWheel = (e: WheelEvent): void => {
-    if (this.cb.getPhase() !== 'playing') return;
-    if (Math.abs(e.deltaY) < 4) return;
-    this.cb.onSwitchWeapon(e.deltaY > 0 ? 1 : -1);
-  };
 
   private onMouseMove = (e: MouseEvent): void => {
     if (this.isSyntheticMouseEvent(e)) return;

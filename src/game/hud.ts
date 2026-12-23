@@ -1,5 +1,5 @@
 import { GameSettings, PlayerRecords, DEFAULT_SETTINGS, DEFAULT_RECORDS } from './settings';
-import { getLocalizedWeapon, getLocalizedUpgrade, getStrings } from './i18n';
+import { getLocalizedRelic, getLocalizedWeapon, getLocalizedUpgrade, getStrings } from './i18n';
 import { clamp, dist } from './physics';
 import {
   ActiveUpgradeEntry,
@@ -11,6 +11,7 @@ import {
   GamePhase,
   HudSnapshot,
   MinimapRoomCell,
+  OffhandHudSlot,
   PlayerEntity,
   RoomData,
   RunStats,
@@ -19,6 +20,7 @@ import {
   WeaponHudSlot,
   WORLD,
 } from './types';
+import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { UPGRADE_CATALOG } from './upgrades';
 import { WEAPON_CATALOG } from './weapons';
 
@@ -106,7 +108,7 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     });
   }
 
-  const weapons: WeaponHudSlot[] = input.player.weapons.map((w, idx) => {
+  const weapons: WeaponHudSlot[] = input.player.weapons.slice(0, 1).map((w) => {
     const def = WEAPON_CATALOG[w.id];
     const loc = getLocalizedWeapon(w.id, lang);
     return {
@@ -119,9 +121,24 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
       magSize: w.magSize,
       empowered: w.empoweredShots > 0,
       accent: def.accent,
-      active: idx === input.player.activeWeaponIndex,
+      active: true,
     };
   });
+
+  let offhandRelic: OffhandHudSlot | null = null;
+  if (input.player.offhandRelic) {
+    const relDef = OFFHAND_RELIC_CATALOG[input.player.offhandRelic];
+    const relLoc = getLocalizedRelic(input.player.offhandRelic, lang);
+    offhandRelic = {
+      id: input.player.offhandRelic,
+      name: relLoc.name,
+      shortRole: relLoc.shortRole,
+      mode: relDef.mode,
+      accent: relDef.accent,
+      glowColor: relDef.glowColor,
+      aegisRemaining: input.player.aegisTimer,
+    };
+  }
 
   const upgradeChoices: UpgradeDefinition[] = input.upgradeChoices.map((choice) => {
     const loc = getLocalizedUpgrade(choice.id, lang);
@@ -175,6 +192,8 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     doorsLocked: input.doorsLocked,
     canFastTravelNow,
     weapons,
+    offhandRelic,
+    aegisActiveRemaining: input.player.aegisTimer,
     activeUpgrades,
     minimap,
     gridSize: input.floor.gridSize,
@@ -237,9 +256,21 @@ function computeCanInteract(
   }
   for (let i = 0; i < room.pedestals.length; i++) {
     const ped = room.pedestals[i];
-    if (ped.collected || ped.cost <= 0) continue;
+    if (ped.collected) continue;
+    if (ped.cost <= 0 && !(ped.kind === 'relic_free' && player.offhandRelic !== null)) {
+      continue;
+    }
     if (dist(player.x, player.y, ped.x, ped.y) <= ped.radius + player.radius + 10) {
       return true;
+    }
+  }
+  if (player.offhandRelic !== null) {
+    for (let i = 0; i < room.pickups.length; i++) {
+      const item = room.pickups[i];
+      if (item.kind !== 'relic' || !item.relicId) continue;
+      if (dist(player.x, player.y, item.x, item.y) <= player.radius + 16) {
+        return true;
+      }
     }
   }
   return false;
