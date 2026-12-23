@@ -4,6 +4,16 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-23
+
+### Fixed
+- **Ibera Lord without Projectiles (Floor 2)**:
+  - Removed radial spiral bullet bursts and post-dash bolt bursts from `updateIberaLordAI` (`src/game/floorEnemies.ts`), leaving electrified `water_wave` sweeps with safe dodge gaps, telegraphed dashes with clearer recovery windows and `electric_trail`, and capped `chispa` summons (`2` in Phase 1, `3` in Phases 2–3), with telegraph/impact shockwave rings. Floor 1 (Warden) and Floor 3 (Nameless) remain unchanged.
+- **HUD Heart Cap Stuck at 5**:
+  - Fixed `vitality` diminishing returns in `src/game/upgrades.ts`, where `maxGain` dropped to `0` once `previousStacks >= 2` on Floors 2–3 (preventing `maxHp` from ever exceeding `9–10` HP / `5` heart slots because the geometric halving series converged below `+4`). Floor 2+ repeat stacks now always grant `+1` half-heart (`50%` of Floor 1's `+2` half-hearts) up to `MAX_PLAYER_HP = 20` (`10` full hearts), while Floor 1 stays untouched.
+  - Updated `GameHud.tsx` and `Icons.tsx` so hearts and shields wrap cleanly in compact rows (smaller `18px` hearts on touch devices with `>5` hearts) without clipping or colliding with the center boss bar or minimap on `740×360` / `844×390` mobile screens.
+- Bumped application version to `2.0.1` (`package.json`, `package-lock.json`, `vite.config.ts`, `src/game/issueReport.ts`, `src/game/updater.ts`, `electron/main.cjs`) and rotated Service Worker cache to `neon-crypt-v4` (`public/sw.js`).
+
 ## [2.0.0] - 2026-12-23
 
 ### Changed

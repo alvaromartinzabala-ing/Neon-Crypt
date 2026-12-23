@@ -447,6 +447,7 @@ export function GameHud({
   }
 
   const heartSlots = Math.ceil(hud.maxHp / 2);
+  const compactHearts = touchUiActive && heartSlots > 5;
   const hearts: Array<'full' | 'half' | 'empty'> = [];
   for (let i = 0; i < heartSlots; i++) {
     const remaining = hud.hp - i * 2;
@@ -477,7 +478,11 @@ export function GameHud({
     >
       {/* Top Row: Left Cluster | Center Boss Bar | Right Utility + Minimap */}
       <div className="flex items-start justify-between gap-2 sm:gap-4">
-        <div className="relative z-10 flex items-start gap-1.5 sm:gap-2">
+        <div
+          className={`relative z-10 flex items-start ${
+            touchUiActive ? 'flex-col gap-1.5' : 'gap-2'
+          }`}
+        >
           <div className="flex flex-col gap-1.5 sm:gap-2 items-start">
             {hud.settings.showFps && (
               <div className={`cyber-hud-cluster px-2 py-1 rounded border text-[11px] font-mono tabular-nums flex items-center gap-1.5 ${fpsColorClass}`}>
@@ -492,25 +497,43 @@ export function GameHud({
                   : 'px-3 py-2 min-w-[238px]'
               }`}
             >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-1" aria-label={`${strings.hpLabel} ${hud.hp} / ${hud.maxHp}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div
+                  data-testid="hud-hearts"
+                  className={`flex flex-wrap items-center ${
+                    compactHearts
+                      ? 'gap-0.5 max-w-[116px]'
+                      : touchUiActive
+                        ? 'gap-0.5 max-w-[144px]'
+                        : 'gap-1 max-w-[168px]'
+                  }`}
+                  aria-label={`${strings.hpLabel} ${hud.hp} / ${hud.maxHp}`}
+                >
                   {hearts.map((state, idx) => (
-                    <HeartSocketIcon key={idx} state={state} />
+                    <HeartSocketIcon
+                      key={idx}
+                      state={state}
+                      className={compactHearts ? 'w-[18px] h-[18px] shrink-0' : 'w-6 h-6 shrink-0'}
+                    />
                   ))}
                   {hud.shield > 0 && (
                     <div
-                      className="ml-1 pl-1.5 border-l border-slate-700/80 flex items-center gap-0.5"
+                      className="ml-0.5 pl-1.5 border-l border-slate-700/80 flex items-center gap-0.5"
                       aria-label={`${strings.shieldLabel} ${hud.shield} / ${hud.maxShield}`}
                     >
                       {Array.from({ length: hud.shield }).map((_, idx) => (
-                        <ShieldSocketIcon key={`sh-${idx}`} active />
+                        <ShieldSocketIcon
+                          key={`sh-${idx}`}
+                          active
+                          className={compactHearts ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'}
+                        />
                       ))}
                     </div>
                   )}
                 </div>
 
                 <div
-                  className="flex items-center gap-1 pl-2 border-l border-slate-700/70"
+                  className="flex items-center gap-1 pl-2 border-l border-slate-700/70 shrink-0"
                   aria-label={`${hud.shards} ${strings.shardsLabel}`}
                   title={strings.shardsLabel}
                 >
@@ -570,7 +593,7 @@ export function GameHud({
           {hud.activeUpgrades.length > 0 && (
             <div
               className={`flex flex-wrap items-center gap-1 ${
-                touchUiActive ? 'max-w-[96px] sm:max-w-[140px]' : 'max-w-[180px] gap-1.5'
+                touchUiActive ? 'max-w-[231px]' : 'max-w-[180px] gap-1.5'
               }`}
               aria-label={strings.activeUpgradesLabel}
             >
