@@ -15,6 +15,7 @@ import {
   ReticleColorId,
   ReticleShape,
   ScreenShakePreset,
+  VisualQuality,
 } from '../game/settings';
 import { getStrings } from '../game/i18n';
 import { getAppVersion } from '../game/issueReport';
@@ -504,6 +505,43 @@ export function SettingsModal({
                         onUpdate({ particleIntensity: item.id });
                       }}
                       className={`py-2 px-2 rounded text-xs font-medium transition-all border ${
+                        active
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
+                          : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm text-slate-300">{t.visualQuality}</div>
+                <div className="text-[11px] font-mono text-slate-500 text-right">{t.qualityHint}</div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'low' as VisualQuality, label: t.qualityLow },
+                    { id: 'medium' as VisualQuality, label: t.qualityMedium },
+                    { id: 'high' as VisualQuality, label: t.qualityHigh },
+                  ]
+                ).map((item) => {
+                  const active = settings.visualQuality === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-visual-quality={item.id}
+                      onMouseEnter={onPlayHover}
+                      onClick={() => {
+                        onPlayClick();
+                        onUpdate({ visualQuality: item.id });
+                      }}
+                      className={`py-2 px-3 rounded text-xs font-medium transition-all border ${
                         active
                           ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
                           : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'

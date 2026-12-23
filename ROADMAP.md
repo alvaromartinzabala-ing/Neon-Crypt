@@ -92,3 +92,11 @@ Plan de desarrollo por fases. **Ejecutar una fase por rama y abrir PR sin fusion
 
 - [x] **Rebalanceo de armas especiales en Pisos 2 y 3 (`v1.2.1`):** escalado exclusivo desde el Piso 2 (`floorNumber >= 2`), compensación de `multishot` en armas de disparo único/haz, sinergias reales por arquetipo y mejora de economía de munición sin alterar el Piso 1 ni las duraciones mínimas de jefes.
 - [x] **Móvil y PWA (`v1.2.1`):** soporte de PWA instalable offline en Web (`manifest.webmanifest` + Service Worker aislado de Electron), desbloqueo táctil de audio WebKit/Chrome, controles *twin-stick* flotantes multi-touch, aviso de orientación vertical, fixes de capas táctiles (`z-30` en HUD interactivo), caché offline de navegación y resiliencia de `AudioContext`.
+
+---
+
+## v2.0.0 — Salto visual (Arquitectura 2.5D, Sprites e Iluminación)
+
+- [x] **Hito 2.0-A (este PR):** Entorno 2.5D con profundidad de muros, tilesets detallados por bioma (Cripta, Reactor, Vacío), destructibles con estados de daño, puertas/pedestales/portales renovados, partículas ambientales, sombras de contacto, sistema de iluminación dinámica 2D (lightmap offscreen) y ajuste `visualQuality` (`high` / `medium` / `low`).
+- [ ] **Hito 2.0-B (próximo PR):** Atlas de sprites animados pre-horneados (`src/game/sprites.ts`) para el jugador (con arma visible y capa), las 8 armas, los 13 enemigos comunes, los 3 jefes multifase con piezas articuladas, sombras de contacto mejoradas y actualización automática del Bestiario animado.
+- [ ] **Hito 2.0-C (cierre v2.0.0):** VFX de combate mejorados (muzzle flashes por arma, casquillos con rebote, ondas de choque, hit-flash con contraste, cámara con leve look-ahead hacia la mira), rediseño del fondo de portada (`renderTitleBackdrop`), pulido de HUD y lanzamiento oficial `v2.0.0`.
