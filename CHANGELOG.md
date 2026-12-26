@@ -4,13 +4,22 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-26
+
 ### Added
-- **Floor 4 — The Foundry (`foundry`)**:
-  - Extended progression to `WORLD.TOTAL_FLOORS = 4`: defeating `nameless` on Floor 3 now opens the `floorExitPortal` to Floor 4, and defeating **The Crucible** (`crucible`) on Floor 4 triggers `victory`. Floors 1–3 gameplay, stats, and generation remain unchanged.
-  - Added 3 common Foundry enemies (`forjador` magma pool slammer, `piroclasto` short-range flame cone, `brasa` agile skirmisher with telegraphed death `ember_nova`) scaled at `hpMult = 3.4` and `speedMult = 1.19` with `6–9` enemies per room and up to `2` elites (`24%` chance), rotating alongside Floor 2–3 enemies (no Floor 1 commons).
-  - Added Floor 4 boss **The Crucible** (`4600 HP`, `4` phases / `12` segments, `5.8s` phase-gate invulnerability, clean arena with zero environmental traps or `bb0` barrel): telegraphed `seismic_ring` slams, alternating horizontal/vertical `magma_lane` corridors with wide safe walkways, spaced radial slag orbs, and capped `brasa` summons (`1` in Phases 1–2, `2` in Phases 3–4).
-  - Added `foundry` 2.5D basalt/magma tileset, `vent` wall lights, warm furnace `LightBuffer` ambient lighting, rising embers, pre-baked `{ base, emissive, flash }` sprites for all 3 enemies and articulated `crucible`, Floor 4 economy (`heal 22`, `shield 30`, `upgrade 38`, `reroll 17 + 10r`, relic cost `×1.95`, urn hearts `4%/2%`), Bestiary entries (`20` total), ES/EN parity, and `DEV · Piso 4` / `?floor=4`.
-  - Migrated `localStorage` records with `completedFloors`, preserving legacy `v2.0.1` `bestFloor: 3` and `victories` without showing `Completed` until Floor 4 is cleared.
+- **5-Floor Campaign — Floor 4 (The Foundry) & Floor 5 (Zero Chamber)**:
+  - Extended progression to `WORLD.TOTAL_FLOORS = 5`: defeating `nameless` (F3) opens the portal to Floor 4, defeating **The Crucible** (F4) opens the portal to Floor 5, and defeating **Cryo-Seraph** (F5) triggers final campaign `victory` (`completedFloors >= 5`). Floors 1–3 gameplay, stats, and generation remain unchanged.
+  - **Floor 4 — The Foundry (`foundry`):** 3 new enemies (`forjador` magma pool slammer, `piroclasto` short-range flame cone, `brasa` agile skirmisher with telegraphed death `ember_nova`) scaled at `hpMult = 3.4` / `speedMult = 1.19` (`6–9` enemies/room, up to `2` elites at `24%`), **The Crucible** boss (`4600 HP`, `4` phases / `12` segments, `5.8 s` phase gates, clean arena with zero hazards or `bb0`, `seismic_ring`, alternating `magma_lane`, spaced slag orbs, capped `brasa` summons), basalt/magma 2.5D tileset, `vent` wall lights, warm `LightBuffer` ambient, rising embers, and Floor 4 economy (`heal 22`, `shield 30`, `upgrade 38`, `reroll 17 + 10r`, relic cost `×1.95`, urn hearts `4%/2%`).
+  - **Floor 5 — Zero Chamber (`cryo`):** 3 new enemies (`prisma` splitting crystal orb into 3 non-recursive shards, `glaciar` slowing `frost_zone` + ice lance, `serafin` geometric ring & cross volleys) scaled at `hpMult = 4.0` / `speedMult = 1.24` (`6–10` enemies/room, up to `3` elites at `28%`), final boss **Cryo-Seraph** (`5800 HP`, `5` phases / `15` segments, `5.2 s` phase gates, clean arena with zero hazards or `bb0`, star-rose volleys, `2–4` rotating `prism_beam` rays, `star_fall` + periphery `frost_zone`, capped `prisma`/`serafin` summons), glacial crystal & marble 2.5D tileset, `prism` wall lights, cold `LightBuffer` ambient, drifting starlight, and Floor 5 economy (`heal 26`, `shield 36`, `upgrade 45`, `reroll 20 + 12r`, relic cost `×2.25`, urn hearts `3%/1%`).
+  - Expanded pre-baked `{ base, emissive, flash }` sprites (19 common enemies, 5 articulated bosses), Bestiary (`24` entries), `DEV · Piso 4 / 5` (`grid-cols-2` responsive grid), `?floor=4` / `?floor=5`, full ES/EN parity, and `completedFloors` record migration preserving legacy `v2.0.1` `bestFloor` and `victories`.
+
+### Fixed
+- **Pre-2.1.0 Audit Fixes**:
+  - `emp_pulse` now clears pending `ember_nova` and `star_fall` zones alongside `vortex_pull` and `mortar_strike` while keeping boss structural zones (`magma_lane`, `seismic_ring`, `prism_beam`) intact.
+  - Phase-gate transitions now clear residual `magma_lane`/`seismic_ring` on **The Crucible** and `prism_beam`/`star_fall`/`frost_zone` on **Cryo-Seraph**, and keep **Cryo-Seraph** anchored (`vx = vy = 0`) while rotating `prism_beam` rays are active.
+  - `frostSlowTimer` now clears inside `resetRoomEntities` and `returnToTitle`; `splitPrismProjectile` resolves safe shard spawn positions via `findClearMinionSpot` against obstacles/pillars.
+  - Improved legacy Floor 4 record migration fallback (`bestFloor >= 4 ? 4 : 3` when `completedFloors` is absent) and added a dark outer rim to bright Zero Chamber enemy projectiles (`#e0f2fe`/`#bae6fd`) for legibility over white `prism_beam` rays.
+  - Bumped application version to `2.1.0` (`package.json`, `package-lock.json`, `vite.config.ts`, `src/game/issueReport.ts`, `src/game/updater.ts`, `electron/main.cjs`) and rotated Service Worker cache to `neon-crypt-v5` (`public/sw.js`).
 
 ## [2.0.1] - 2026-12-23
 

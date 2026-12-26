@@ -9,7 +9,7 @@ export interface BiomeWallLight {
   color: string;
   radius: number;
   intensity: number;
-  kind: 'torch' | 'conduit' | 'crystal' | 'vent';
+  kind: 'torch' | 'conduit' | 'crystal' | 'vent' | 'prism';
   phase: number;
 }
 
@@ -33,7 +33,7 @@ export interface BiomeTilesetSpec {
   moteColor: string;
   moteAltColor: string;
   moteSpeed: number;
-  wallLightKind: 'torch' | 'conduit' | 'crystal' | 'vent';
+  wallLightKind: 'torch' | 'conduit' | 'crystal' | 'vent' | 'prism';
 }
 
 const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
@@ -125,12 +125,35 @@ const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
     moteSpeed: 20,
     wallLightKind: 'vent',
   },
+  cryo: {
+    theme: 'cryo',
+    floorBase: '#07131e',
+    floorAlt: '#0c1f2e',
+    floorShade: '#040c14',
+    seamColor: 'rgba(125, 211, 252, 0.18)',
+    wallTop: '#03080e',
+    wallFront: '#132a3d',
+    wallFrontDeep: '#091724',
+    wallHighlight: 'rgba(186, 230, 253, 0.48)',
+    wallBevel: '#224763',
+    pillarTop: '#1c3e59',
+    pillarFront: '#0d2030',
+    pillarEdge: '#7dd3fc',
+    accent: '#7dd3fc',
+    accentAlt: '#fde68a',
+    torchColor: '#e0f2fe',
+    moteColor: '#e0f2fe',
+    moteAltColor: '#fde68a',
+    moteSpeed: 10,
+    wallLightKind: 'prism',
+  },
 };
 
 export function getBiomeTilesetSpec(input: FloorNumber | FloorTheme): BiomeTilesetSpec {
   if (input === 1 || input === 'crypt') return BIOME_SPECS.crypt;
   if (input === 2 || input === 'reactor') return BIOME_SPECS.reactor;
   if (input === 4 || input === 'foundry') return BIOME_SPECS.foundry;
+  if (input === 5 || input === 'cryo') return BIOME_SPECS.cryo;
   return BIOME_SPECS.void;
 }
 
@@ -138,6 +161,7 @@ export function getThemeForFloor(floorNumber: FloorNumber): FloorTheme {
   if (floorNumber === 2) return 'reactor';
   if (floorNumber === 3) return 'void';
   if (floorNumber === 4) return 'foundry';
+  if (floorNumber === 5) return 'cryo';
   return 'crypt';
 }
 
@@ -412,6 +436,42 @@ function bakeFloorTiles(
           ctx.lineTo(tx + tw - 4, ty + th * (0.15 + rng() * 0.7));
           ctx.stroke();
         }
+      } else if (spec.theme === 'cryo') {
+        // Glacial crystal & astronomical marble slabs with subtle gold/white inlays
+        ctx.fillStyle =
+          (r + c) % 2 === 0
+            ? spec.floorBase
+            : roll < 0.45
+              ? spec.floorAlt
+              : spec.floorShade;
+        ctx.fillRect(tx + 1, ty + 1, tw - 2, th - 2);
+        ctx.strokeStyle = spec.seamColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
+
+        // Ice sheen diagonal highlight
+        if ((r + c) % 3 === 0) {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.04)';
+          ctx.beginPath();
+          ctx.moveTo(tx + 2, ty + 2);
+          ctx.lineTo(tx + tw * 0.55, ty + 2);
+          ctx.lineTo(tx + 2, ty + th * 0.55);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        if (roll > 0.82 && quality !== 'low') {
+          ctx.strokeStyle =
+            rng() < 0.45 ? 'rgba(253, 230, 138, 0.24)' : 'rgba(186, 230, 253, 0.24)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(tx + tw * 0.5, ty + 10);
+          ctx.lineTo(tx + tw - 10, ty + th * 0.5);
+          ctx.lineTo(tx + tw * 0.5, ty + th - 10);
+          ctx.lineTo(tx + 10, ty + th * 0.5);
+          ctx.closePath();
+          ctx.stroke();
+        }
       } else {
         // Void fractured basalt slabs with glowing magenta/violet fissures
         ctx.fillStyle = roll < 0.3 ? spec.floorShade : roll < 0.65 ? spec.floorBase : spec.floorAlt;
@@ -482,6 +542,26 @@ function bakeFloorTiles(
       ctx.beginPath();
       ctx.arc(W / 2, H / 2, 166, 0, Math.PI * 2);
       ctx.stroke();
+    }
+  } else if (spec.theme === 'cryo') {
+    // Astronomical astrolabe rings & crisp starlight accents (low-glare for high projectile contrast)
+    const cxA = W / 2;
+    const cyA = H / 2;
+    ctx.strokeStyle = room.type === 'boss' ? 'rgba(125, 211, 252, 0.26)' : 'rgba(125, 211, 252, 0.14)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cxA, cyA, 142, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = room.type === 'boss' ? 'rgba(253, 230, 138, 0.2)' : 'rgba(253, 230, 138, 0.1)';
+    ctx.beginPath();
+    ctx.arc(cxA, cyA, 162, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let s = 0; s < 28; s++) {
+      ctx.fillStyle = s % 3 === 0 ? 'rgba(253, 230, 138, 0.28)' : 'rgba(224, 242, 254, 0.24)';
+      const sx = wt + rng() * innerW;
+      const sy = wt + rng() * innerH;
+      const sr = 1 + rng() * 1.4;
+      ctx.fillRect(sx, sy, sr, sr);
     }
   } else if (spec.theme === 'void') {
     // Subtle concentric runic rings in combat & boss rooms
@@ -584,6 +664,11 @@ function bake25DWalls(
       ctx.fillRect(x + 10, wt - faceH + 6, 28, 3);
       ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
       ctx.fillRect(x + 10, wt - faceH + 11, 28, 1.5);
+    } else if (spec.theme === 'cryo') {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+      ctx.fillRect(x + 22, wt - faceH + 3, 2, faceH - 6);
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.18)';
+      ctx.fillRect(x + 18, wt - faceH + 8, 10, 1.5);
     }
   }
 
@@ -710,6 +795,21 @@ function bake25DWalls(
       ctx.fillStyle = wl.color;
       ctx.fillRect(-6, -3, 12, 2.2);
       ctx.fillRect(-6, 1, 12, 2.2);
+    } else if (wl.kind === 'prism') {
+      ctx.fillStyle = hexRgba('#bae6fd', 0.35);
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(7, 0);
+      ctx.lineTo(0, 9);
+      ctx.lineTo(-7, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#fde68a';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
     } else {
       ctx.fillStyle = hexRgba(wl.color, 0.35);
       ctx.beginPath();
@@ -825,6 +925,18 @@ export function drawAmbientBiomeAtmosphere(
       ctx.fill();
     } else if (theme === 'foundry') {
       ctx.fillRect(mx - size * 0.5, my - size * 1.1, size, size * 1.9);
+    } else if (theme === 'cryo') {
+      ctx.beginPath();
+      ctx.moveTo(mx, my - size * 1.3);
+      ctx.lineTo(mx + size * 0.45, my - size * 0.45);
+      ctx.lineTo(mx + size * 1.3, my);
+      ctx.lineTo(mx + size * 0.45, my + size * 0.45);
+      ctx.lineTo(mx, my + size * 1.3);
+      ctx.lineTo(mx - size * 0.45, my + size * 0.45);
+      ctx.lineTo(mx - size * 1.3, my);
+      ctx.lineTo(mx - size * 0.45, my - size * 0.45);
+      ctx.closePath();
+      ctx.fill();
     } else if (theme === 'reactor' && i % 4 === 0) {
       ctx.fillRect(mx, my, size * 1.9, size * 0.65);
     } else {
@@ -948,7 +1060,9 @@ export function drawBiomeObstacle(
           ? '#2d2148'
           : theme === 'foundry'
             ? '#3b241b'
-            : '#263449';
+            : theme === 'cryo'
+              ? '#1e3a52'
+              : '#263449';
     ctx.fillRect(o.x, o.y, o.w, o.h - faceH);
 
     // Cross bracing + corner metal brackets
@@ -1008,6 +1122,10 @@ export function drawBiomeObstacle(
       glaze.addColorStop(0, '#fbbf24');
       glaze.addColorStop(0.55, '#ea580c');
       glaze.addColorStop(1, '#7c2d12');
+    } else if (theme === 'cryo') {
+      glaze.addColorStop(0, '#e0f2fe');
+      glaze.addColorStop(0.55, '#38bdf8');
+      glaze.addColorStop(1, '#0c4a6e');
     } else {
       glaze.addColorStop(0, '#fbbf24');
       glaze.addColorStop(1, '#92400e');
@@ -1077,7 +1195,9 @@ export function drawBiomeObstacle(
           ? '#fbbf24'
           : theme === 'foundry'
             ? '#f97316'
-            : '#f43f5e';
+            : theme === 'cryo'
+              ? '#7dd3fc'
+              : '#f43f5e';
     for (let s = 0; s < o.w; s += 14) {
       ctx.fillRect(o.x + s, o.y, Math.min(8, o.w - s), 5);
     }
@@ -1142,6 +1262,20 @@ export function drawBiomeObstacle(
     ctx.fillRect(o.x + 8, o.y + o.h - faceH + 5, o.w - 16, 5);
     ctx.fillStyle = '#fb923c';
     ctx.fillRect(o.x + 10, o.y + o.h - faceH + 6.5, o.w - 20, 2);
+  } else if (theme === 'cryo') {
+    // Beveled prismatic crystal core with pale gold edge glint
+    ctx.fillStyle = '#bae6fd';
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(o.x + o.w / 2, o.y + 8);
+    ctx.lineTo(o.x + o.w / 2 + 7, o.y + (o.h - faceH) / 2);
+    ctx.lineTo(o.x + o.w / 2, o.y + o.h - faceH - 6);
+    ctx.lineTo(o.x + o.w / 2 - 7, o.y + (o.h - faceH) / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(o.x + 10, o.y + o.h - faceH + 6, o.w - 20, 2);
+    ctx.globalAlpha = 1;
   } else {
     // Void crystalline fissure core
     ctx.fillStyle = spec.accentAlt;

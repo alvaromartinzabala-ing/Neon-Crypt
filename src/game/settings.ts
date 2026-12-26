@@ -525,7 +525,7 @@ export function loadPlayerRecords(storage?: Storage): PlayerRecords {
       typeof parsed.completedFloors === 'number'
         ? parsed.completedFloors
         : inferredLegacyCompleted
-          ? Math.max(0, bestFloor >= WORLD.TOTAL_FLOORS ? bestFloor : 3)
+          ? Math.max(0, bestFloor >= WORLD.TOTAL_FLOORS ? bestFloor : bestFloor >= 4 ? 4 : 3)
           : 0;
     const totalFloors = WORLD.TOTAL_FLOORS;
     const completed =

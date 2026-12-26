@@ -509,6 +509,11 @@ export function createShopPedestals(
     shieldCost = 30;
     upgradeCost = 38;
     rerollCost = Math.round(17 + rerollCount * 10);
+  } else if (floorNumber === 5) {
+    healCost = 26;
+    shieldCost = 36;
+    upgradeCost = 45;
+    rerollCost = Math.round(20 + rerollCount * 12);
   }
 
   return [
@@ -913,7 +918,7 @@ function generateBossObstacles(
   tryPlace('bp1', cx + 234, cy - 160, 56, 56, 'pillar');
   tryPlace('bp2', cx - 290, cy + 104, 56, 56, 'pillar');
   tryPlace('bp3', cx + 234, cy + 104, 56, 56, 'pillar');
-  if (floorNumber !== 2 && floorNumber !== 4) {
+  if (floorNumber !== 2 && floorNumber !== 4 && floorNumber !== 5) {
     tryPlace('bb0', cx - 22, cy + 150, 44, 44, 'barrel');
   }
 
@@ -926,6 +931,23 @@ function generateBossObstacles(
 }
 
 function buildEnemyPool(floorNumber: FloorNumber, distance: number): EnemyKind[] {
+  if (floorNumber === 5) {
+    const pool: EnemyKind[] = [
+      'prisma',
+      'prisma',
+      'glaciar',
+      'glaciar',
+      'serafin',
+      'serafin',
+      'forjador',
+      'piroclasto',
+      'sombra',
+      'devorador',
+      'eco',
+    ];
+    if (distance >= 4) pool.push('prisma', 'glaciar', 'serafin');
+    return pool;
+  }
   if (floorNumber === 4) {
     const pool: EnemyKind[] = [
       'forjador',
@@ -998,7 +1020,9 @@ export function generateCombatSpawns(
         ? 5 + Math.floor(rng() * 4)
         : floorNumber === 4
           ? 6 + Math.floor(rng() * 4)
-          : 3 + Math.floor(rng() * 4);
+          : floorNumber === 5
+            ? 6 + Math.floor(rng() * 5)
+            : 3 + Math.floor(rng() * 4);
   const pool = buildEnemyPool(floorNumber, distance);
 
   const isValidSpawn = (sx: number, sy: number): boolean => {
@@ -1052,8 +1076,9 @@ export function generateCombatSpawns(
 
   const spawns: EnemySpawnSpec[] = [];
   let eliteCount = 0;
-  const maxElites = floorNumber >= 3 ? 2 : 1;
-  const eliteChance = floorNumber === 4 ? 0.24 : floorNumber === 3 ? 0.22 : 0.16;
+  const maxElites = floorNumber >= 5 ? 3 : floorNumber >= 3 ? 2 : 1;
+  const eliteChance =
+    floorNumber === 5 ? 0.28 : floorNumber === 4 ? 0.24 : floorNumber === 3 ? 0.22 : 0.16;
   const addSpawn = (sx: number, sy: number): void => {
     for (let i = 0; i < spawns.length; i++) {
       if (Math.hypot(spawns[i].x - sx, spawns[i].y - sy) < 34) return;
@@ -1136,14 +1161,16 @@ export function generateCombatHazards(
         ? 'void'
         : floorNumber === 4
           ? 'foundry'
-          : theme;
+          : floorNumber === 5
+            ? 'cryo'
+            : theme;
 
   let count: number;
   if (resolvedTheme === 'reactor') {
     count = 2 + Math.floor(rng() * 3);
   } else if (resolvedTheme === 'void') {
     count = 1 + Math.floor(rng() * 3);
-  } else if (resolvedTheme === 'foundry') {
+  } else if (resolvedTheme === 'foundry' || resolvedTheme === 'cryo') {
     count = 2 + Math.floor(rng() * 3);
   } else {
     count = Math.floor(rng() * 3);
@@ -1194,7 +1221,7 @@ export function generateCombatHazards(
       if (index === 1) return 'spikes';
       return rng() < 0.5 ? 'laser_emitter' : 'spikes';
     }
-    if (resolvedTheme === 'foundry') {
+    if (resolvedTheme === 'foundry' || resolvedTheme === 'cryo') {
       if (index === 0) return 'laser_emitter';
       if (index === 1) return 'spikes';
       return rng() < 0.5 ? 'laser_emitter' : 'spikes';
@@ -1360,7 +1387,9 @@ export function generateDungeonFloor(
         ? 'void'
         : floorNumber === 4
           ? 'foundry'
-          : 'crypt';
+          : floorNumber === 5
+            ? 'cryo'
+            : 'crypt';
   const rng = createSeededRng(seed);
   const gridSize = WORLD.GRID_SIZE;
   const center = Math.floor(gridSize / 2);
@@ -1602,7 +1631,7 @@ export function generateDungeonFloor(
       );
     } else if (room.type === 'boss') {
       room.obstacles = generateBossObstacles(room.key, room.doors, floorNumber);
-      if (floorNumber === 2 || floorNumber === 4) {
+      if (floorNumber === 2 || floorNumber === 4 || floorNumber === 5) {
         room.hazards = [];
       }
       room.spawns = [

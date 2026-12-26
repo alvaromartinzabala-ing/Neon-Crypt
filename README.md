@@ -10,12 +10,12 @@
 
 ---
 
-## Desktop app (Windows & Linux · v2.0.0)
+## Desktop app (Windows & Linux · v2.1.0)
 
-Download the latest installers from **[Release v2.0.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v2.0.0)** ([latest release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
+Download the latest installers from **[Release v2.1.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v2.1.0)** ([latest release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
 
-- **Windows:** run `Neon-Crypt-2.0.0-x64.exe`. The installer is not code-signed, so SmartScreen may warn about an unknown publisher: *More info* → *Run anyway*.
-- **Linux:** `chmod +x Neon-Crypt-2.0.0-x86_64.AppImage` and run it. If your distro lacks FUSE 2, install it first (`sudo pacman -S fuse2` on Arch/CachyOS). Keep the AppImage in a writable directory so self-updates can replace it cleanly.
+- **Windows:** run `Neon-Crypt-2.1.0-x64.exe`. The installer is not code-signed, so SmartScreen may warn about an unknown publisher: *More info* → *Run anyway*.
+- **Linux:** `chmod +x Neon-Crypt-2.1.0-x86_64.AppImage` and run it. If your distro lacks FUSE 2, install it first (`sudo pacman -S fuse2` on Arch/CachyOS). Keep the AppImage in a writable directory so self-updates can replace it cleanly.
 - **Discord-style in-app updater:** installed desktop builds check GitHub Releases automatically on launch and every hour, and also expose a manual **Check for updates** control (with live status, download progress bar/percentage, and **Restart to update** action) in the top-left corner of the title screen and inside Settings. The updater and desktop **Quit** button stay completely hidden in the Web version. `F11` toggles fullscreen.
 
 To run or package it yourself: `npm run desktop` (unpacked desktop run) or `npm run dist` (builds installers and `latest*.yml` manifests in `release/`). To publish a new release, bump `version` in `package.json`, update `CHANGELOG.md`, merge to `main`, and push the matching tag (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`).
@@ -24,13 +24,13 @@ To run or package it yourself: `npm run desktop` (unpacked desktop run) or `npm 
 
 ## Features
 
-- **2.5D biome visuals, pre-baked animated sprites & dynamic 2D lighting (`v2.0.0`):** bevelled 2.5D room tilesets (`tilesets.ts`) across **Floor 1 — Crypt**, **Floor 2 — Reactor**, and **Floor 3 — Void** with progressive destructible damage stages, contact shadows, biome ambient motes, half-resolution offscreen dynamic lighting (`lighting.ts`), configurable `visualQuality` (`high` / `medium` / `low`), and pre-baked layered animated sprites (`sprites.ts`) for the Hunter, all 13 enemies, and 3 articulated multi-phase bosses (**The Warden**, **Ibera Lord**, and **Nameless**).
-- **3 procedural floors, clean boss arena & balanced progression:** `9×9` grids of `16–20` connected rooms, `14` hand-authored combat layouts, treasure vaults, shops, hazards, Void dark zones, and paired teleporters. **Ibera Lord**'s arena removes environmental traps and barrels so the fight stays focused on its electrified waves, dashes, and Chispa summons. Defeating each boss drops its reward first and activates an interactive central portal (`F`).
-- **Single primary weapon (`Pulse Carbine`) + 4 Offhand Relics (`offhand.ts`):** infinite `Pulse Carbine` with magazine active reload (`R`, `×1.45` empowered shots) and full passive upgrade scaling, paired with a 1-slot **Offhand Relic** (**Healing Potion** `+3 HP`, **Aegis Core** full shield + `2.5 s` immune barrier, **Immortal Totem** `AUTO` revive on death, and **EMP Pulse** room-wide bullet/mortar/vortex clear + `2.0 s` common stun) with replacement protection when carrying a relic.
-- **Installable Mobile PWA & Twin-Stick Touch Controls:** landscape-first web PWA (`public/manifest.webmanifest`, `public/sw.js` `neon-crypt-v3`, isolated from Electron) with floating multi-touch Move/Aim sticks, ≥48 px action buttons including the active/AUTO Offhand Relic button, WebKit/Chrome audio unlock, and Web-only Install prompt.
-- **Animated Bestiary & Relics Armory:** live Canvas 2D animated previews of all 13 enemies and 3 bosses plus a dedicated **Relics** reference tab in ES/EN.
+- **2.5D biome visuals, pre-baked animated sprites & dynamic 2D lighting (`v2.1.0`):** bevelled 2.5D room tilesets (`tilesets.ts`) across all **5 floors** — **Crypt**, **Reactor**, **Void**, **The Foundry**, and **Zero Chamber** — with progressive destructible damage stages, contact shadows, biome ambient motes, half-resolution offscreen dynamic lighting (`lighting.ts`), configurable `visualQuality` (`high` / `medium` / `low`), and pre-baked layered animated sprites (`sprites.ts`) for the Hunter, all 19 enemies, and 5 articulated multi-phase bosses (**The Warden**, **Ibera Lord**, **Nameless**, **The Crucible**, and **Cryo-Seraph**).
+- **5 procedural floors, clean boss arenas & balanced progression:** `9×9` grids of `16–20` connected rooms, `14` hand-authored combat layouts, treasure vaults, shops, hazards, Void dark zones, and paired teleporters. **Ibera Lord** (F2), **The Crucible** (F4), and **Cryo-Seraph** (F5) feature clean arenas free of environmental traps and explosive barrels. Defeating Floors 1–4 spawns the reward and interactive central portal (`F`); defeating **Cryo-Seraph** on Floor 5 completes the campaign.
+- **Single primary weapon (`Pulse Carbine`) + 4 Offhand Relics (`offhand.ts`):** infinite `Pulse Carbine` with magazine active reload (`R`, `×1.45` empowered shots) and full passive upgrade scaling, paired with a 1-slot **Offhand Relic** (**Healing Potion** `+3 HP`, **Aegis Core** full shield + `2.5 s` immune barrier, **Immortal Totem** `AUTO` revive on death, and **EMP Pulse** room-wide bullet/mortar/vortex/pending-nova clear + `2.0 s` common stun) with replacement protection when carrying a relic.
+- **Installable Mobile PWA & Twin-Stick Touch Controls:** landscape-first web PWA (`public/manifest.webmanifest`, `public/sw.js` `neon-crypt-v5`, isolated from Electron) with floating multi-touch Move/Aim sticks, ≥48 px action buttons including the active/AUTO Offhand Relic button, WebKit/Chrome audio unlock, and Web-only Install prompt.
+- **Animated Bestiary & Relics Armory:** live Canvas 2D animated previews of all 19 enemies and 5 bosses (24 entries) plus a dedicated **Relics** reference tab in ES/EN.
 - **Advanced persistent settings (`localStorage`):** independent Master, SFX, and UI audio volumes (`uiGain`), mute toggle, resolution presets (`auto`, `1280x720`, `1600x900`, `1920x1080`), fullscreen sync (`F11`), FPS cap (`30` / `60` / `120` / unlimited), brightness (`70%–130%`), particle density (`Off` / `Low` / `Medium` / `High`), configurable minimap (simple or `Tab`-expanded, size, opacity, legend, shop, treasure, floor number), FPS overlay (`F3`), screen shake, floating damage numbers, auto-reload, customizable reticle, and full keybind rebinding with reserved-key protection and collision swap.
-- **Records, issue reporting & bilingual polish:** separate persistent records (**Best Floor** `1`/`2`/`3`/`Completed`, **Rooms Cleared**, **Kills**, **Victories**), **Report an issue** modal pre-filling app version and environment metadata into GitHub Issues, Project GitHub link, corner **Zstudio** signature, instant ES/EN switching, procedural Web Audio sound synthesis, and 100% client-side execution.
+- **Records, issue reporting & bilingual polish:** separate persistent records (**Best Floor** `1`–`5`/`Completed` tracked via `completedFloors` with safe legacy migration, **Rooms Cleared**, **Kills**, **Victories**), **Report an issue** modal pre-filling app version and environment metadata into GitHub Issues, Project GitHub link, corner **Zstudio** signature, instant ES/EN switching, procedural Web Audio sound synthesis, and 100% client-side execution.
 
 ---
 
@@ -61,7 +61,7 @@ Requires **Node.js 20.19+ or 22.12+**.
 
 ```bash
 npm ci
-npm run dev      # http://localhost:3000 (includes DEV · Floor 2 / 3 quick-launchers)
+npm run dev      # http://localhost:3000 (includes DEV · Floor 2–5 quick-launchers)
 npm run lint     # tsc --noEmit
 npm test         # node:test suite via tsx
 npm run build    # production web bundle in dist/
@@ -101,7 +101,7 @@ electron/
 public/
 ├── favicon.svg               # Hexagonal vector emblem
 ├── manifest.webmanifest      # Web PWA manifest (landscape standalone)
-├── sw.js                     # Network-first / SWR Service Worker (neon-crypt-v3)
+├── sw.js                     # Network-first / SWR Service Worker (neon-crypt-v5)
 └── icons/                    # PWA 192/512/maskable/Apple touch icons
 src/
 ├── components/

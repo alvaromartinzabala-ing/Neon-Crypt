@@ -36,6 +36,9 @@ const ENEMY_ACCENT_COLORS: Record<EnemyKind, string> = {
   forjador: '#ea580c',
   piroclasto: '#f97316',
   brasa: '#fbbf24',
+  prisma: '#7dd3fc',
+  glaciar: '#38bdf8',
+  serafin: '#fde68a',
   boss: '#facc15',       // amber-400
 };
 
@@ -44,6 +47,7 @@ const BOSS_ACCENT_COLORS: Record<BossId, string> = {
   ibera_lord: '#06b6d4',
   nameless: '#e879f9',
   crucible: '#f59e0b',
+  cryo_seraph: '#bae6fd',
 };
 
 export function ArmoryModal({
@@ -410,7 +414,9 @@ export function ArmoryModal({
                               ? t.scalesFloor1Note
                               : entry.floor === 2
                                 ? t.scalesFloor2Note
-                                : t.scalesFloor3Note}
+                                : entry.floor === 3
+                                  ? t.scalesFloor3Note
+                                  : t.scalesFloor4Note}
                           </span>
                         )}
                       </div>

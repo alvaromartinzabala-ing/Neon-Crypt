@@ -53,6 +53,7 @@ export function getOffhandRelicCost(id: OffhandRelicId, floorNumber: FloorNumber
   if (floorNumber === 2) return Math.round(base * 1.3);
   if (floorNumber === 3) return Math.round(base * 1.65);
   if (floorNumber === 4) return Math.round(base * 1.95);
+  if (floorNumber === 5) return Math.round(base * 2.25);
   return base;
 }
 

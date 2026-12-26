@@ -404,8 +404,8 @@ export function TitleScreen({
             );
           })}
           {import.meta.env.DEV && onStartDevFloor && (
-            <div className="flex flex-wrap items-center gap-2 w-full pt-2">
-              {([2, 3, 4] as FloorNumber[]).map((devFloor) => (
+            <div className="grid grid-cols-2 gap-2 w-full pt-2">
+              {([2, 3, 4, 5] as FloorNumber[]).map((devFloor) => (
                 <button
                   key={devFloor}
                   type="button"
@@ -414,7 +414,7 @@ export function TitleScreen({
                     onPlayClick();
                     onStartDevFloor(devFloor);
                   }}
-                  className="flex-1 min-w-[100px] py-2 px-3 rounded border border-amber-500/45 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 text-xs font-mono font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap"
+                  className="py-2 px-2 rounded border border-amber-500/45 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 text-xs font-mono font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap text-center"
                 >
                   {strings.devStartFloor} {devFloor}
                 </button>

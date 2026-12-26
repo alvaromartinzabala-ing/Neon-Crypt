@@ -26,6 +26,7 @@ const BIOME_AMBIENT_RGB: Record<FloorTheme, readonly [number, number, number]> =
   reactor: [8, 22, 28],
   void: [16, 10, 28],
   foundry: [24, 12, 8],
+  cryo: [8, 18, 30],
 };
 
 export function getLightQualityConfig(
@@ -54,8 +55,8 @@ export function getLightQualityConfig(
           ? 0.16
           : theme === 'reactor'
             ? 0.18
-            : theme === 'foundry'
-              ? 0.17
+            : theme === 'cryo'
+              ? 0.14
               : 0.17,
       bloomAlpha: 0.08,
       vignetteAlpha: 0.14,
@@ -73,7 +74,9 @@ export function getLightQualityConfig(
           ? 0.24
           : theme === 'foundry'
             ? 0.21
-            : 0.22,
+            : theme === 'cryo'
+              ? 0.17
+              : 0.22,
     bloomAlpha: 0.13,
     vignetteAlpha: 0.22,
   };

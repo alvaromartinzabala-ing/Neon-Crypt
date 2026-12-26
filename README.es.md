@@ -10,12 +10,12 @@
 
 ---
 
-## Aplicación de escritorio (Windows y Linux · v2.0.0)
+## Aplicación de escritorio (Windows y Linux · v2.1.0)
 
-Descarga los instaladores desde **[Release v2.0.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v2.0.0)** ([último release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
+Descarga los instaladores desde **[Release v2.1.0](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/tag/v2.1.0)** ([último release](https://github.com/alvaromartinzabala-ing/Neon-Crypt/releases/latest)):
 
-- **Windows:** ejecuta `Neon-Crypt-2.0.0-x64.exe`. El instalador no está firmado, así que SmartScreen puede advertir sobre un editor desconocido: *Más información* → *Ejecutar de todas formas*.
-- **Linux:** `chmod +x Neon-Crypt-2.0.0-x86_64.AppImage` y ejecútalo. Si tu distribución no trae FUSE 2, instálalo antes (`sudo pacman -S fuse2` en Arch/CachyOS). Guárdalo en una carpeta con permiso de escritura para que pueda autoactualizarse.
+- **Windows:** ejecuta `Neon-Crypt-2.1.0-x64.exe`. El instalador no está firmado, así que SmartScreen puede advertir sobre un editor desconocido: *Más información* → *Ejecutar de todas formas*.
+- **Linux:** `chmod +x Neon-Crypt-2.1.0-x86_64.AppImage` y ejecútalo. Si tu distribución no trae FUSE 2, instálalo antes (`sudo pacman -S fuse2` en Arch/CachyOS). Guárdalo en una carpeta con permiso de escritura para que pueda autoactualizarse.
 - **Actualizador integrado estilo Discord:** las builds de escritorio instaladas comprueban GitHub Releases al iniciar y cada hora, y muestran un control manual de **Buscar actualizaciones** (con estado en vivo, barra de progreso con porcentaje y botón **Reiniciar para actualizar**) en la esquina superior izquierda del menú principal y dentro de Configuración. Tanto el flujo de actualizaciones como el botón **Salir** permanecen ocultos en la versión web. `F11` alterna la pantalla completa.
 
 Para ejecutar o empaquetar localmente: `npm run desktop` (ejecución en Electron) o `npm run dist` (genera instaladores y manifiestos `latest*.yml` en `release/`). Para publicar una versión nueva, sube `version` en `package.json`, actualiza `CHANGELOG.md`, fusiona en `main` y sube la etiqueta (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`).
@@ -24,13 +24,13 @@ Para ejecutar o empaquetar localmente: `npm run desktop` (ejecución en Electron
 
 ## Características
 
-- **Visuales 2.5D, sprites animados e iluminación dinámica 2D (`v2.0.0`):** tilesets 2.5D con biseles (`tilesets.ts`) en **Piso 1 — Cripta**, **Piso 2 — Reactor** y **Piso 3 — Vacío** con estados de daño en destructibles, sombras de contacto, partículas ambientales, mapa de luz offscreen (`lighting.ts`), ajuste `visualQuality` (`high` / `medium` / `low`) y atlas de sprites animados pre-horneados (`sprites.ts`) para el cazador, los 13 enemigos comunes y los 3 jefes articulados (**The Warden**, **Ibera Lord** y **Nameless**).
-- **3 pisos procedurales, arena limpia de Ibera Lord y progresión equilibrada:** grillas `9×9` de `16` a `20` salas, `14` diseños de combate, tesoros, tiendas, trampas, zonas oscuras y portales emparejados en el Vacío. La sala de **Ibera Lord** elimina trampas ambientales y barriles para centrarse en sus oleadas electrificadas, embestidas y Chispas. Al vencer a cada jefe aparece la recompensa y luego un portal central interactivo (`F`).
-- **`Pulse Carbine` única + 4 Reliquias de Segunda Mano (`offhand.ts`):** arma principal infinita con recarga activa (`R`, `×1.45` potenciada) y escalado pasivo completo, junto a un slot de **Segunda Mano** (**Poción de Curación** `+3 HP`, **Núcleo Aegis** escudo lleno + `2.5 s` inmune, **Tótem Inmortal** auto-revive `AUTO`, y **Pulso EMP** que borra balas, morteros pendientes y vórtices + aturde comunes `2.0 s`), con protección contra reemplazo accidental.
-- **PWA móvil instalable y controles táctiles Twin-Stick:** aplicación web en horizontal (`public/manifest.webmanifest`, `public/sw.js` `neon-crypt-v3`, aislada de Electron) con joysticks flotantes multi-touch, botones ergonómicos ≥48 px incluido el botón de Reliquia de Segunda Mano, desbloqueo de audio WebKit/Chrome y botón de instalación exclusivo en Web.
-- **Bestiario animado y pestaña de Reliquias:** previsualización animada en Canvas 2D de los 13 enemigos y 3 jefes más pestaña dedicada de **Reliquias** en ES/EN.
+- **Visuales 2.5D, sprites animados e iluminación dinámica 2D (`v2.1.0`):** tilesets 2.5D con biseles (`tilesets.ts`) en los **5 pisos** — **Cripta**, **Reactor**, **Vacío**, **La Fundición** y **Cámara Cero** — con estados de daño en destructibles, sombras de contacto, partículas ambientales, mapa de luz offscreen (`lighting.ts`), ajuste `visualQuality` (`high` / `medium` / `low`) y atlas de sprites animados pre-horneados (`sprites.ts`) para el cazador, los 19 enemigos comunes y los 5 jefes articulados (**The Warden**, **Ibera Lord**, **Nameless**, **The Crucible** y **Cryo-Seraph**).
+- **5 pisos procedurales, arenas limpias de jefes y progresión equilibrada:** grillas `9×9` de `16` a `20` salas, `14` diseños de combate, tesoros, tiendas, trampas, zonas oscuras y portales emparejados en el Vacío. **Ibera Lord** (P2), **The Crucible** (P4) y **Cryo-Seraph** (P5) cuentan con arenas limpias sin trampas ambientales ni barriles explosivos. Vencer en Pisos 1–4 abre el portal central (`F`); derrotar a **Cryo-Seraph** en el Piso 5 completa la campaña.
+- **`Pulse Carbine` única + 4 Reliquias de Segunda Mano (`offhand.ts`):** arma principal infinita con recarga activa (`R`, `×1.45` potenciada) y escalado pasivo completo, junto a un slot de **Segunda Mano** (**Poción de Curación** `+3 HP`, **Núcleo Aegis** escudo lleno + `2.5 s` inmune, **Tótem Inmortal** auto-revive `AUTO`, y **Pulso EMP** que borra balas, morteros, vórtices y novas pendientes + aturde comunes `2.0 s`), con protección contra reemplazo accidental.
+- **PWA móvil instalable y controles táctiles Twin-Stick:** aplicación web en horizontal (`public/manifest.webmanifest`, `public/sw.js` `neon-crypt-v5`, aislada de Electron) con joysticks flotantes multi-touch, botones ergonómicos ≥48 px incluido el botón de Reliquia de Segunda Mano, desbloqueo de audio WebKit/Chrome y botón de instalación exclusivo en Web.
+- **Bestiario animado y pestaña de Reliquias:** previsualización animada en Canvas 2D de los 19 enemigos y 5 jefes (24 entradas) más pestaña dedicada de **Reliquias** en ES/EN.
 - **Configuración persistente avanzada (`localStorage`):** volúmenes independientes Maestro, SFX e interfaz (`uiGain`), silenciado, presets de resolución (`auto`, `1280x720`, `1600x900`, `1920x1080`), pantalla completa sincronizada (`F11`), límite de FPS (`30` / `60` / `120` / ilimitado), brillo (`70 %–130 %`), intensidad de partículas (`Off` / `Bajo` / `Medio` / `Alto`), minimapa configurable (simple o ampliado con `Tab`, tamaño, opacidad, leyenda, tienda, tesoro y número de piso), telemetría FPS (`F3`), vibración de cámara, números de daño, recarga automática, retícula personalizable y reasignación completa de teclas con bloqueo de teclas reservadas e intercambio de colisiones.
-- **Récords separados, reporte de fallos y acabado ES/EN:** métricas separadas en la tarjeta de récords (**Mejor piso** `1`/`2`/`3`/`Completado`, **Salas completadas**, **Bajas** y **Victorias**), modal **Reportar un problema** prellenado con versión del juego y entorno hacia GitHub Issues, enlace a GitHub del proyecto, firma **Zstudio**, cambio instantáneo ES/EN, síntesis de audio con **Web Audio API** y ejecución 100 % client-side.
+- **Récords separados, reporte de fallos y acabado ES/EN:** métricas separadas en la tarjeta de récords (**Mejor piso** `1`–`5`/`Completado` mediante `completedFloors` con migración segura, **Salas completadas**, **Bajas** y **Victorias**), modal **Reportar un problema** prellenado con versión del juego y entorno hacia GitHub Issues, enlace a GitHub del proyecto, firma **Zstudio**, cambio instantáneo ES/EN, síntesis de audio con **Web Audio API** y ejecución 100 % client-side.
 
 ---
 
@@ -61,7 +61,7 @@ Requiere **Node.js 20.19+ o 22.12+**.
 
 ```bash
 npm ci
-npm run dev      # http://localhost:3000 (incluye botones DEV · Piso 2 / 3)
+npm run dev      # http://localhost:3000 (incluye botones DEV · Piso 2–5)
 npm run lint     # tsc --noEmit
 npm test         # suite node:test con tsx
 npm run build    # compilación web de producción en dist/
@@ -101,7 +101,7 @@ electron/
 public/
 ├── favicon.svg               # Emblema hexagonal vectorial de Neon Crypt
 ├── manifest.webmanifest      # Manifiesto PWA web (horizontal standalone)
-├── sw.js                     # Service Worker network-first / SWR (neon-crypt-v3)
+├── sw.js                     # Service Worker network-first / SWR (neon-crypt-v5)
 └── icons/                    # Íconos PWA 192/512/maskable/Apple touch
 src/
 ├── components/

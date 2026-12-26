@@ -296,9 +296,13 @@ export function destroyObstacle(
             ? missingHp
               ? 0.04
               : 0.02
-            : missingHp
-              ? 0.05
-              : 0.02;
+            : floorNum === 5
+              ? missingHp
+                ? 0.03
+                : 0.01
+              : missingHp
+                ? 0.05
+                : 0.02;
     const roll = Math.random();
     if (roll < heartChance) {
       ctx.spawnPickup('half_heart', ox, oy, 1, false);
@@ -743,9 +747,16 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
                                   ? COLORS.PIROCLASTO
                                   : e.kind === 'brasa'
                                     ? COLORS.BRASA
-                                    : COLORS.BOSS;
+                                    : e.kind === 'prisma'
+                                      ? COLORS.PRISMA
+                                      : e.kind === 'glaciar'
+                                        ? COLORS.GLACIAR
+                                        : e.kind === 'serafin'
+                                          ? COLORS.SERAFIN
+                                          : COLORS.BOSS;
 
   if (e.kind === 'boss') {
+    ctx.clearCombatZonesByKind?.('prism_beam');
     for (let i = 0; i < ctx.enemies.length; i++) {
       const other = ctx.enemies[i];
       if (other.id !== e.id && !other.dying) {
@@ -779,6 +790,54 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
   }
 
   ctx.emitHud();
+}
+
+export function splitPrismProjectile(
+  ctx: CombatContext,
+  b: ProjectileEntity,
+  normalX = 0,
+  normalY = 0
+): void {
+  const hasNormal = normalX !== 0 || normalY !== 0;
+  const baseAng = hasNormal ? Math.atan2(normalY, normalX) : Math.atan2(b.vy, b.vx);
+  const offsets = hasNormal ? [-0.85, 0, 0.85] : [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3];
+  const rawX = clamp(
+    b.x + normalX * 6,
+    WORLD.WALL_THICKNESS + 5,
+    WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 5
+  );
+  const rawY = clamp(
+    b.y + normalY * 6,
+    WORLD.WALL_THICKNESS + 5,
+    WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 5
+  );
+  const clear = findClearMinionSpot(rawX, rawY, 5, ctx.room.obstacles);
+  const sx = clamp(clear.x, WORLD.WALL_THICKNESS + 5, WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 5);
+  const sy = clamp(clear.y, WORLD.WALL_THICKNESS + 5, WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 5);
+  for (let i = 0; i < offsets.length; i++) {
+    const ang = baseAng + offsets[i];
+    ctx.projectiles.push({
+      id: ctx.nextId(),
+      fromPlayer: false,
+      x: sx,
+      y: sy,
+      vx: Math.cos(ang) * 195,
+      vy: Math.sin(ang) * 195,
+      radius: 4.5,
+      damage: 1,
+      color: '#bae6fd',
+      bouncesLeft: 0,
+      pierceLeft: 0,
+      homingStrength: 0,
+      life: 1.9,
+      maxLife: 1.9,
+      trailX: sx,
+      trailY: sy,
+      splitOnExpire: false,
+      hitIds: null,
+    });
+  }
+  ctx.particles.burst(sx, sy, COLORS.PRISMA, 8, 50, 150, 2, 4.5, 0.16, 0.34, 'diamond');
 }
 
 export function updateProjectiles(ctx: CombatContext, dt: number): void {
@@ -815,6 +874,8 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
     if (b.life <= 0) {
       if (b.explosiveRadius) {
         detonateExplosion(ctx, b.x, b.y, b.explosiveRadius, b.damage, false);
+      } else if (b.splitOnExpire) {
+        splitPrismProjectile(ctx, b);
       }
       removeProjectile(b);
       continue;
@@ -904,7 +965,11 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
         ctx.audio.playRicochet();
         ctx.particles.burst(b.x, b.y, b.color, 4, 40, 120, 2, 3.5, 0.12, 0.22, 'spark');
       } else {
-        ctx.particles.burst(b.x, b.y, b.color, 5, 40, 140, 2, 4, 0.12, 0.25, 'square');
+        if (b.splitOnExpire) {
+          splitPrismProjectile(ctx, b, bestObsNx, bestObsNy);
+        } else {
+          ctx.particles.burst(b.x, b.y, b.color, 5, 40, 140, 2, 4, 0.12, 0.25, 'square');
+        }
         removeProjectile(b);
         continue;
       }
@@ -957,6 +1022,10 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
     } else if (hitWall) {
       if (b.explosiveRadius) {
         detonateExplosion(ctx, b.x, b.y, b.explosiveRadius, b.damage, false);
+      } else if (b.splitOnExpire) {
+        const nx = b.x - b.radius < wt ? 1 : b.x + b.radius > W - wt ? -1 : 0;
+        const ny = b.y - b.radius < wt ? 1 : b.y + b.radius > H - wt ? -1 : 0;
+        splitPrismProjectile(ctx, b, nx, ny);
       } else {
         ctx.particles.burst(b.x, b.y, b.color, 5, 40, 130, 2, 4, 0.14, 0.26, 'square');
       }
@@ -1147,6 +1216,8 @@ export function useOffhandRelic(ctx: CombatContext): OffhandUseResult {
 
   ctx.clearCombatZonesByKind?.('vortex_pull');
   ctx.clearCombatZonesByKind?.('mortar_strike');
+  ctx.clearCombatZonesByKind?.('ember_nova');
+  ctx.clearCombatZonesByKind?.('star_fall');
   for (let i = 0; i < ctx.enemies.length; i++) {
     const e = ctx.enemies[i];
     if (e.dying || e.kind === 'boss') continue;

@@ -22,7 +22,7 @@ export interface IssueReportInput {
 export function getAppVersion(): string {
   return typeof __APP_VERSION__ === 'string' && __APP_VERSION__.length > 0
     ? __APP_VERSION__
-    : '2.0.1';
+    : '2.1.0';
 }
 
 export function isDesktopApp(
