@@ -19,7 +19,7 @@ import {
   OffhandRelicId,
   WORLD,
 } from './types';
-import { ALL_UPGRADE_IDS, UPGRADE_CATALOG } from './upgrades';
+import { getAvailableUpgradeIds, UPGRADE_CATALOG } from './upgrades';
 import {
   getOffhandRelicCost,
   OFFHAND_RELIC_CATALOG,
@@ -480,9 +480,10 @@ export function createShopPedestals(
   const cx = WORLD.ROOM_WIDTH / 2;
   const cy = WORLD.ROOM_HEIGHT / 2;
 
+  const availableUpgrades = getAvailableUpgradeIds(floorNumber);
   const upgradePool = excludeUpgradeId
-    ? ALL_UPGRADE_IDS.filter((id) => id !== excludeUpgradeId)
-    : ALL_UPGRADE_IDS;
+    ? availableUpgrades.filter((id) => id !== excludeUpgradeId)
+    : availableUpgrades;
   const upgradeId: UpgradeId =
     upgradePool[Math.floor(rng() * upgradePool.length)] ?? 'overclock';
   const upgradeDef = UPGRADE_CATALOG[upgradeId];
@@ -1393,7 +1394,8 @@ export function generateDungeonFloor(
   const rng = createSeededRng(seed);
   const gridSize = WORLD.GRID_SIZE;
   const center = Math.floor(gridSize / 2);
-  const targetRooms = 16 + Math.floor(rng() * 5);
+  const targetRooms =
+    floorNumber >= 3 ? 11 + Math.floor(rng() * 4) : 16 + Math.floor(rng() * 5);
 
   const rooms = new Map<string, RoomData>();
   const startKey = roomKey(center, center);
@@ -1520,8 +1522,8 @@ export function generateDungeonFloor(
   shopRoom.pedestals = createShopPedestals(shopRoom.key, 0, rng, undefined, undefined, floorNumber);
   const shopKey = shopRoom.key;
 
-  // 3. Two treasure rooms when the floor is large enough.
-  const desiredTreasures = rooms.size >= 12 ? 2 : 1;
+  // 3. Two treasure rooms when the floor is large enough (including compact 11-room floors).
+  const desiredTreasures = rooms.size >= 11 ? 2 : 1;
   const treasureCandidates = nonStartRooms
     .filter((r) => r.key !== bossKey && r.key !== shopKey && r.type !== 'treasure')
     .sort((a, b) => {

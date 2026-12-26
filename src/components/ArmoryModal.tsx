@@ -5,8 +5,9 @@ import { BESTIARY_ENTRIES, createBestiaryPreviewEntity } from '../game/entities'
 import { renderEnemyPreview } from '../game/renderer';
 import { OFFHAND_RELIC_CATALOG, OFFHAND_RELIC_IDS } from '../game/offhand';
 import { EnemyEntity, EnemyKind, BossId } from '../game/types';
-import { RelicIcon, WeaponIcon } from './Icons';
+import { RelicIcon, UpgradeIcon, WeaponIcon } from './Icons';
 import { WEAPON_CATALOG } from '../game/weapons';
+import { ALL_UPGRADE_IDS, SYNERGY_CATALOG, SYNERGY_IDS, UPGRADE_CATALOG } from '../game/upgrades';
 
 interface ArmoryModalProps {
   open: boolean;
@@ -357,6 +358,99 @@ export function ArmoryModal({
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="pt-2">
+                <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-fuchsia-300 mb-3">
+                  {t.synergiesSection}
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {SYNERGY_IDS.map((synId) => {
+                    const synDef = SYNERGY_CATALOG[synId];
+                    const synLoc = getStrings(language).synergies[synId];
+                    return (
+                      <div
+                        key={synId}
+                        data-synergy-card={synId}
+                        className="p-4 rounded-lg bg-slate-950/75 border flex flex-col gap-2"
+                        style={{
+                          borderColor: `${synDef.accent}55`,
+                          boxShadow: `inset 0 0 18px ${synDef.secondaryAccent}14`,
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-bold text-sm tracking-wide text-slate-100 font-display">
+                            {synLoc.name}
+                          </div>
+                          <span
+                            className="px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase border shrink-0"
+                            style={{
+                              color: synDef.accent,
+                              borderColor: `${synDef.accent}66`,
+                              backgroundColor: `${synDef.accent}18`,
+                            }}
+                          >
+                            {t.synergyTag}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono" style={{ color: synDef.secondaryAccent }}>
+                          {synLoc.combo}
+                        </div>
+                        <p className="text-xs text-slate-300 leading-relaxed">{synLoc.effect}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-amber-300 mb-3">
+                  {t.tier2UpgradesSection}
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {ALL_UPGRADE_IDS.filter((uid) => (UPGRADE_CATALOG[uid].minFloor ?? 1) >= 3).map((uid) => {
+                    const upg = UPGRADE_CATALOG[uid];
+                    const loc = getStrings(language).upgrades[uid];
+                    return (
+                      <div
+                        key={uid}
+                        data-tier2-card={uid}
+                        className="p-4 rounded-lg bg-slate-950/70 border flex flex-col justify-between gap-2"
+                        style={{ borderColor: `${upg.accent}4a` }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="p-2 rounded bg-slate-900/90 border shrink-0"
+                              style={{ borderColor: `${upg.accent}66` }}
+                            >
+                              <UpgradeIcon id={uid} color={upg.accent} className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm tracking-wide text-slate-100 font-display">
+                                {loc.name}
+                              </div>
+                              <div className="text-xs text-slate-400">{loc.description}</div>
+                            </div>
+                          </div>
+                          <span
+                            className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold uppercase border shrink-0"
+                            style={{
+                              color: upg.accent,
+                              borderColor: `${upg.accent}66`,
+                              backgroundColor: `${upg.accent}18`,
+                            }}
+                          >
+                            {t.floorLabel} 3+
+                          </span>
+                        </div>
+                        <div className="pt-2 border-t border-slate-800/80 font-mono text-[11px]" style={{ color: upg.accent }}>
+                          {loc.effectText}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

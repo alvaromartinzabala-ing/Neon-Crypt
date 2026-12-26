@@ -130,8 +130,12 @@ import { GameHud } from '../components/GameHud';
 import {
   applyUpgradeToStats,
   createBasePlayerStats,
+  getActiveSynergies,
+  getAvailableUpgradeIds,
   MAX_PLAYER_HP,
   rollUpgradeChoices,
+  SYNERGY_IDS,
+  UPGRADE_CATALOG,
 } from './upgrades';
 import {
   WEAPON_CATALOG,
@@ -431,9 +435,11 @@ test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 5 fl
       assert.equal(floor.gridSize, 9, `Seed ${seed} floor ${floorNumber}: expected 9x9 grid`);
       assert.equal(floor.floorNumber, floorNumber);
       assert.equal(floor.theme, expectedTheme);
+      const minRooms = floorNumber >= 3 ? 11 : 16;
+      const maxRooms = floorNumber >= 3 ? 14 : 20;
       assert.ok(
-        floor.totalRooms >= 16 && floor.totalRooms <= 20,
-        `Seed ${seed} floor ${floorNumber}: expected 16-20 rooms, got ${floor.totalRooms}`
+        floor.totalRooms >= minRooms && floor.totalRooms <= maxRooms,
+        `Seed ${seed} floor ${floorNumber}: expected ${minRooms}-${maxRooms} rooms, got ${floor.totalRooms}`
       );
 
       const startRoom = floor.rooms.get(floor.startKey);
@@ -499,9 +505,10 @@ test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 5 fl
         2,
         `Seed ${seed} floor ${floorNumber}: expected 2 treasure rooms, got ${treasureCount}`
       );
+      const minCombatRooms = floorNumber >= 3 ? 6 : 11;
       assert.ok(
-        combatCount >= 11,
-        `Seed ${seed} floor ${floorNumber}: expected at least 11 combat rooms, got ${combatCount}`
+        combatCount >= minCombatRooms,
+        `Seed ${seed} floor ${floorNumber}: expected at least ${minCombatRooms} combat rooms, got ${combatCount}`
       );
 
       const bossRoom = floor.rooms.get(floor.bossKey)!;
@@ -2570,8 +2577,8 @@ test('Phase 2.5 enemies & elites: pools, distinct behaviors, Blindado shield, So
   assert.ok(expZones.some((z) => z.kind === 'explosive_elite'), 'Explosive elite leaves warning blast zone on death');
 });
 
-test('Phase 2.5 bosses: Ibera Lord (>= 45s) and Nameless (>= 75s) enforce multi-phase dodgeable mechanics', () => {
-  const simulateBossVsOverpoweredBuild = (floor: FloorNumber): {
+test('Phase 2.5 bosses: Ibera Lord and Nameless enforce rebalanced multi-phase dodgeable mechanics', () => {
+  const simulateBoss = (floor: FloorNumber, dmgPerTick: number): {
     elapsed: number;
     maxPhaseReached: number;
     sawWaterWave: boolean;
@@ -2653,8 +2660,7 @@ test('Phase 2.5 bosses: Ibera Lord (>= 45s) and Nameless (>= 75s) enforce multi-
       if ((boss.bossClones?.length ?? 0) > 0) sawClones = true;
       maxPhaseReached = Math.max(maxPhaseReached, boss.bossPhase ?? 1);
 
-      // Apply extreme DPS every tick
-      damageEnemy(h.ctx, boss, 600, 1, 0);
+      damageEnemy(h.ctx, boss, dmgPerTick, 1, 0);
       for (let i = zones.length - 1; i >= 0; i--) {
         zones[i].timer -= dt;
         if (zones[i].armDelay > 0) zones[i].armDelay -= dt;
@@ -2666,17 +2672,19 @@ test('Phase 2.5 bosses: Ibera Lord (>= 45s) and Nameless (>= 75s) enforce multi-
     return { elapsed, maxPhaseReached, sawWaterWave, sawGapSafetyWorks, sawVoidShrink, sawClones, sawPortalRift };
   };
 
-  const ibera = simulateBossVsOverpoweredBuild(2);
-  assert.equal(ibera.maxPhaseReached, 3, 'Ibera Lord must reach Phase 3');
-  assert.ok(ibera.sawWaterWave && ibera.sawGapSafetyWorks, 'Ibera Lord water waves must have safe dodge gaps');
-  assert.ok(ibera.elapsed >= 45 && ibera.elapsed < 70, `Ibera Lord min duration >= 45s (got ${ibera.elapsed.toFixed(1)}s)`);
+  const iberaBurst = simulateBoss(2, 600);
+  assert.equal(iberaBurst.maxPhaseReached, 3, 'Ibera Lord must reach Phase 3');
+  assert.ok(iberaBurst.elapsed >= 6.5 && iberaBurst.elapsed < 12, `Ibera Lord anti-burst duration 6.5..12s (got ${iberaBurst.elapsed.toFixed(1)}s)`);
+  const iberaPatterns = simulateBoss(2, 4);
+  assert.ok(iberaPatterns.sawWaterWave && iberaPatterns.sawGapSafetyWorks, 'Ibera Lord water waves must have safe dodge gaps');
 
-  const nameless = simulateBossVsOverpoweredBuild(3);
-  assert.equal(nameless.maxPhaseReached, 4, 'Nameless must reach Phase 4');
-  assert.ok(nameless.sawClones, 'Nameless must spawn false clones');
-  assert.ok(nameless.sawVoidShrink, 'Nameless must spawn shrinking void arena zones');
-  assert.ok(nameless.sawPortalRift, 'Nameless must open portal rifts');
-  assert.ok(nameless.elapsed >= 75 && nameless.elapsed < 100, `Nameless min duration >= 75s (got ${nameless.elapsed.toFixed(1)}s)`);
+  const namelessBurst = simulateBoss(3, 600);
+  assert.equal(namelessBurst.maxPhaseReached, 4, 'Nameless must reach Phase 4');
+  assert.ok(namelessBurst.elapsed >= 8.0 && namelessBurst.elapsed < 15, `Nameless anti-burst duration 8.0..15s (got ${namelessBurst.elapsed.toFixed(1)}s)`);
+  const namelessPatterns = simulateBoss(3, 5);
+  assert.ok(namelessPatterns.sawClones, 'Nameless must spawn false clones');
+  assert.ok(namelessPatterns.sawVoidShrink, 'Nameless must spawn shrinking void arena zones');
+  assert.ok(namelessPatterns.sawPortalRift, 'Nameless must open portal rifts');
 });
 
 test('Phase 2.5 floor portal & records: [F] portal activation, Floor 3 victory rule, and legacy record preservation', () => {
@@ -4873,7 +4881,7 @@ test('v2.0.1 Ibera Lord no projectiles: emits 0 boss projectiles across all 3 ph
     updateEnemies([boss], h.player, [], dt, callbacks);
     // Keep accurate live Chispa count inside Ibera Lord's summon logic by running a second check below
     maxPhase = Math.max(maxPhase, boss.bossPhase ?? 1);
-    damageEnemy(h.ctx, boss, 120, 1, 0);
+    damageEnemy(h.ctx, boss, 4, 1, 0);
     for (let i = zones.length - 1; i >= 0; i--) {
       zones[i].timer -= dt;
       if (zones[i].timer <= 0) zones.splice(i, 1);
@@ -4974,7 +4982,7 @@ test('Floor 4 The Foundry: scaling, pool, economy, clean Crucible arena, AI patt
 
   const crucible = createEnemy(3, 'boss', 540, 300, 4);
   assert.equal(crucible.bossId, 'crucible');
-  assert.equal(crucible.maxHp, 4600);
+  assert.equal(crucible.maxHp, 2700);
   assert.equal(crucible.bossMaxPhases, 4);
 
   // 3) Economy Floor 4: shop & relic cost multiplier x1.95
@@ -5105,7 +5113,7 @@ test('Floor 4 The Foundry: scaling, pool, economy, clean Crucible arena, AI patt
   while (!simBoss.dying && elapsed < 110) {
     updateEnemies([simBoss], h.player, [], dt, simCallbacks);
     maxPhase = Math.max(maxPhase, simBoss.bossPhase ?? 1);
-    damageEnemy(h.ctx, simBoss, 600, 1, 0);
+    damageEnemy(h.ctx, simBoss, 14, 1, 0);
     for (let i = zones.length - 1; i >= 0; i--) {
       zones[i].timer -= dt;
       if (zones[i].armDelay > 0) zones[i].armDelay -= dt;
@@ -5118,7 +5126,15 @@ test('Floor 4 The Foundry: scaling, pool, economy, clean Crucible arena, AI patt
   assert.ok(sawHorizLane && sawVertLane, 'Crucible must alternate horizontal and vertical magma_lane attacks');
   assert.ok(sawSlagOrbs, 'Crucible must emit controlled slag orbs');
   assert.ok(sawBrasaSummon, 'Crucible must summon capped Brasas');
-  assert.ok(elapsed >= 60 && elapsed <= 80, `Crucible min anti-burst duration 60..80s (got ${elapsed.toFixed(1)}s)`);
+
+  const burstCrucible = createEnemy(21, 'boss', 540, 300, 4);
+  let burstElapsed = 0;
+  while (!burstCrucible.dying && burstElapsed < 30) {
+    updateEnemies([burstCrucible], h.player, [], dt, simCallbacks);
+    damageEnemy(h.ctx, burstCrucible, 600, 1, 0);
+    burstElapsed += dt;
+  }
+  assert.ok(burstElapsed >= 8.0 && burstElapsed <= 15, `Crucible min anti-burst duration 8..15s (got ${burstElapsed.toFixed(1)}s)`);
 
   // Verify strict Brasa summon cap (1 in P1-P2, 2 in P3-P4)
   const capCrucible = createEnemy(30, 'boss', 540, 300, 4);
@@ -5224,7 +5240,7 @@ test('Floor 5 Zero Chamber: scaling, pool, economy, clean Cryo-Seraph arena, pri
   assert.ok(Math.abs(f5Rusher.speed / f1Base.speed - 1.24) < 1e-6);
   const seraph = createEnemy(3, 'boss', 540, 300, 5);
   assert.equal(seraph.bossId, 'cryo_seraph');
-  assert.equal(seraph.maxHp, 5800);
+  assert.equal(seraph.maxHp, 3400);
   assert.equal(seraph.bossMaxPhases, 5);
 
   // 3) Economy Floor 5: shop & relic cost multiplier x2.25
@@ -5360,7 +5376,7 @@ test('Floor 5 Zero Chamber: scaling, pool, economy, clean Cryo-Seraph arena, pri
   while (!simBoss.dying && elapsed < 120) {
     updateEnemies([simBoss], h.player, [], dt, cb);
     maxPhase = Math.max(maxPhase, simBoss.bossPhase ?? 1);
-    damageEnemy(h.ctx, simBoss, 600, 1, 0);
+    damageEnemy(h.ctx, simBoss, 15, 1, 0);
     for (let i = zones.length - 1; i >= 0; i--) {
       zones[i].timer -= dt;
       if (zones[i].armDelay > 0) zones[i].armDelay -= dt;
@@ -5373,7 +5389,15 @@ test('Floor 5 Zero Chamber: scaling, pool, economy, clean Cryo-Seraph arena, pri
   assert.ok(sawPrismBeam, 'Cryo-Seraph must spawn rotating prism_beam rays');
   assert.ok(sawStarFall, 'Cryo-Seraph must trigger star_fall impacts');
   assert.ok(sawSummon, 'Cryo-Seraph must summon capped prisma/serafin');
-  assert.ok(elapsed >= 70 && elapsed <= 95, `Cryo-Seraph min anti-burst duration 70..95s (got ${elapsed.toFixed(1)}s)`);
+
+  const burstSeraph = createEnemy(51, 'boss', 540, 300, 5);
+  let burstSeraphElapsed = 0;
+  while (!burstSeraph.dying && burstSeraphElapsed < 35) {
+    updateEnemies([burstSeraph], h.player, [], dt, cb);
+    damageEnemy(h.ctx, burstSeraph, 600, 1, 0);
+    burstSeraphElapsed += dt;
+  }
+  assert.ok(burstSeraphElapsed >= 10.5 && burstSeraphElapsed <= 18, `Cryo-Seraph min anti-burst duration 10.5..18s (got ${burstSeraphElapsed.toFixed(1)}s)`);
 
   // Verify strict summon cap <= 2 simultaneous (prisma + serafin)
   const capBoss = createEnemy(60, 'boss', 540, 300, 5);
@@ -5650,6 +5674,193 @@ test('v2.1.0 pre-release audit regressions: combat zones, Aegis/Totem/Dash safet
   assert.equal(pkg.version, '2.1.0');
   const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
   assert.match(swSrc, /const CACHE_NAME = 'neon-crypt-v5'/);
+});
+
+test('Beta rebalance & midgame variety: Tier 2 minFloor:3 gating, 4 Tier 2 effects, 2 Pulse Carbine synergies, boss segment thresholds, and ES/EN parity', () => {
+  // 1) Floor 1 regression: Warden stays 540 HP; Tier 2 upgrades excluded from Floors 1-2
+  const warden = createEnemy(1, 'boss', 540, 300, 1);
+  assert.equal(warden.bossId, 'warden');
+  assert.equal(warden.maxHp, 540);
+  const tier2Ids = ['explosive_rounds', 'chain_lightning', 'cryo_rounds', 'shield_siphon'] as const;
+  for (const f of [1, 2] as const) {
+    const avail = getAvailableUpgradeIds(f);
+    for (const id of tier2Ids) {
+      assert.ok(!avail.includes(id), `Floor ${f} must not include Tier 2 upgrade ${id}`);
+    }
+    const rolled = rollUpgradeChoices(11, () => 0.37, f);
+    assert.ok(rolled.every((u) => (u.minFloor ?? 1) <= 2), `Floor ${f} rolls must exclude Tier 2`);
+    const shop = createShopPedestals(`shop-f${f}`, 0, () => 0.99, undefined, undefined, f);
+    const upgPed = shop.find((p) => p.kind === 'shop_upgrade');
+    if (upgPed?.upgradeId) {
+      assert.ok((UPGRADE_CATALOG[upgPed.upgradeId].minFloor ?? 1) <= 2, `Floor ${f} shop must exclude Tier 2`);
+    }
+  }
+  for (const f of [3, 4, 5] as const) {
+    const avail = getAvailableUpgradeIds(f);
+    for (const id of tier2Ids) {
+      assert.ok(avail.includes(id), `Floor ${f} must include Tier 2 upgrade ${id}`);
+    }
+  }
+
+  // 2) Rebalanced boss HP & gate floor math (F2-F5)
+  const ibera = createEnemy(2, 'boss', 540, 300, 2);
+  assert.equal(ibera.maxHp, 1350);
+  assert.equal(ibera.bossGateHpFloor, Math.round((1350 * 3) / 4));
+  const nameless = createEnemy(3, 'boss', 540, 300, 3);
+  assert.equal(nameless.maxHp, 2100);
+  assert.equal(nameless.bossGateHpFloor, Math.round((2100 * 3) / 4));
+  const crucible = createEnemy(4, 'boss', 540, 300, 4);
+  assert.equal(crucible.maxHp, 2700);
+  assert.equal(crucible.bossGateHpFloor, Math.round((2700 * 3) / 4));
+  const seraph = createEnemy(5, 'boss', 540, 300, 5);
+  assert.equal(seraph.maxHp, 3400);
+  assert.equal(seraph.bossGateHpFloor, Math.round((3400 * 4) / 5));
+
+  // 3) explosive_rounds splash hits nearby enemy, never double-hits primary, never hits player
+  const hExp = createCombatHarness();
+  hExp.player.x = 200;
+  hExp.player.y = 330;
+  hExp.player.aimAngle = 0;
+  hExp.player.stats = applyUpgradeToStats(hExp.player.stats, 'explosive_rounds', 0, 3);
+  const primary = createEnemy(10, 'rusher', 240, 330, 3);
+  const neighbor = createEnemy(11, 'rusher', 280, 330, 3);
+  const hpBefore = neighbor.hp;
+  const playerHpBefore = hExp.player.stats.hp;
+  hExp.enemies.push(primary, neighbor);
+  firePlayerWeapon(hExp.ctx);
+  updateProjectiles(hExp.ctx, 0.08);
+  assert.ok(neighbor.hp < hpBefore, 'explosive_rounds must splash nearby enemy');
+  assert.equal(hExp.player.stats.hp, playerHpBefore, 'explosive_rounds must never damage player');
+
+  // 4) chain_lightning jumps to 1 enemy (lvl 1) and 2 enemies (lvl 2), supports bossClones, zero recursion
+  const hChain = createCombatHarness();
+  hChain.player.x = 200;
+  hChain.player.y = 330;
+  hChain.player.aimAngle = 0;
+  hChain.player.stats = applyUpgradeToStats(hChain.player.stats, 'chain_lightning', 0, 3);
+  const c1 = createEnemy(20, 'rusher', 240, 330, 3);
+  const c2 = createEnemy(21, 'rusher', 340, 330, 3);
+  const c3 = createEnemy(22, 'rusher', 440, 330, 3);
+  const c2Hp = c2.hp;
+  const c3Hp = c3.hp;
+  hChain.enemies.push(c1, c2, c3);
+  firePlayerWeapon(hChain.ctx);
+  updateProjectiles(hChain.ctx, 0.08);
+  assert.equal(hChain.ctx.beams.length, 1, 'chain_lightning lvl 1 must jump once');
+  assert.ok(c2.hp < c2Hp, 'chain_lightning must damage first chained neighbor');
+  assert.equal(c3.hp, c3Hp, 'chain_lightning lvl 1 must not jump twice');
+
+  hChain.ctx.beams.length = 0;
+  hChain.player.stats = applyUpgradeToStats(hChain.player.stats, 'chain_lightning', 1, 3);
+  c1.x = 240;
+  c2.hp = c2.maxHp;
+  c3.hp = c3.maxHp;
+  const c3Hp2 = c3.hp;
+  firePlayerWeapon(hChain.ctx);
+  updateProjectiles(hChain.ctx, 0.08);
+  assert.equal(hChain.ctx.beams.length, 2, 'chain_lightning lvl 2 must jump twice');
+  assert.ok(c3.hp < c3Hp2, 'chain_lightning lvl 2 must damage second chained enemy');
+
+  // 5) cryo_rounds slows common enemies safely without freezing bosses
+  const hCryo = createCombatHarness();
+  hCryo.player.x = 200;
+  hCryo.player.y = 330;
+  hCryo.player.aimAngle = 0;
+  hCryo.player.stats = applyUpgradeToStats(hCryo.player.stats, 'cryo_rounds', 0, 3);
+  const common = createEnemy(30, 'rusher', 240, 330, 3);
+  hCryo.enemies.push(common);
+  firePlayerWeapon(hCryo.ctx);
+  updateProjectiles(hCryo.ctx, 0.08);
+  assert.ok((common.cryoSlowTimer ?? 0) > 0, 'cryo_rounds must apply cryoSlowTimer to common enemies');
+  const startX = common.x;
+  common.vx = 100;
+  common.vy = 0;
+  common.knockVx = 0;
+  common.knockVy = 0;
+  common.stunTimer = 0;
+  common.attackCooldown = 99;
+  const cbNoop: EnemyUpdateCallbacks = {
+    spawnProjectile: () => {},
+    spawnMinion: () => {},
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossChargeImpact: () => {},
+    particles: hCryo.ctx.particles,
+    floorNumber: 3,
+  };
+  updateEnemies([common], { ...hCryo.player, x: 900, y: 330 }, [], 0.05, cbNoop);
+  assert.ok(Number.isFinite(common.x) && common.x !== startX, 'cryo slow must keep enemy moving without NaN or freeze');
+
+  const hCryoBoss = createCombatHarness();
+  hCryoBoss.player.x = 200;
+  hCryoBoss.player.y = 330;
+  hCryoBoss.player.aimAngle = 0;
+  hCryoBoss.player.stats = applyUpgradeToStats(hCryoBoss.player.stats, 'cryo_rounds', 0, 3);
+  const cryoBoss = createEnemy(31, 'boss', 260, 330, 3);
+  cryoBoss.bossInvulnTimer = 0;
+  hCryoBoss.enemies.push(cryoBoss);
+  firePlayerWeapon(hCryoBoss.ctx);
+  updateProjectiles(hCryoBoss.ctx, 0.08);
+  assert.equal(cryoBoss.cryoSlowTimer ?? 0, 0, 'cryo_rounds must never slow/freeze bosses');
+
+  // 6) shield_siphon restores +1 shield every 5 common kills, capped at maxShield
+  const hSiphon = createCombatHarness();
+  hSiphon.player.stats = applyUpgradeToStats(hSiphon.player.stats, 'shield_siphon', 0, 3);
+  hSiphon.player.shield = 0;
+  hSiphon.player.maxShield = 2;
+  for (let i = 0; i < 4; i++) {
+    const k = createEnemy(100 + i, 'rusher', 300, 300, 3);
+    damageEnemy(hSiphon.ctx, k, 9999, 1, 0);
+  }
+  assert.equal(hSiphon.player.shield, 0, '4 kills must not yet trigger shield_siphon');
+  const k5 = createEnemy(105, 'rusher', 300, 300, 3);
+  damageEnemy(hSiphon.ctx, k5, 9999, 1, 0);
+  assert.equal(hSiphon.player.shield, 1, '5th kill must restore +1 shield');
+  hSiphon.player.shield = hSiphon.player.maxShield;
+  for (let i = 0; i < 5; i++) {
+    const k = createEnemy(120 + i, 'rusher', 300, 300, 3);
+    damageEnemy(hSiphon.ctx, k, 9999, 1, 0);
+  }
+  assert.equal(hSiphon.player.shield, hSiphon.player.maxShield, 'shield_siphon must cap at maxShield');
+
+  // 7) Both Pulse Carbine synergies activate accurately and mutate projectile properties
+  const hBase = createCombatHarness();
+  firePlayerWeapon(hBase.ctx);
+  const baseProj = hBase.projectiles[0];
+  const baseSpeed = Math.hypot(baseProj.vx, baseProj.vy);
+
+  const prismStacks = new Map([['piercing', 1], ['ricochet', 1]] as const);
+  assert.deepEqual(getActiveSynergies(prismStacks), ['prism_beam_synergy']);
+  const hPrism = createCombatHarness();
+  hPrism.ctx.upgradeStacks = prismStacks;
+  hPrism.player.stats = applyUpgradeToStats(applyUpgradeToStats(hPrism.player.stats, 'piercing', 0, 3), 'ricochet', 0, 3);
+  firePlayerWeapon(hPrism.ctx);
+  const prismProj = hPrism.projectiles[0];
+  assert.equal(prismProj.isPrismSynergy, true);
+  assert.ok(Math.hypot(prismProj.vx, prismProj.vy) > baseSpeed * 1.2, 'prism_beam_synergy must boost projectile speed +25%');
+  assert.ok(prismProj.damage > baseProj.damage, 'prism_beam_synergy must boost projectile damage +15%');
+
+  const plasmaStacks = new Map([['multishot', 1], ['heavy', 1]] as const);
+  assert.deepEqual(getActiveSynergies(plasmaStacks), ['plasma_cannon_synergy']);
+  const hPlasma = createCombatHarness();
+  hPlasma.ctx.upgradeStacks = plasmaStacks;
+  hPlasma.player.stats = applyUpgradeToStats(applyUpgradeToStats(hPlasma.player.stats, 'multishot', 0, 3), 'heavy', 0, 3);
+  firePlayerWeapon(hPlasma.ctx);
+  assert.equal(hPlasma.projectiles[0].isPlasmaSynergy, true);
+  assert.equal(hPlasma.projectiles[0].knockbackForce, 290);
+
+  // 8) BETA strings, Tier 2 upgrades, and synergies ES/EN parity
+  const es = getStrings('es');
+  const en = getStrings('en');
+  assert.equal(es.title.betaBadge, 'BETA');
+  assert.equal(en.title.betaBadge, 'BETA');
+  assert.ok(es.title.betaNotice.length > 0 && en.title.betaNotice.length > 0);
+  for (const id of tier2Ids) {
+    assert.ok(es.upgrades[id].name && en.upgrades[id].name);
+  }
+  for (const sid of SYNERGY_IDS) {
+    assert.ok(es.synergies[sid].name && en.synergies[sid].name);
+  }
 });
 
 

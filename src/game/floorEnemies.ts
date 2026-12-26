@@ -1146,7 +1146,7 @@ function advanceBossPhaseGates(
     }
 
     const maxPhases = e.bossMaxPhases ?? (bossId === 'ibera_lord' ? 3 : 4);
-    const nextPhase = Math.min(maxPhases, 1 + Math.floor(nextGateIndex / 3));
+    const nextPhase = Math.min(maxPhases, 1 + nextGateIndex);
     if (nextPhase > (e.bossPhase ?? 1)) {
       e.bossPhase = nextPhase;
       if (nextPhase >= maxPhases) {
@@ -1244,7 +1244,7 @@ function updateIberaLordAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   const wt = WORLD.WALL_THICKNESS;
   const phase = e.bossPhase ?? 1;
 
-  const gateTriggered = advanceBossPhaseGates(e, 'ibera_lord', 9, 5.6, callbacks, dt);
+  const gateTriggered = advanceBossPhaseGates(e, 'ibera_lord', 4, 2.0, callbacks, dt);
   if (gateTriggered) {
     spawnWaterWave(e, e.bossPhase ?? phase, (e.bossGateIndex ?? 0) % 2 === 0, ctx);
   }
@@ -1421,7 +1421,7 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   const phase = e.bossPhase ?? 1;
   const aux = getBossAuxState(e);
 
-  const gateTriggered = advanceBossPhaseGates(e, 'nameless', 12, 6.8, callbacks, dt);
+  const gateTriggered = advanceBossPhaseGates(e, 'nameless', 4, 2.4, callbacks, dt);
   const currentPhase = e.bossPhase ?? phase;
   if (gateTriggered && currentPhase !== aux.pendingShrinkPhase) {
     aux.pendingShrinkPhase = currentPhase;
@@ -1670,7 +1670,7 @@ function spawnCrucibleMagmaLanes(
 
 function updateCrucibleAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   const { enemies, obstacles, dt, dirToPlayerX, dirToPlayerY, angleToPlayer, callbacks, nextZoneId } = ctx;
-  const gateTriggered = advanceBossPhaseGates(e, 'crucible', 12, 5.8, callbacks, dt);
+  const gateTriggered = advanceBossPhaseGates(e, 'crucible', 4, 2.4, callbacks, dt);
   if (gateTriggered) {
     e.telegraphTimer = 0;
     e.bossPatternStep = 0;
@@ -1847,7 +1847,7 @@ function updateCryoSeraphAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   if (aux.prismBeamTimer > 0) {
     aux.prismBeamTimer = Math.max(0, aux.prismBeamTimer - dt);
   }
-  const gateTriggered = advanceBossPhaseGates(e, 'cryo_seraph', 15, 5.2, callbacks, dt);
+  const gateTriggered = advanceBossPhaseGates(e, 'cryo_seraph', 5, 2.4, callbacks, dt);
   if (gateTriggered) {
     e.telegraphTimer = 0;
     e.bossPatternStep = 0;

@@ -2718,6 +2718,18 @@ function drawEnemies(
     drawEnemyBody(ctx, e, time, flash);
     ctx.restore();
 
+    if (!e.dying && e.kind !== 'boss' && (e.cryoSlowTimer ?? 0) > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.62 + Math.sin(time * 9 + e.id) * 0.16;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.radius + 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (!e.dying && e.eliteModifier) {
       const modColor =
         e.eliteModifier === 'swift'
@@ -3362,6 +3374,16 @@ function drawProjectiles(
     ctx.lineTo(p.x, p.y);
     ctx.stroke();
 
+    if (p.isPrismSynergy) {
+      ctx.strokeStyle = '#e879f9';
+      ctx.globalAlpha = 0.62;
+      ctx.lineWidth = Math.max(1.5, p.radius * 0.65);
+      ctx.beginPath();
+      ctx.moveTo(p.trailX, p.trailY);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    }
+
     ctx.globalAlpha = 0.32;
     ctx.fillStyle = p.color;
     ctx.beginPath();
@@ -3369,6 +3391,13 @@ function drawProjectiles(
     ctx.fill();
 
     ctx.globalAlpha = 1;
+    if (p.isPlasmaSynergy) {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius + 2.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (
       !p.fromPlayer &&
       (p.color === COLORS.CRYO_SERAPH || p.color === '#e0f2fe' || p.color === '#bae6fd')

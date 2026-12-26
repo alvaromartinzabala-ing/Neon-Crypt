@@ -1,4 +1,40 @@
-import { FloorNumber, PlayerStats, UpgradeDefinition, UpgradeId } from './types';
+import { FloorNumber, PlayerStats, SynergyId, UpgradeDefinition, UpgradeId } from './types';
+
+export interface SynergyDefinition {
+  id: SynergyId;
+  requires: readonly [UpgradeId, UpgradeId];
+  accent: string;
+  secondaryAccent: string;
+}
+
+export const SYNERGY_CATALOG: Record<SynergyId, SynergyDefinition> = {
+  prism_beam_synergy: {
+    id: 'prism_beam_synergy',
+    requires: ['piercing', 'ricochet'],
+    accent: '#67e8f9',
+    secondaryAccent: '#e879f9',
+  },
+  plasma_cannon_synergy: {
+    id: 'plasma_cannon_synergy',
+    requires: ['multishot', 'heavy'],
+    accent: '#fb923c',
+    secondaryAccent: '#facc15',
+  },
+};
+
+export const SYNERGY_IDS: SynergyId[] = ['prism_beam_synergy', 'plasma_cannon_synergy'];
+
+export function getActiveSynergies(stacks: ReadonlyMap<UpgradeId, number>): SynergyId[] {
+  const active: SynergyId[] = [];
+  for (let i = 0; i < SYNERGY_IDS.length; i++) {
+    const id = SYNERGY_IDS[i];
+    const [a, b] = SYNERGY_CATALOG[id].requires;
+    if ((stacks.get(a) ?? 0) > 0 && (stacks.get(b) ?? 0) > 0) {
+      active.push(id);
+    }
+  }
+  return active;
+}
 
 export const UPGRADE_CATALOG: Record<UpgradeId, UpgradeDefinition> = {
   multishot: {
@@ -57,6 +93,42 @@ export const UPGRADE_CATALOG: Record<UpgradeId, UpgradeDefinition> = {
     effectText: '+1 corazón máximo · Cura 1 corazón completo',
     accent: '#ff2a5f',
   },
+  explosive_rounds: {
+    id: 'explosive_rounds',
+    name: 'Munición Explosiva',
+    shortLabel: 'Explosiva',
+    description: 'Los impactos detonan una onda de energía que daña a enemigos cercanos.',
+    effectText: 'Splash de área al impactar (sin daño propio)',
+    accent: '#f97316',
+    minFloor: 3,
+  },
+  chain_lightning: {
+    id: 'chain_lightning',
+    name: 'Arco Voltaico',
+    shortLabel: 'Voltaico',
+    description: 'Cada impacto libera una descarga que salta a enemigos cercanos.',
+    effectText: 'Salta a 1–2 enemigos cercanos con daño parcial',
+    accent: '#22d3ee',
+    minFloor: 3,
+  },
+  cryo_rounds: {
+    id: 'cryo_rounds',
+    name: 'Balas Criogénicas',
+    shortLabel: 'Criogénica',
+    description: 'Proyectiles helados que ralentizan brevemente a enemigos comunes.',
+    effectText: 'Ralentiza enemigos comunes al impactar',
+    accent: '#7dd3fc',
+    minFloor: 3,
+  },
+  shield_siphon: {
+    id: 'shield_siphon',
+    name: 'Sifón de Escudo',
+    shortLabel: 'Sifón',
+    description: 'Absorbe energía residual de los enemigos derrotados para restaurar escudo.',
+    effectText: 'Cada 5 bajas restaura +1 punto de escudo',
+    accent: '#34d399',
+    minFloor: 3,
+  },
 };
 
 export const ALL_UPGRADE_IDS: UpgradeId[] = [
@@ -67,7 +139,15 @@ export const ALL_UPGRADE_IDS: UpgradeId[] = [
   'heavy',
   'overclock',
   'vitality',
+  'explosive_rounds',
+  'chain_lightning',
+  'cryo_rounds',
+  'shield_siphon',
 ];
+
+export function getAvailableUpgradeIds(floorNumber: FloorNumber = 1): UpgradeId[] {
+  return ALL_UPGRADE_IDS.filter((id) => (UPGRADE_CATALOG[id].minFloor ?? 1) <= floorNumber);
+}
 
 export const MAX_PLAYER_HP = 20; // 10 full hearts (20 half-hearts)
 
@@ -152,6 +232,18 @@ export function applyUpgradeToStats(
       next.hp = Math.min(next.maxHp, next.hp + healGain);
       break;
     }
+    case 'explosive_rounds':
+      next.explosiveLevel = Math.min(4, (next.explosiveLevel ?? 0) + 1);
+      break;
+    case 'chain_lightning':
+      next.chainLightningLevel = Math.min(4, (next.chainLightningLevel ?? 0) + 1);
+      break;
+    case 'cryo_rounds':
+      next.cryoLevel = Math.min(4, (next.cryoLevel ?? 0) + 1);
+      break;
+    case 'shield_siphon':
+      next.shieldSiphonLevel = Math.min(3, (next.shieldSiphonLevel ?? 0) + 1);
+      break;
   }
 
   return next;
@@ -159,9 +251,10 @@ export function applyUpgradeToStats(
 
 export function rollUpgradeChoices(
   count: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  floorNumber: FloorNumber = 1
 ): UpgradeDefinition[] {
-  const pool = [...ALL_UPGRADE_IDS];
+  const pool = [...getAvailableUpgradeIds(floorNumber)];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
