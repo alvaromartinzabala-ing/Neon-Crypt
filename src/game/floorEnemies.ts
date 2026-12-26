@@ -90,6 +90,11 @@ export function updateFloorEnemyAI(e: EnemyEntity, ctx: EnemyAIFrameContext): vo
 
   const isEmpoweredVoid = (e.floorNumber ?? 2) >= 3;
 
+  if (e.kind === 'forjador' || e.kind === 'piroclasto' || e.kind === 'brasa') {
+    updateFoundryEnemyAI(e, ctx);
+    return;
+  }
+
   if (e.kind === 'chispa') {
     e.strafeTimer -= dt;
     if (e.strafeTimer <= 0) {
@@ -578,6 +583,202 @@ export function updateFloorEnemyAI(e: EnemyEntity, ctx: EnemyAIFrameContext): vo
   }
 }
 
+function updateFoundryEnemyAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
+  const {
+    player,
+    obstacles,
+    dt,
+    distanceToPlayer,
+    dirToPlayerX,
+    dirToPlayerY,
+    angleToPlayer,
+    hasLOS,
+    callbacks,
+    steerAround,
+    nextZoneId,
+  } = ctx;
+
+  if (e.kind === 'forjador') {
+    e.strafeTimer -= dt;
+    if (e.strafeTimer <= 0) {
+      e.strafeDir = -e.strafeDir;
+      e.strafeTimer = 1.2 + Math.random() * 0.8;
+    }
+
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-8 * dt);
+      e.vy *= Math.exp(-8 * dt);
+      e.aimAngle = angleToPlayer;
+      e.angle = e.aimAngle;
+      if (e.telegraphTimer <= 0) {
+        const tx = clampArena(e.telegraphTargetX ?? player.x, 70, WORLD.ROOM_WIDTH);
+        const ty = clampArena(e.telegraphTargetY ?? player.y, 70, WORLD.ROOM_HEIGHT);
+        callbacks.particles.ring(e.x, e.y, COLORS.FORJADOR, e.radius + 14, 0.35);
+        callbacks.spawnCombatZone?.({
+          id: nextZoneId(),
+          kind: 'magma_pool',
+          x: tx,
+          y: ty,
+          radius: 68,
+          timer: 4.35,
+          maxTimer: 4.35,
+          armDelay: 0.85,
+          damage: 1,
+          color: COLORS.FORJADOR,
+          hitPlayerCooldown: 0,
+        });
+        e.telegraphTargetX = undefined;
+        e.telegraphTargetY = undefined;
+        e.attackCooldown = 2.5 + Math.random() * 0.5;
+      }
+      return;
+    }
+
+    let desX = -dirToPlayerY * e.strafeDir * 0.55;
+    let desY = dirToPlayerX * e.strafeDir * 0.55;
+    if (distanceToPlayer > 290) {
+      desX += dirToPlayerX * 0.8;
+      desY += dirToPlayerY * 0.8;
+    } else if (distanceToPlayer < 165) {
+      desX -= dirToPlayerX * 0.55;
+      desY -= dirToPlayerY * 0.55;
+    }
+    const steered = steerAround(e, desX * e.speed, desY * e.speed, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 5.5 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 5.5 * dt);
+    e.aimAngle = angleToPlayer;
+    e.angle = e.aimAngle;
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && distanceToPlayer < 480) {
+      e.telegraphTargetX = clampArena(player.x + player.vx * 0.2, 70, WORLD.ROOM_WIDTH);
+      e.telegraphTargetY = clampArena(player.y + player.vy * 0.2, 70, WORLD.ROOM_HEIGHT);
+      e.telegraphTimer = e.telegraphDuration;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  if (e.kind === 'piroclasto') {
+    e.strafeTimer -= dt;
+    if (e.strafeTimer <= 0) {
+      e.strafeDir = -e.strafeDir;
+      e.strafeTimer = 0.9 + Math.random() * 0.6;
+    }
+
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-7 * dt);
+      e.vy *= Math.exp(-7 * dt);
+      e.aimAngle = rotateAngleToward(e.aimAngle, angleToPlayer, 1.1 * dt);
+      e.angle = e.aimAngle;
+      if (e.telegraphTimer <= 0) {
+        const spreads = [-0.28, -0.14, 0, 0.14, 0.28];
+        for (let i = 0; i < spreads.length; i++) {
+          const ang = e.aimAngle + spreads[i];
+          callbacks.spawnProjectile({
+            fromPlayer: false,
+            x: e.x + Math.cos(ang) * (e.radius + 5),
+            y: e.y + Math.sin(ang) * (e.radius + 5),
+            vx: Math.cos(ang) * 365,
+            vy: Math.sin(ang) * 365,
+            radius: 6.5,
+            damage: 1,
+            color: COLORS.PIROCLASTO,
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            homingStrength: 0,
+            life: 0.5,
+            maxLife: 0.5,
+            trailX: e.x,
+            trailY: e.y,
+          });
+        }
+        callbacks.particles.burst(
+          e.x + Math.cos(e.aimAngle) * e.radius,
+          e.y + Math.sin(e.aimAngle) * e.radius,
+          COLORS.BRASA,
+          12,
+          120,
+          290,
+          3,
+          6,
+          0.16,
+          0.34,
+          'diamond'
+        );
+        e.attackCooldown = 1.85 + Math.random() * 0.45;
+      }
+      return;
+    }
+
+    let desX = -dirToPlayerY * e.strafeDir * 0.65;
+    let desY = dirToPlayerX * e.strafeDir * 0.65;
+    if (distanceToPlayer > 185) {
+      desX += dirToPlayerX * 0.95;
+      desY += dirToPlayerY * 0.95;
+    } else if (distanceToPlayer < 95) {
+      desX -= dirToPlayerX * 0.4;
+      desY -= dirToPlayerY * 0.4;
+    }
+    const steered = steerAround(e, desX * e.speed, desY * e.speed, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 6.5 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 6.5 * dt);
+    e.aimAngle = angleToPlayer;
+    e.angle = e.aimAngle;
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && hasLOS && distanceToPlayer < 260) {
+      e.telegraphTimer = e.telegraphDuration;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  // brasa: agile ember skirmisher that weaves & lunges (spawns ember_nova on death)
+  if (e.kind === 'brasa') {
+    e.strafeTimer -= dt;
+    if (e.strafeTimer <= 0) {
+      e.strafeDir = -e.strafeDir;
+      e.strafeTimer = 0.6 + Math.random() * 0.5;
+    }
+
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      e.vx *= Math.exp(-9 * dt);
+      e.vy *= Math.exp(-9 * dt);
+      e.aimAngle = angleToPlayer;
+      e.angle = e.aimAngle;
+      if (e.telegraphTimer <= 0) {
+        e.stateTimer = 0.26;
+        e.vx = Math.cos(e.aimAngle) * e.speed * 2.15;
+        e.vy = Math.sin(e.aimAngle) * e.speed * 2.15;
+        e.attackCooldown = 1.4 + Math.random() * 0.4;
+      }
+      return;
+    }
+
+    if (e.stateTimer > 0) {
+      e.stateTimer -= dt;
+      return;
+    }
+
+    const desX = dirToPlayerX * 0.92 - dirToPlayerY * e.strafeDir * 0.5;
+    const desY = dirToPlayerY * 0.92 + dirToPlayerX * e.strafeDir * 0.5;
+    const steered = steerAround(e, desX * e.speed, desY * e.speed, obstacles, dt);
+    e.vx += (steered.vx - e.vx) * Math.min(1, 8.5 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 8.5 * dt);
+    e.aimAngle = angleToPlayer;
+    e.angle = e.aimAngle;
+
+    e.attackCooldown -= dt;
+    if (e.attackCooldown <= 0 && distanceToPlayer < 270) {
+      e.telegraphTimer = e.telegraphDuration;
+    }
+  }
+}
+
 function tickNamelessAuxTimers(
   e: EnemyEntity,
   aux: BossRiftPairState,
@@ -717,7 +918,7 @@ function advanceBossPhaseGates(
     }
 
     callbacks.particles.ring(e.x, e.y, '#38bdf8', e.radius + 16, 0.55);
-    if (bossId !== 'ibera_lord') {
+    if (bossId !== 'ibera_lord' && bossId !== 'crucible') {
       callbacks.onBossHazardPulse?.(e.x, e.y);
     }
     return true;
@@ -1169,6 +1370,233 @@ function updateNamelessAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   }
 }
 
+function spawnCrucibleMagmaLanes(
+  phase: number,
+  vertical: boolean,
+  ctx: EnemyAIFrameContext
+): void {
+  const { callbacks, nextZoneId } = ctx;
+  const wt = WORLD.WALL_THICKNESS;
+  const laneCount = phase >= 3 ? 3 : 2;
+  const armDelay = 1.05;
+  const duration = 3.65;
+
+  if (vertical) {
+    const laneW = laneCount === 3 ? 88 : 96;
+    const xCoords = laneCount === 3 ? [180, 496, 812] : [220, 764];
+    for (let i = 0; i < xCoords.length; i++) {
+      callbacks.spawnCombatZone?.({
+        id: nextZoneId(),
+        kind: 'magma_lane',
+        x: xCoords[i],
+        y: wt,
+        w: laneW,
+        h: WORLD.ROOM_HEIGHT - wt * 2,
+        radius: laneW * 0.5,
+        orientation: 'vertical',
+        timer: duration,
+        maxTimer: duration,
+        armDelay,
+        damage: 1,
+        color: COLORS.FORJADOR,
+        hitPlayerCooldown: 0,
+      });
+    }
+  } else {
+    const laneH = laneCount === 3 ? 72 : 84;
+    const yCoords = laneCount === 3 ? [92, 294, 496] : [135, 441];
+    for (let i = 0; i < yCoords.length; i++) {
+      callbacks.spawnCombatZone?.({
+        id: nextZoneId(),
+        kind: 'magma_lane',
+        x: wt,
+        y: yCoords[i],
+        w: WORLD.ROOM_WIDTH - wt * 2,
+        h: laneH,
+        radius: laneH * 0.5,
+        orientation: 'horizontal',
+        timer: duration,
+        maxTimer: duration,
+        armDelay,
+        damage: 1,
+        color: COLORS.FORJADOR,
+        hitPlayerCooldown: 0,
+      });
+    }
+  }
+}
+
+function updateCrucibleAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
+  const { enemies, obstacles, dt, dirToPlayerX, dirToPlayerY, angleToPlayer, callbacks, nextZoneId } = ctx;
+  const gateTriggered = advanceBossPhaseGates(e, 'crucible', 12, 5.8, callbacks, dt);
+  if (gateTriggered) {
+    e.telegraphTimer = 0;
+    e.bossPatternStep = 0;
+    e.attackCooldown = 0.45;
+  }
+
+  const currentPhase = e.bossPhase ?? 1;
+  e.aimAngle = angleToPlayer;
+  e.angle = angleToPlayer;
+
+  if (e.attackCooldown > 0) {
+    e.attackCooldown -= dt;
+  }
+
+  // Slow inexorable repositioning toward mid-arena or player
+  if (e.telegraphTimer <= 0) {
+    const moveFactor = e.bossPattern === 'spiral' ? 0.52 : 0.72;
+    const steered = ctx.steerAround(
+      e,
+      dirToPlayerX * e.speed * moveFactor,
+      dirToPlayerY * e.speed * moveFactor,
+      obstacles,
+      dt
+    );
+    e.vx += (steered.vx - e.vx) * Math.min(1, 4.2 * dt);
+    e.vy += (steered.vy - e.vy) * Math.min(1, 4.2 * dt);
+  } else {
+    e.vx *= Math.exp(-8 * dt);
+    e.vy *= Math.exp(-8 * dt);
+  }
+
+  // 1) Martillazo sísmico: expanding shockwave ring with clear dash window
+  if (e.bossPattern === 'charge') {
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      if (e.telegraphTimer <= 0) {
+        callbacks.onBossChargeImpact(e.x, e.y);
+        callbacks.spawnCombatZone?.({
+          id: nextZoneId(),
+          kind: 'seismic_ring',
+          x: e.x,
+          y: e.y,
+          radius: 44,
+          w: currentPhase >= 3 ? 430 : 350,
+          h: 38,
+          timer: 2.35,
+          maxTimer: 2.35,
+          armDelay: 0.35,
+          damage: 1,
+          color: COLORS.CRUCIBLE,
+          hitPlayerCooldown: 0,
+        });
+        callbacks.particles.burst(e.x, e.y, COLORS.BRASA, 20, 80, 260, 3, 6.5, 0.2, 0.5, 'diamond');
+        e.bossPattern = 'fan_sweep';
+        e.bossPatternStep = (e.bossPatternStep + 1) % 2;
+        e.attackCooldown = 1.05;
+      }
+      return;
+    }
+    if (e.attackCooldown <= 0) {
+      e.telegraphDuration = 0.85;
+      e.telegraphTimer = 0.85;
+      e.telegraphTargetX = e.x;
+      e.telegraphTargetY = e.y;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  // 2) Franjas de magma: 2-3 parallel molten corridors leaving generous safe walkways
+  if (e.bossPattern === 'fan_sweep') {
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      if (e.telegraphTimer <= 0) {
+        const vertical = Math.round(e.bossSpiralAngle) % 2 === 1;
+        e.bossSpiralAngle = (Math.round(e.bossSpiralAngle) + 1) % 2;
+        spawnCrucibleMagmaLanes(currentPhase, vertical, ctx);
+        callbacks.particles.ring(e.x, e.y, COLORS.FORJADOR, e.radius + 18, 0.45);
+        e.bossPattern = 'spiral';
+        e.bossPatternStep = 0;
+        e.attackCooldown = 1.15;
+      }
+      return;
+    }
+    if (e.attackCooldown <= 0) {
+      e.telegraphDuration = 0.72;
+      e.telegraphTimer = 0.72;
+      callbacks.onSniperTelegraph();
+    }
+    return;
+  }
+
+  // 3) Ondas radiales de escoria controladas: spaced slow molten orbs
+  if (e.bossPattern === 'spiral') {
+    if (e.attackCooldown <= 0) {
+      const count = currentPhase >= 3 ? 8 : 6;
+      const spd = 185 + currentPhase * 6;
+      const stepOffset = e.bossPatternStep * (Math.PI / count);
+      for (let i = 0; i < count; i++) {
+        const ang = stepOffset + (i * Math.PI * 2) / count;
+        callbacks.spawnProjectile({
+          fromPlayer: false,
+          x: e.x + Math.cos(ang) * (e.radius + 6),
+          y: e.y + Math.sin(ang) * (e.radius + 6),
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          radius: 6,
+          damage: 1,
+          color: COLORS.PIROCLASTO,
+          bouncesLeft: 0,
+          pierceLeft: 0,
+          homingStrength: 0,
+          life: 3.2,
+          maxLife: 3.2,
+          trailX: e.x,
+          trailY: e.y,
+        });
+      }
+      callbacks.particles.ring(e.x, e.y, COLORS.CRUCIBLE, e.radius + 10, 0.36);
+      e.bossPatternStep++;
+      if (e.bossPatternStep >= 2) {
+        e.bossPattern = currentPhase >= 2 ? 'summon' : 'charge';
+        e.bossPatternStep = 0;
+        e.attackCooldown = 0.95;
+      } else {
+        e.attackCooldown = 1.25;
+      }
+    }
+    return;
+  }
+
+  // 4) Invocación puntual de brasa con tope estricto (1 en P1-P2, 2 en P3-P4)
+  if (e.bossPattern === 'summon') {
+    const aliveBrasas = enemies.filter((en) => !en.dying && en.kind === 'brasa').length;
+    const cap = currentPhase >= 3 ? 2 : 1;
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      if (e.telegraphTimer <= 0) {
+        const toSpawn = Math.max(0, cap - aliveBrasas);
+        for (let i = 0; i < toSpawn; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          const spot = ctx.findMinionSpot(
+            e.x + side * 110,
+            e.y + 44,
+            18,
+            obstacles
+          );
+          callbacks.spawnMinion('brasa', spot.x, spot.y);
+          callbacks.particles.ring(spot.x, spot.y, COLORS.BRASA, 22, 0.4);
+        }
+        e.bossPattern = 'charge';
+        e.attackCooldown = 1.05;
+      }
+      return;
+    }
+    if (aliveBrasas >= cap) {
+      e.bossPattern = 'charge';
+      e.attackCooldown = 0.55;
+      return;
+    }
+    if (e.attackCooldown <= 0) {
+      e.telegraphDuration = 0.7;
+      e.telegraphTimer = 0.7;
+      callbacks.onSniperTelegraph();
+    }
+  }
+}
+
 export function updateFloorBossAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   if (e.bossId === 'ibera_lord') {
     updateIberaLordAI(e, ctx);
@@ -1176,5 +1604,9 @@ export function updateFloorBossAI(e: EnemyEntity, ctx: EnemyAIFrameContext): voi
   }
   if (e.bossId === 'nameless') {
     updateNamelessAI(e, ctx);
+    return;
+  }
+  if (e.bossId === 'crucible') {
+    updateCrucibleAI(e, ctx);
   }
 }

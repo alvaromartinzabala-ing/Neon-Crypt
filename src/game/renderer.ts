@@ -1832,11 +1832,16 @@ function drawCombatZones(
       continue;
     }
 
-    if (z.kind === 'mortar_strike' || z.kind === 'explosive_elite') {
+    if (z.kind === 'mortar_strike' || z.kind === 'explosive_elite' || z.kind === 'ember_nova') {
       if (z.armDelay > 0) {
         const totalArm = Math.max(0.1, z.maxTimer - 0.2);
         const progress = Math.min(1, Math.max(0, 1 - z.armDelay / totalArm));
-        ctx.fillStyle = z.kind === 'explosive_elite' ? 'rgba(249, 115, 22, 0.18)' : 'rgba(251, 146, 60, 0.18)';
+        ctx.fillStyle =
+          z.kind === 'ember_nova'
+            ? 'rgba(251, 191, 36, 0.2)'
+            : z.kind === 'explosive_elite'
+              ? 'rgba(249, 115, 22, 0.18)'
+              : 'rgba(251, 146, 60, 0.18)';
         ctx.beginPath();
         ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
         ctx.fill();
@@ -1849,7 +1854,12 @@ function drawCombatZones(
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = z.kind === 'explosive_elite' ? 'rgba(249, 115, 22, 0.32)' : 'rgba(251, 146, 60, 0.3)';
+        ctx.fillStyle =
+          z.kind === 'ember_nova'
+            ? 'rgba(249, 115, 22, 0.36)'
+            : z.kind === 'explosive_elite'
+              ? 'rgba(249, 115, 22, 0.32)'
+              : 'rgba(251, 146, 60, 0.3)';
         ctx.beginPath();
         ctx.arc(z.x, z.y, z.radius * progress, 0, Math.PI * 2);
         ctx.fill();
@@ -1888,6 +1898,101 @@ function drawCombatZones(
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
+      continue;
+    }
+
+    if (z.kind === 'magma_pool') {
+      if (z.armDelay > 0) {
+        const progress = Math.min(1, Math.max(0, 1 - z.armDelay / 0.85));
+        ctx.fillStyle = 'rgba(234, 88, 12, 0.16)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius * progress, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const fade = Math.min(1, z.timer / 0.5);
+        const pulse = 0.85 + Math.sin(time * 9 + z.x) * 0.15;
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(154, 52, 18, 0.65)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.55)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius * 0.72 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
+
+    if (z.kind === 'magma_lane') {
+      const w = z.w ?? 0;
+      const h = z.h ?? 0;
+      if (w <= 0 || h <= 0) continue;
+      if (z.armDelay > 0) {
+        const pulse = 0.25 + Math.abs(Math.sin(time * 11)) * 0.4;
+        ctx.fillStyle = `rgba(249, 115, 22, ${pulse * 0.34})`;
+        ctx.fillRect(z.x, z.y, w, h);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([10, 7]);
+        ctx.strokeRect(z.x + 1, z.y + 1, w - 2, h - 2);
+        ctx.setLineDash([]);
+      } else {
+        const fade = Math.min(1, z.timer / 0.45);
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(154, 52, 18, 0.62)';
+        ctx.fillRect(z.x, z.y, w, h);
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.56)';
+        ctx.fillRect(z.x + 6, z.y + 6, Math.max(0, w - 12), Math.max(0, h - 12));
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(z.x + 1, z.y + 1, w - 2, h - 2);
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
+
+    if (z.kind === 'seismic_ring') {
+      const band = z.h ?? 38;
+      if (z.armDelay > 0) {
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius + 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(249, 115, 22, 0.48)';
+        ctx.lineWidth = band;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       continue;
     }
 
@@ -2099,23 +2204,36 @@ function drawEnemies(
         ctx.stroke();
         ctx.restore();
       } else if (e.kind === 'boss' && e.bossPattern === 'charge') {
-        const len = 950;
-        ctx.save();
-        ctx.strokeStyle = COLORS.BOSS_ACCENT;
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
-        ctx.translate(e.x, e.y);
-        ctx.rotate(e.aimAngle);
-        ctx.fillRect(0, -e.radius * 0.72, len, e.radius * 1.44);
-        ctx.globalAlpha = 0.45 + progress * 0.5;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([12, 8]);
-        ctx.beginPath();
-        ctx.moveTo(0, -e.radius * 0.72);
-        ctx.lineTo(len, -e.radius * 0.72);
-        ctx.moveTo(0, e.radius * 0.72);
-        ctx.lineTo(len, e.radius * 0.72);
-        ctx.stroke();
-        ctx.restore();
+        if (e.bossId === 'crucible') {
+          ctx.save();
+          ctx.strokeStyle = COLORS.CRUCIBLE;
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+          ctx.globalAlpha = 0.45 + progress * 0.5;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.radius + 26 + progress * 24, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          const len = 950;
+          ctx.save();
+          ctx.strokeStyle = COLORS.BOSS_ACCENT;
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+          ctx.translate(e.x, e.y);
+          ctx.rotate(e.aimAngle);
+          ctx.fillRect(0, -e.radius * 0.72, len, e.radius * 1.44);
+          ctx.globalAlpha = 0.45 + progress * 0.5;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([12, 8]);
+          ctx.beginPath();
+          ctx.moveTo(0, -e.radius * 0.72);
+          ctx.lineTo(len, -e.radius * 0.72);
+          ctx.moveTo(0, e.radius * 0.72);
+          ctx.lineTo(len, e.radius * 0.72);
+          ctx.stroke();
+          ctx.restore();
+        }
       } else if (e.kind === 'boss' && e.bossPattern === 'summon') {
         ctx.save();
         ctx.lineWidth = 2;
@@ -2167,6 +2285,17 @@ function drawEnemies(
             ctx.arc(e.x, e.y, e.radius + 14 + (1 - progress) * 20, 0, Math.PI * 2);
             ctx.stroke();
           }
+        } else if (e.bossId === 'crucible') {
+          ctx.strokeStyle = COLORS.BRASA;
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+          for (const side of [-1, 1]) {
+            const sx = Math.max(70, Math.min(WORLD.ROOM_WIDTH - 70, e.x + side * 110));
+            const sy = Math.max(70, Math.min(WORLD.ROOM_HEIGHT - 70, e.y + 44));
+            ctx.beginPath();
+            ctx.arc(sx, sy, 22 * (1 - progress * 0.35), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         } else {
           ctx.strokeStyle = COLORS.RUSHER;
           ctx.beginPath();
@@ -2176,7 +2305,18 @@ function drawEnemies(
         }
         ctx.restore();
       } else if (e.kind === 'boss' && e.bossPattern === 'fan_sweep') {
-        if (e.bossId === 'nameless') {
+        if (e.bossId === 'crucible') {
+          ctx.save();
+          ctx.strokeStyle = COLORS.FORJADOR;
+          ctx.globalAlpha = 0.4 + progress * 0.5;
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([9, 6]);
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.radius + 16 + progress * 14, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        } else if (e.bossId === 'nameless') {
           const tx = e.telegraphTargetX ?? e.x;
           const ty = e.telegraphTargetY ?? e.y;
           ctx.save();
@@ -2305,6 +2445,38 @@ function drawEnemies(
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(e.x, e.y, e.radius + 16 + (1 - progress) * 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (
+        e.kind === 'forjador' &&
+        e.telegraphTargetX !== undefined &&
+        e.telegraphTargetY !== undefined
+      ) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.FORJADOR;
+        ctx.fillStyle = 'rgba(234, 88, 12, 0.16)';
+        ctx.globalAlpha = 0.4 + progress * 0.5;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(e.telegraphTargetX, e.telegraphTargetY, 68 * (0.45 + progress * 0.55), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (e.kind === 'piroclasto') {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(e.aimAngle);
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+        ctx.strokeStyle = COLORS.PIROCLASTO;
+        ctx.globalAlpha = 0.35 + progress * 0.55;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 185, -0.31, 0.31);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
         ctx.restore();
       } else if (e.kind === 'eco') {
@@ -2437,6 +2609,15 @@ function drawEnemyBody(
       case 'sombra':
         drawScaleMult = 3.0;
         break;
+      case 'forjador':
+        drawScaleMult = 3.25;
+        break;
+      case 'piroclasto':
+        drawScaleMult = 3.15;
+        break;
+      case 'brasa':
+        drawScaleMult = 3.2;
+        break;
       default:
         drawScaleMult = 3.1;
         break;
@@ -2558,7 +2739,10 @@ function drawEnemyBody(
   }
 
   // Boss sprites combined with phase-driven articulated moving parts
-  const bossKey = e.bossId === 'ibera_lord' || e.bossId === 'nameless' ? e.bossId : 'warden';
+  const bossKey =
+    e.bossId === 'ibera_lord' || e.bossId === 'nameless' || e.bossId === 'crucible'
+      ? e.bossId
+      : 'warden';
   const bossSpec = getSpriteSpec(bossKey);
   const bossFrame = getAnimationFrameIndex(time, bossSpec.fps, bossSpec.frameCount);
   const bossSprite = getSpriteFrameAsset(bossKey, bossFrame);
@@ -2679,6 +2863,61 @@ function drawEnemyBody(
       drawPolygon(ctx, ox, oy, 6.2, 4, orbAng * 1.4);
       ctx.fill();
       ctx.stroke();
+    }
+  } else if (bossKey === 'crucible') {
+    const primary = phase >= 4 ? '#ef4444' : COLORS.CRUCIBLE;
+    const secondary = '#fb923c';
+    const pulse = 1 + Math.sin(time * (4.2 + phase * 1.4)) * 0.03;
+    const drawSize = e.radius * 2.7;
+    const plateSlide = Math.min(14, (phase - 1) * 4.5);
+    ctx.scale(pulse, pulse);
+
+    // Furnace heat ring behind boss scaling with phase
+    ctx.save();
+    ctx.strokeStyle = primary;
+    ctx.globalAlpha = 0.28 + phase * 0.08;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, e.radius + 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    if (bossSprite) {
+      drawSpriteAsset(ctx, bossSprite, 0, 0, drawSize, drawSize, {
+        flipX: bossFlipX,
+        flash,
+      });
+    } else {
+      ctx.fillStyle = flash ? '#ffffff' : '#3b1d14';
+      ctx.strokeStyle = flash ? '#ffffff' : primary;
+      ctx.lineWidth = 3.8;
+      drawPolygon(ctx, 0, 0, e.radius, 8, e.angle);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Articulated blast-gate shoulder plates sliding open as phase rises
+    for (const side of [-1, 1]) {
+      const ox = side * (e.radius * 0.72 + plateSlide);
+      ctx.fillStyle = flash ? '#ffffff' : '#334155';
+      ctx.strokeStyle = flash ? '#ffffff' : secondary;
+      ctx.lineWidth = 2;
+      ctx.fillRect(ox - 8, -18, 16, 36);
+      ctx.strokeRect(ox - 8, -18, 16, 36);
+      ctx.fillStyle = phase >= 3 ? '#fef08a' : '#fb923c';
+      ctx.fillRect(ox - 4, -10, 8, 20);
+    }
+
+    // Orbiting slag embers
+    const emberCount = phase >= 3 ? 4 : 2;
+    for (let s = 0; s < emberCount; s++) {
+      const ang = time * (1.6 + phase * 0.25) + (s * Math.PI * 2) / emberCount;
+      const ex = Math.cos(ang) * (e.radius + 18);
+      const ey = Math.sin(ang) * (e.radius + 18);
+      ctx.fillStyle = s % 2 === 0 ? '#fef08a' : secondary;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 4.6, 0, Math.PI * 2);
+      ctx.fill();
     }
   } else {
     // Warden: obsidian citadel guardian with articulated side cannon pods & enraged plates
@@ -3189,8 +3428,10 @@ export function renderGameFrame(
             ? '#22d3ee'
             : e.bossId === 'nameless'
               ? '#d946ef'
-              : '#fb7185';
-        lightBuffer.addLight(e.x, e.y, 160, bCol, 0.55, lightCfg);
+              : e.bossId === 'crucible'
+                ? '#fb923c'
+                : '#fb7185';
+        lightBuffer.addLight(e.x, e.y, e.bossId === 'crucible' ? 175 : 160, bCol, 0.55, lightCfg);
       }
     }
 

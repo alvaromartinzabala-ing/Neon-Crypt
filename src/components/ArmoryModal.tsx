@@ -33,6 +33,9 @@ const ENEMY_ACCENT_COLORS: Record<EnemyKind, string> = {
   sombra: '#a855f7',
   devorador: '#ec4899',
   eco: '#2dd4bf',
+  forjador: '#ea580c',
+  piroclasto: '#f97316',
+  brasa: '#fbbf24',
   boss: '#facc15',       // amber-400
 };
 
@@ -40,6 +43,7 @@ const BOSS_ACCENT_COLORS: Record<BossId, string> = {
   warden: '#facc15',
   ibera_lord: '#06b6d4',
   nameless: '#e879f9',
+  crucible: '#f59e0b',
 };
 
 export function ArmoryModal({
@@ -402,7 +406,11 @@ export function ArmoryModal({
                         )}
                         {entry.scalesWithFloor && (
                           <span className="text-slate-500">
-                            {entry.floor === 1 ? t.scalesFloor1Note : t.scalesFloor2Note}
+                            {entry.floor === 1
+                              ? t.scalesFloor1Note
+                              : entry.floor === 2
+                                ? t.scalesFloor2Note
+                                : t.scalesFloor3Note}
                           </span>
                         )}
                       </div>

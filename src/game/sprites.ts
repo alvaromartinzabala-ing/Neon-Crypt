@@ -37,9 +37,17 @@ export const ALL_SPRITE_ENEMY_KINDS: readonly Exclude<EnemyKind, 'boss'>[] = [
   'sombra',
   'devorador',
   'eco',
+  'forjador',
+  'piroclasto',
+  'brasa',
 ];
 
-export const ALL_SPRITE_BOSS_IDS: readonly BossId[] = ['warden', 'ibera_lord', 'nameless'];
+export const ALL_SPRITE_BOSS_IDS: readonly BossId[] = [
+  'warden',
+  'ibera_lord',
+  'nameless',
+  'crucible',
+];
 
 export const ALL_SPRITE_WEAPON_IDS: readonly WeaponId[] = ['pulse'];
 
@@ -67,9 +75,13 @@ const SPRITE_SPECS: Record<SpriteEntityKey, SpriteSpec> = {
   sombra: { key: 'sombra', width: 68, height: 68, frameCount: 3, fps: 7 },
   devorador: { key: 'devorador', width: 80, height: 80, frameCount: 3, fps: 6 },
   eco: { key: 'eco', width: 72, height: 72, frameCount: 2, fps: 5 },
+  forjador: { key: 'forjador', width: 80, height: 80, frameCount: 2, fps: 3.2 },
+  piroclasto: { key: 'piroclasto', width: 72, height: 72, frameCount: 2, fps: 4.8 },
+  brasa: { key: 'brasa', width: 64, height: 64, frameCount: 3, fps: 11 },
   warden: { key: 'warden', width: 128, height: 128, frameCount: 2, fps: 3.2 },
   ibera_lord: { key: 'ibera_lord', width: 132, height: 132, frameCount: 2, fps: 4 },
   nameless: { key: 'nameless', width: 136, height: 136, frameCount: 2, fps: 3.6 },
+  crucible: { key: 'crucible', width: 140, height: 140, frameCount: 2, fps: 3.4 },
   'weapon:pulse': { key: 'weapon:pulse', width: 64, height: 32, frameCount: 1, fps: 1 },
   'relic:healing_potion': { key: 'relic:healing_potion', width: 48, height: 48, frameCount: 1, fps: 1 },
   'relic:aegis_core': { key: 'relic:aegis_core', width: 48, height: 48, frameCount: 1, fps: 1 },
@@ -911,6 +923,115 @@ function bakeCommonEnemy(
     e.beginPath();
     e.arc(cx, cy, 4.2, 0, Math.PI * 2);
     e.fill();
+  } else if (kind === 'forjador') {
+    // Heavy foundry smith automaton with slag pauldrons & glowing magma hammer
+    const heave = frame === 1 ? -2 : 1;
+    const grad = b.createLinearGradient(cx - 22, cy - 22, cx + 22, cy + 22);
+    grad.addColorStop(0, '#573022');
+    grad.addColorStop(0.55, '#3b1f16');
+    grad.addColorStop(1, '#1a0e0a');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx - 18, cy - 18 + heave],
+      [cx + 18, cy - 18 + heave],
+      [cx + 26, cy - 2],
+      [cx + 20, cy + 20],
+      [cx - 20, cy + 20],
+      [cx - 26, cy - 2],
+    ]);
+    b.fill();
+    b.stroke();
+
+    // Heavy iron forge hammer on right arm
+    b.fillStyle = '#475569';
+    b.fillRect(cx + 16, cy - 20 + heave, 8, 28);
+    b.strokeRect(cx + 16, cy - 20 + heave, 8, 28);
+    b.fillStyle = '#334155';
+    b.fillRect(cx + 10, cy - 24 + heave, 20, 12);
+    b.strokeRect(cx + 10, cy - 24 + heave, 20, 12);
+
+    // Molten anvil chest grate
+    e.fillStyle = '#ea580c';
+    b.fillStyle = '#1c0f0a';
+    b.fillRect(cx - 10, cy - 8, 20, 16);
+    e.fillRect(cx - 8, cy - 5, 16, 3.5);
+    e.fillRect(cx - 8, cy + 1.5, 16, 3.5);
+    e.fillStyle = '#fbbf24';
+    e.fillRect(cx - 5, cy - 14 + heave, 10, 3);
+    e.fillRect(cx + 12, cy - 21 + heave, 16, 6);
+  } else if (kind === 'piroclasto') {
+    // Armored pyromancer with dual pressurized fuel tanks & plasma nozzle
+    const pulse = frame === 1 ? 1.5 : -0.5;
+    b.fillStyle = '#2b1915';
+    b.fillRect(cx - 18, cy - 12, 9, 24);
+    b.strokeRect(cx - 18, cy - 12, 9, 24);
+    b.fillRect(cx + 9, cy - 12, 9, 24);
+    b.strokeRect(cx + 9, cy - 12, 9, 24);
+
+    const grad = b.createRadialGradient(cx, cy - 4, 2, cx, cy, 18);
+    grad.addColorStop(0, '#7c2d12');
+    grad.addColorStop(0.6, '#431407');
+    grad.addColorStop(1, '#1c0d08');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx, cy - 18],
+      [cx + 14, cy - 6],
+      [cx + 12, cy + 14],
+      [cx - 12, cy + 14],
+      [cx - 14, cy - 6],
+    ]);
+    b.fill();
+    b.stroke();
+
+    // Forward flame nozzle
+    b.fillStyle = '#475569';
+    b.fillRect(cx - 5, cy + 10, 10, 11);
+    b.strokeRect(cx - 5, cy + 10, 10, 11);
+
+    e.fillStyle = '#f97316';
+    e.fillRect(cx - 15, cy - 8, 3, 16);
+    e.fillRect(cx + 12, cy - 8, 3, 16);
+    e.fillStyle = '#fbbf24';
+    e.beginPath();
+    e.arc(cx, cy - 4, 6 + pulse * 0.5, 0, Math.PI * 2);
+    e.fill();
+    e.fillStyle = '#fef3c7';
+    e.beginPath();
+    e.arc(cx, cy + 21, 3 + pulse * 0.4, 0, Math.PI * 2);
+    e.fill();
+  } else if (kind === 'brasa') {
+    // Agile jagged ember shard with trailing flame sparks
+    const flicker = frame === 1 ? 3 : frame === 2 ? -2 : 0;
+    const grad = b.createRadialGradient(cx, cy, 2, cx, cy, 18);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(0.55, '#f97316');
+    grad.addColorStop(1, '#9a3412');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx, cy - 17 - flicker * 0.5],
+      [cx + 10, cy - 6],
+      [cx + 16, cy + 3],
+      [cx + 7, cy + 14],
+      [cx, cy + 9 + flicker * 0.5],
+      [cx - 7, cy + 14],
+      [cx - 16, cy + 3],
+      [cx - 10, cy - 6],
+    ]);
+    b.fill();
+    b.stroke();
+
+    e.fillStyle = '#fde047';
+    poly(e, [
+      [cx, cy - 12],
+      [cx + 7, cy + 1],
+      [cx, cy + 8],
+      [cx - 7, cy + 1],
+    ]);
+    e.fill();
+    e.fillStyle = '#fffbeb';
+    e.beginPath();
+    e.arc(cx, cy - 1, 3.2, 0, Math.PI * 2);
+    e.fill();
   } else {
     // eco: fractured crystal construct with orbiting shard fragments
     const split = frame === 1 ? 3 : 0;
@@ -1098,7 +1219,7 @@ function bakeBoss(
     e.beginPath();
     e.arc(cx, cy - 2, 7.5, 0, Math.PI * 2);
     e.fill();
-  } else {
+  } else if (bossId === 'nameless') {
     // Nameless: astral/abyssal monolith with crowned spectral torso & eye fissure
     const sway = frame === 1 ? 3 : -2;
     const grad = b.createLinearGradient(cx, cy - 54, cx, cy + 54);
@@ -1162,6 +1283,63 @@ function bakeBoss(
     e.beginPath();
     e.arc(cx, cy - 4, 2.5, 0, Math.PI * 2);
     e.fill();
+  } else if (bossId === 'crucible') {
+    // The Crucible: colossal blast-furnace juggernaut with smokestacks & molten heart grate
+    const heave = frame === 1 ? -2 : 2;
+    const grad = b.createRadialGradient(cx, cy - 8, 10, cx, cy, 56);
+    grad.addColorStop(0, '#7c2d12');
+    grad.addColorStop(0.55, '#3b1d14');
+    grad.addColorStop(1, '#140b09');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx - 32, cy - 46 + heave],
+      [cx + 32, cy - 46 + heave],
+      [cx + 50, cy - 22],
+      [cx + 52, cy + 18],
+      [cx + 34, cy + 48 - heave],
+      [cx - 34, cy + 48 - heave],
+      [cx - 52, cy + 18],
+      [cx - 50, cy - 22],
+    ]);
+    b.fill();
+    b.stroke();
+
+    // Twin upper exhaust smokestacks
+    b.fillStyle = '#291813';
+    b.fillRect(cx - 42, cy - 58 + heave, 16, 22);
+    b.strokeRect(cx - 42, cy - 58 + heave, 16, 22);
+    b.fillRect(cx + 26, cy - 58 + heave, 16, 22);
+    b.strokeRect(cx + 26, cy - 58 + heave, 16, 22);
+
+    // Reinforced shoulder plates
+    b.fillStyle = '#475569';
+    b.fillRect(cx - 58, cy - 20, 18, 42);
+    b.strokeRect(cx - 58, cy - 20, 18, 42);
+    b.fillRect(cx + 40, cy - 20, 18, 42);
+    b.strokeRect(cx + 40, cy - 20, 18, 42);
+
+    // Furnace mouth / core grate
+    b.fillStyle = '#0c0705';
+    b.fillRect(cx - 24, cy - 16, 48, 36);
+    e.fillStyle = '#ea580c';
+    e.fillRect(cx - 20, cy - 12, 40, 28);
+    e.fillStyle = '#fbbf24';
+    e.fillRect(cx - 16, cy - 8, 32, 16);
+    b.fillStyle = '#1f1411';
+    for (let gx = cx - 12; gx <= cx + 12; gx += 8) {
+      b.fillRect(gx - 2, cy - 16, 4, 36);
+    }
+
+    // Glowing furnace exhaust cores & visor slits
+    e.fillStyle = '#fb923c';
+    e.fillRect(cx - 39, cy - 56 + heave, 10, 4);
+    e.fillRect(cx + 29, cy - 56 + heave, 10, 4);
+    e.fillStyle = '#fef08a';
+    e.fillRect(cx - 20, cy - 32 + heave, 14, 5);
+    e.fillRect(cx + 6, cy - 32 + heave, 14, 5);
+    e.beginPath();
+    e.arc(cx, cy, 7 + Math.abs(heave) * 0.5, 0, Math.PI * 2);
+    e.fill();
   }
 }
 
@@ -1195,7 +1373,12 @@ export function getSpriteFrameAsset(
     bakeWeapon(bctx, ectx, key.slice(7) as WeaponId, spec.width, spec.height);
   } else if (key.startsWith('relic:')) {
     bakeRelic(bctx, ectx, key.slice(6) as OffhandRelicId, cx, cy);
-  } else if (key === 'warden' || key === 'ibera_lord' || key === 'nameless') {
+  } else if (
+    key === 'warden' ||
+    key === 'ibera_lord' ||
+    key === 'nameless' ||
+    key === 'crucible'
+  ) {
     bakeBoss(bctx, ectx, key, cx, cy, safeFrame);
   } else {
     bakeCommonEnemy(bctx, ectx, key as Exclude<EnemyKind, 'boss'>, cx, cy, safeFrame);

@@ -292,9 +292,13 @@ export function destroyObstacle(
           ? missingHp
             ? 0.1
             : 0.04
-          : missingHp
-            ? 0.05
-            : 0.02;
+          : floorNum === 4
+            ? missingHp
+              ? 0.04
+              : 0.02
+            : missingHp
+              ? 0.05
+              : 0.02;
     const roll = Math.random();
     if (roll < heartChance) {
       ctx.spawnPickup('half_heart', ox, oy, 1, false);
@@ -630,6 +634,22 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
     ctx.clearCombatZonesByKind?.('vortex_pull');
   }
 
+  if (e.kind === 'brasa' && ctx.spawnCombatZone) {
+    ctx.spawnCombatZone({
+      id: ctx.nextZoneId ? ctx.nextZoneId() : `brasa-nova-${e.id}`,
+      kind: 'ember_nova',
+      x: e.x,
+      y: e.y,
+      radius: 96,
+      timer: 0.85,
+      maxTimer: 0.85,
+      armDelay: 0.65,
+      damage: 1,
+      color: COLORS.BRASA,
+      hitPlayerCooldown: 0,
+    });
+  }
+
   if (e.eliteModifier === 'explosive' && ctx.spawnCombatZone) {
     ctx.spawnCombatZone({
       id: ctx.nextZoneId ? ctx.nextZoneId() : `elite-exp-${e.id}`,
@@ -717,7 +737,13 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
                             ? COLORS.DEVORADOR
                             : e.kind === 'eco'
                               ? COLORS.ECO
-                              : COLORS.BOSS;
+                              : e.kind === 'forjador'
+                                ? COLORS.FORJADOR
+                                : e.kind === 'piroclasto'
+                                  ? COLORS.PIROCLASTO
+                                  : e.kind === 'brasa'
+                                    ? COLORS.BRASA
+                                    : COLORS.BOSS;
 
   if (e.kind === 'boss') {
     for (let i = 0; i < ctx.enemies.length; i++) {

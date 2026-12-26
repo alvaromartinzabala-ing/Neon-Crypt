@@ -605,6 +605,31 @@ export function createEnemy(
       base.attackCooldown = isEchoSplit ? 1.1 : 1.55;
       base.telegraphDuration = isEchoSplit ? 0.36 : 0.45;
       break;
+    case 'forjador':
+      base.radius = 23;
+      base.hp = 150;
+      base.maxHp = 150;
+      base.speed = 88;
+      base.attackCooldown = 1.85 + Math.random() * 0.45;
+      base.telegraphDuration = 0.45;
+      break;
+    case 'piroclasto':
+      base.radius = 19;
+      base.hp = 135;
+      base.maxHp = 135;
+      base.speed = 112;
+      base.attackCooldown = 1.55 + Math.random() * 0.4;
+      base.telegraphDuration = 0.65;
+      break;
+    case 'brasa':
+      base.radius = 15;
+      base.hp = 120;
+      base.maxHp = 120;
+      base.speed = 168;
+      base.stateTimer = 0;
+      base.attackCooldown = 1.15 + Math.random() * 0.35;
+      base.telegraphDuration = 0.35;
+      break;
     case 'boss':
       if (floorNumber === 2) {
         base.bossId = 'ibera_lord';
@@ -635,6 +660,21 @@ export function createEnemy(
         base.bossGateIndex = 0;
         base.bossGateHpFloor = Math.round((3600 * 11) / 12);
         base.bossClones = [];
+      } else if (floorNumber === 4) {
+        base.bossId = 'crucible';
+        base.radius = 52;
+        base.hp = 4600;
+        base.maxHp = 4600;
+        base.speed = 98;
+        base.attackCooldown = 0.85;
+        base.telegraphDuration = 0.78;
+        base.deathDuration = 0.95;
+        base.bossPhase = 1;
+        base.bossMaxPhases = 4;
+        base.bossInvulnTimer = 2.0;
+        base.bossGateIndex = 0;
+        base.bossGateHpFloor = Math.round((4600 * 11) / 12);
+        base.bossPattern = 'charge';
       } else {
         base.bossId = 'warden';
         base.radius = 44;
@@ -658,6 +698,9 @@ export function createEnemy(
   } else if (floorNumber === 3) {
     hpMult = kind === 'boss' ? 1 : 2.8;
     speedMult = 1.14;
+  } else if (floorNumber === 4) {
+    hpMult = kind === 'boss' ? 1 : 3.4;
+    speedMult = 1.19;
   }
 
   base.maxHp = Math.round(base.maxHp * hpMult);
@@ -711,9 +754,13 @@ const BESTIARY_SPECS: ReadonlyArray<{ kind: EnemyKind; bossId?: BossId; floor: F
   { kind: 'sombra', floor: 3 },
   { kind: 'devorador', floor: 3 },
   { kind: 'eco', floor: 3 },
+  { kind: 'forjador', floor: 4 },
+  { kind: 'piroclasto', floor: 4 },
+  { kind: 'brasa', floor: 4 },
   { kind: 'boss', bossId: 'warden', floor: 1 },
   { kind: 'boss', bossId: 'ibera_lord', floor: 2 },
   { kind: 'boss', bossId: 'nameless', floor: 3 },
+  { kind: 'boss', bossId: 'crucible', floor: 4 },
 ];
 
 /** Derived from live `createEnemy` factory values so card stats never drift from gameplay constants. */
@@ -731,7 +778,7 @@ export const BESTIARY_ENTRIES: readonly BestiaryEntry[] = BESTIARY_SPECS.map((sp
     hp: sample.maxHp,
     damage: 1,
     isBoss: spec.kind === 'boss',
-    scalesWithFloor: spec.kind !== 'boss' && spec.floor < 3,
+    scalesWithFloor: spec.kind !== 'boss' && spec.floor < 4,
     ecoSplitHp,
   };
 });
@@ -743,12 +790,16 @@ export function createBestiaryPreviewEntity(kind: EnemyKind, bossId?: BossId): E
         ? 2
         : bossId === 'nameless'
           ? 3
-          : 1
+          : bossId === 'crucible'
+            ? 4
+            : 1
       : kind === 'chispa' || kind === 'artillero' || kind === 'blindado'
         ? 2
         : kind === 'sombra' || kind === 'devorador' || kind === 'eco'
           ? 3
-          : 1;
+          : kind === 'forjador' || kind === 'piroclasto' || kind === 'brasa'
+            ? 4
+            : 1;
   const entity = createEnemy(0, kind, 0, 0, floor);
   entity.bossInvulnTimer = 0;
   return entity;
@@ -1054,6 +1105,7 @@ function getEnemyRange(kind: EnemyKind): { min: number; max: number } {
     case 'rusher':
     case 'chispa':
     case 'sombra':
+    case 'brasa':
       return { min: 0, max: 120 };
     case 'artillero':
       return { min: 210, max: 390 };
@@ -1063,6 +1115,10 @@ function getEnemyRange(kind: EnemyKind): { min: number; max: number } {
       return { min: 130, max: 240 };
     case 'eco':
       return { min: 145, max: 265 };
+    case 'forjador':
+      return { min: 165, max: 290 };
+    case 'piroclasto':
+      return { min: 95, max: 185 };
     case 'boss':
       return { min: 160, max: 320 };
   }
@@ -1127,7 +1183,7 @@ export function updateEnemies(
           e.vortexTimer = 0;
           callbacks.clearCombatZonesByKind?.('vortex_pull');
         }
-      } else if (e.bossId === 'ibera_lord' || e.bossId === 'nameless') {
+      } else if (e.bossId === 'ibera_lord' || e.bossId === 'nameless' || e.bossId === 'crucible') {
         tickFloorBossTimers(e, player, callbacks, dt);
       }
     } else {
@@ -1706,7 +1762,10 @@ export function updateEnemies(
         e.kind === 'blindado' ||
         e.kind === 'sombra' ||
         e.kind === 'devorador' ||
-        e.kind === 'eco'
+        e.kind === 'eco' ||
+        e.kind === 'forjador' ||
+        e.kind === 'piroclasto' ||
+        e.kind === 'brasa'
       ) {
         const aiCtx: EnemyAIFrameContext = {
           enemies,
@@ -1730,7 +1789,10 @@ export function updateEnemies(
           nextZoneId: () => `zone-${nextZoneSeq++}`,
         };
         updateFloorEnemyAI(e, aiCtx);
-      } else if (e.kind === 'boss' && (e.bossId === 'ibera_lord' || e.bossId === 'nameless')) {
+      } else if (
+        e.kind === 'boss' &&
+        (e.bossId === 'ibera_lord' || e.bossId === 'nameless' || e.bossId === 'crucible')
+      ) {
         const aiCtx: EnemyAIFrameContext = {
           enemies,
           player,

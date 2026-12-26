@@ -9,7 +9,7 @@ export interface BiomeWallLight {
   color: string;
   radius: number;
   intensity: number;
-  kind: 'torch' | 'conduit' | 'crystal';
+  kind: 'torch' | 'conduit' | 'crystal' | 'vent';
   phase: number;
 }
 
@@ -33,7 +33,7 @@ export interface BiomeTilesetSpec {
   moteColor: string;
   moteAltColor: string;
   moteSpeed: number;
-  wallLightKind: 'torch' | 'conduit' | 'crystal';
+  wallLightKind: 'torch' | 'conduit' | 'crystal' | 'vent';
 }
 
 const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
@@ -103,17 +103,41 @@ const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
     moteSpeed: 14,
     wallLightKind: 'crystal',
   },
+  foundry: {
+    theme: 'foundry',
+    floorBase: '#150d0a',
+    floorAlt: '#1c110d',
+    floorShade: '#0d0806',
+    seamColor: 'rgba(249, 115, 22, 0.2)',
+    wallTop: '#090605',
+    wallFront: '#291813',
+    wallFrontDeep: '#140b09',
+    wallHighlight: 'rgba(251, 146, 60, 0.44)',
+    wallBevel: '#44261c',
+    pillarTop: '#382018',
+    pillarFront: '#1a0f0c',
+    pillarEdge: '#f97316',
+    accent: '#f97316',
+    accentAlt: '#fbbf24',
+    torchColor: '#fb923c',
+    moteColor: '#fbbf24',
+    moteAltColor: '#f97316',
+    moteSpeed: 20,
+    wallLightKind: 'vent',
+  },
 };
 
 export function getBiomeTilesetSpec(input: FloorNumber | FloorTheme): BiomeTilesetSpec {
   if (input === 1 || input === 'crypt') return BIOME_SPECS.crypt;
   if (input === 2 || input === 'reactor') return BIOME_SPECS.reactor;
+  if (input === 4 || input === 'foundry') return BIOME_SPECS.foundry;
   return BIOME_SPECS.void;
 }
 
 export function getThemeForFloor(floorNumber: FloorNumber): FloorTheme {
   if (floorNumber === 2) return 'reactor';
   if (floorNumber === 3) return 'void';
+  if (floorNumber === 4) return 'foundry';
   return 'crypt';
 }
 
@@ -360,6 +384,34 @@ function bakeFloorTiles(
             ctx.fillRect(gx, ty + 8, 3, th - 16);
           }
         }
+      } else if (spec.theme === 'foundry') {
+        // Dark cracked basalt slabs with molten magma fissures & industrial grates
+        ctx.fillStyle = roll < 0.34 ? spec.floorShade : roll < 0.68 ? spec.floorBase : spec.floorAlt;
+        ctx.fillRect(tx + 1, ty + 1, tw - 2, th - 2);
+        ctx.strokeStyle = spec.seamColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
+
+        if ((r === 2 || r === rows - 3) && c >= 2 && c <= cols - 3 && c % 3 === 1) {
+          ctx.fillStyle = '#180904';
+          ctx.fillRect(tx + 6, ty + 8, tw - 12, th - 16);
+          ctx.fillStyle = 'rgba(234, 88, 12, 0.32)';
+          ctx.fillRect(tx + 8, ty + 12, tw - 16, th - 24);
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
+          ctx.fillRect(tx + 8, ty + th / 2 - 2, tw - 16, 4);
+          ctx.fillStyle = '#2c1710';
+          for (let gx = tx + 10; gx < tx + tw - 8; gx += 9) {
+            ctx.fillRect(gx, ty + 8, 3, th - 16);
+          }
+        } else if (roll > 0.78 && quality !== 'low') {
+          ctx.strokeStyle = hexRgba(rng() < 0.6 ? spec.accent : '#ef4444', 0.28);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(tx + 4, ty + th * (0.2 + rng() * 0.6));
+          ctx.lineTo(tx + tw * 0.5, ty + th * 0.5);
+          ctx.lineTo(tx + tw - 4, ty + th * (0.15 + rng() * 0.7));
+          ctx.stroke();
+        }
       } else {
         // Void fractured basalt slabs with glowing magenta/violet fissures
         ctx.fillStyle = roll < 0.3 ? spec.floorShade : roll < 0.65 ? spec.floorBase : spec.floorAlt;
@@ -406,6 +458,29 @@ function bakeFloorTiles(
       ctx.beginPath();
       ctx.moveTo(wt + 12, y);
       ctx.quadraticCurveTo(W / 2, y + (rng() - 0.5) * 60, W - wt - 12, y);
+      ctx.stroke();
+    }
+  } else if (spec.theme === 'foundry') {
+    // Symmetric recessed magma channels framing the foundry floor (low-glare for projectile clarity)
+    const chY1 = wt + 34;
+    const chY2 = H - wt - 44;
+    for (const cy of [chY1, chY2]) {
+      ctx.fillStyle = 'rgba(124, 45, 18, 0.34)';
+      ctx.fillRect(wt + 64, cy, W - (wt + 64) * 2, 10);
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.28)';
+      ctx.fillRect(wt + 70, cy + 2, W - (wt + 70) * 2, 6);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
+      ctx.fillRect(wt + 76, cy + 4, W - (wt + 76) * 2, 2);
+    }
+    if (room.type === 'boss') {
+      ctx.strokeStyle = 'rgba(249, 115, 22, 0.2)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, 148, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, 166, 0, Math.PI * 2);
       ctx.stroke();
     }
   } else if (spec.theme === 'void') {
@@ -504,6 +579,11 @@ function bake25DWalls(
     } else if (spec.theme === 'void') {
       ctx.fillStyle = 'rgba(192, 132, 252, 0.14)';
       ctx.fillRect(x + 20, wt - faceH + 3, 2, faceH - 6);
+    } else if (spec.theme === 'foundry') {
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
+      ctx.fillRect(x + 10, wt - faceH + 6, 28, 3);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillRect(x + 10, wt - faceH + 11, 28, 1.5);
     }
   }
 
@@ -571,13 +651,14 @@ function bake25DWalls(
     ctx.fillRect(cx + 8, cy + 6, 10, 4);
   }
 
-  // Hazard chevrons framing doors on Reactor Floor 2
-  if (spec.theme === 'reactor') {
+  // Hazard chevrons framing doors on Reactor Floor 2 & Foundry Floor 4
+  if (spec.theme === 'reactor' || spec.theme === 'foundry') {
     const dirs: ReadonlyArray<'north' | 'south' | 'east' | 'west'> = ['north', 'south', 'east', 'west'];
     for (const dir of dirs) {
       if (!room.doors[dir]) continue;
       const dr = getDoorRect(dir);
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
+      ctx.fillStyle =
+        spec.theme === 'foundry' ? 'rgba(249, 115, 22, 0.3)' : 'rgba(251, 191, 36, 0.25)';
       if (dir === 'north') {
         for (let s = 0; s < dr.w; s += 16) ctx.fillRect(dr.x + s, wt + 2, 8, 5);
       } else if (dir === 'south') {
@@ -621,6 +702,14 @@ function bake25DWalls(
       ctx.strokeRect(-10, -4, 20, 8);
       ctx.fillStyle = wl.color;
       ctx.fillRect(-7, -2, 14, 4);
+    } else if (wl.kind === 'vent') {
+      ctx.fillStyle = '#1c110d';
+      ctx.fillRect(-9, -6, 18, 12);
+      ctx.strokeStyle = spec.pillarEdge;
+      ctx.strokeRect(-9, -6, 18, 12);
+      ctx.fillStyle = wl.color;
+      ctx.fillRect(-6, -3, 12, 2.2);
+      ctx.fillRect(-6, 1, 12, 2.2);
     } else {
       ctx.fillStyle = hexRgba(wl.color, 0.35);
       ctx.beginPath();
@@ -725,7 +814,7 @@ export function drawAmbientBiomeAtmosphere(
     const size = theme === 'reactor' ? 1.8 + (i % 3) * 0.7 : 1.5 + (i % 3) * 0.85;
 
     ctx.fillStyle = i % 3 === 0 ? spec.moteAltColor : spec.moteColor;
-    ctx.globalAlpha = (theme === 'void' ? 0.14 : 0.1) + pulse * 0.14;
+    ctx.globalAlpha = (theme === 'void' ? 0.14 : theme === 'foundry' ? 0.16 : 0.1) + pulse * 0.14;
     if (theme === 'void') {
       ctx.beginPath();
       ctx.moveTo(mx, my - size);
@@ -734,6 +823,8 @@ export function drawAmbientBiomeAtmosphere(
       ctx.lineTo(mx - size * 0.8, my);
       ctx.closePath();
       ctx.fill();
+    } else if (theme === 'foundry') {
+      ctx.fillRect(mx - size * 0.5, my - size * 1.1, size, size * 1.9);
     } else if (theme === 'reactor' && i % 4 === 0) {
       ctx.fillRect(mx, my, size * 1.9, size * 0.65);
     } else {
@@ -849,7 +940,15 @@ export function drawBiomeObstacle(
     ctx.fillRect(o.x, o.y + o.h - faceH, o.w, faceH);
 
     // Upper beveled lid
-    ctx.fillStyle = flash ? '#f1f5f9' : theme === 'reactor' ? '#243a49' : theme === 'void' ? '#2d2148' : '#263449';
+    ctx.fillStyle = flash
+      ? '#f1f5f9'
+      : theme === 'reactor'
+        ? '#243a49'
+        : theme === 'void'
+          ? '#2d2148'
+          : theme === 'foundry'
+            ? '#3b241b'
+            : '#263449';
     ctx.fillRect(o.x, o.y, o.w, o.h - faceH);
 
     // Cross bracing + corner metal brackets
@@ -905,6 +1004,10 @@ export function drawBiomeObstacle(
     } else if (theme === 'reactor') {
       glaze.addColorStop(0, '#67e8f9');
       glaze.addColorStop(1, '#155e75');
+    } else if (theme === 'foundry') {
+      glaze.addColorStop(0, '#fbbf24');
+      glaze.addColorStop(0.55, '#ea580c');
+      glaze.addColorStop(1, '#7c2d12');
     } else {
       glaze.addColorStop(0, '#fbbf24');
       glaze.addColorStop(1, '#92400e');
@@ -966,7 +1069,15 @@ export function drawBiomeObstacle(
     ctx.fillRect(o.x, o.y, o.w, o.h - faceH);
 
     // Tactical hazard strip
-    ctx.fillStyle = flash ? '#ffffff' : theme === 'void' ? '#d946ef' : theme === 'reactor' ? '#fbbf24' : '#f43f5e';
+    ctx.fillStyle = flash
+      ? '#ffffff'
+      : theme === 'void'
+        ? '#d946ef'
+        : theme === 'reactor'
+          ? '#fbbf24'
+          : theme === 'foundry'
+            ? '#f97316'
+            : '#f43f5e';
     for (let s = 0; s < o.w; s += 14) {
       ctx.fillRect(o.x + s, o.y, Math.min(8, o.w - s), 5);
     }
@@ -1025,6 +1136,12 @@ export function drawBiomeObstacle(
     // Industrial front vent LED strip
     ctx.fillStyle = '#06b6d4';
     ctx.fillRect(o.x + 8, o.y + o.h - faceH + 6, o.w - 16, 3.5);
+  } else if (theme === 'foundry') {
+    // Molten furnace slag slit & amber glow
+    ctx.fillStyle = '#7c2d12';
+    ctx.fillRect(o.x + 8, o.y + o.h - faceH + 5, o.w - 16, 5);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(o.x + 10, o.y + o.h - faceH + 6.5, o.w - 20, 2);
   } else {
     // Void crystalline fissure core
     ctx.fillStyle = spec.accentAlt;

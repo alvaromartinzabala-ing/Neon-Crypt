@@ -4,6 +4,14 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Floor 4 — The Foundry (`foundry`)**:
+  - Extended progression to `WORLD.TOTAL_FLOORS = 4`: defeating `nameless` on Floor 3 now opens the `floorExitPortal` to Floor 4, and defeating **The Crucible** (`crucible`) on Floor 4 triggers `victory`. Floors 1–3 gameplay, stats, and generation remain unchanged.
+  - Added 3 common Foundry enemies (`forjador` magma pool slammer, `piroclasto` short-range flame cone, `brasa` agile skirmisher with telegraphed death `ember_nova`) scaled at `hpMult = 3.4` and `speedMult = 1.19` with `6–9` enemies per room and up to `2` elites (`24%` chance), rotating alongside Floor 2–3 enemies (no Floor 1 commons).
+  - Added Floor 4 boss **The Crucible** (`4600 HP`, `4` phases / `12` segments, `5.8s` phase-gate invulnerability, clean arena with zero environmental traps or `bb0` barrel): telegraphed `seismic_ring` slams, alternating horizontal/vertical `magma_lane` corridors with wide safe walkways, spaced radial slag orbs, and capped `brasa` summons (`1` in Phases 1–2, `2` in Phases 3–4).
+  - Added `foundry` 2.5D basalt/magma tileset, `vent` wall lights, warm furnace `LightBuffer` ambient lighting, rising embers, pre-baked `{ base, emissive, flash }` sprites for all 3 enemies and articulated `crucible`, Floor 4 economy (`heal 22`, `shield 30`, `upgrade 38`, `reroll 17 + 10r`, relic cost `×1.95`, urn hearts `4%/2%`), Bestiary entries (`20` total), ES/EN parity, and `DEV · Piso 4` / `?floor=4`.
+  - Migrated `localStorage` records with `completedFloors`, preserving legacy `v2.0.1` `bestFloor: 3` and `victories` without showing `Completed` until Floor 4 is cleared.
+
 ## [2.0.1] - 2026-12-23
 
 ### Fixed

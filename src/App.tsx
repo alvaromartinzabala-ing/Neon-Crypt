@@ -25,7 +25,7 @@ import {
   shouldApplyUpdateSnapshot,
   UpdateStateSnapshot,
 } from './game/updater';
-import type { FloorNumber, HudSnapshot, UpgradeId } from './game/types';
+import { WORLD, type FloorNumber, type HudSnapshot, type UpgradeId } from './game/types';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -75,7 +75,7 @@ export default function App() {
       const validSeed = Number.isFinite(parsedSeed) ? parsedSeed : undefined;
       if (import.meta.env.DEV) {
         const floorParam = Number(params.get('floor'));
-        if (floorParam === 2 || floorParam === 3) {
+        if (floorParam >= 2 && floorParam <= WORLD.TOTAL_FLOORS) {
           engine.startDevFloorRun(floorParam as FloorNumber, validSeed);
         } else {
           engine.startNewRun(validSeed);
