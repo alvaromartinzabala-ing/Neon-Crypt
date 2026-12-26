@@ -1,3 +1,5 @@
+import { WORLD } from './types';
+
 export type Language = 'es' | 'en';
 export type ScreenShakePreset = 1 | 0.5 | 0;
 export type ReticleShape = 'crosshair' | 'ring' | 'dot';
@@ -109,6 +111,7 @@ export interface PlayerRecords {
   bestEnemiesDefeated: number;
   victories: number;
   completed?: boolean;
+  completedFloors?: number;
 }
 
 export const SETTINGS_STORAGE_KEY = 'neon_crypt_settings_v1';
@@ -167,6 +170,7 @@ export const DEFAULT_RECORDS: PlayerRecords = {
   bestEnemiesDefeated: 0,
   victories: 0,
   completed: false,
+  completedFloors: 0,
 };
 
 export function clampUnit(n: number): number {
@@ -513,18 +517,27 @@ export function loadPlayerRecords(storage?: Storage): PlayerRecords {
 
   try {
     const parsed = JSON.parse(raw) as Partial<PlayerRecords>;
+    const bestFloor = typeof parsed.bestFloor === 'number' ? parsed.bestFloor : 0;
+    const victories = typeof parsed.victories === 'number' ? parsed.victories : 0;
+    const inferredLegacyCompleted =
+      parsed.completed === true || (bestFloor >= 3 && victories > 0);
+    const completedFloors =
+      typeof parsed.completedFloors === 'number'
+        ? parsed.completedFloors
+        : inferredLegacyCompleted
+          ? Math.max(0, bestFloor >= WORLD.TOTAL_FLOORS ? bestFloor : 3)
+          : 0;
+    const totalFloors = WORLD.TOTAL_FLOORS;
+    const completed =
+      completedFloors >= totalFloors || (bestFloor >= totalFloors && victories > 0);
     return {
-      bestFloor: typeof parsed.bestFloor === 'number' ? parsed.bestFloor : 0,
+      bestFloor,
       bestRoomsCleared: typeof parsed.bestRoomsCleared === 'number' ? parsed.bestRoomsCleared : 0,
-      bestEnemiesDefeated: typeof parsed.bestEnemiesDefeated === 'number' ? parsed.bestEnemiesDefeated : 0,
-      victories: typeof parsed.victories === 'number' ? parsed.victories : 0,
-      completed:
-        typeof parsed.completed === 'boolean'
-          ? parsed.completed
-          : typeof parsed.bestFloor === 'number' &&
-            parsed.bestFloor >= 3 &&
-            typeof parsed.victories === 'number' &&
-            parsed.victories > 0,
+      bestEnemiesDefeated:
+        typeof parsed.bestEnemiesDefeated === 'number' ? parsed.bestEnemiesDefeated : 0,
+      victories,
+      completed,
+      completedFloors,
     };
   } catch {
     return { ...DEFAULT_RECORDS };
@@ -539,17 +552,29 @@ export function recordRunResult(
   floorReached?: number
 ): PlayerRecords {
   const current = loadPlayerRecords(storage);
+  const totalFloors = WORLD.TOTAL_FLOORS;
 
-  const countsAsVictory = victory && (floorReached === undefined || floorReached >= 3);
+  const countsAsVictory = victory && (floorReached === undefined || floorReached >= totalFloors);
   const floorResult =
-    floorReached !== undefined ? floorReached : countsAsVictory ? 2 : roomsCleared > 0 ? 1 : 0;
+    floorReached !== undefined
+      ? floorReached
+      : countsAsVictory
+        ? totalFloors
+        : roomsCleared > 0
+          ? 1
+          : 0;
+  const completedFloors = Math.max(
+    current.completedFloors ?? 0,
+    countsAsVictory ? floorResult : 0
+  );
 
   const next: PlayerRecords = {
     bestFloor: Math.max(current.bestFloor, floorResult),
     bestRoomsCleared: Math.max(current.bestRoomsCleared, roomsCleared),
     bestEnemiesDefeated: Math.max(current.bestEnemiesDefeated, enemiesDefeated),
     victories: current.victories + (countsAsVictory ? 1 : 0),
-    completed: Boolean(current.completed) || (countsAsVictory && floorResult >= 3),
+    completedFloors,
+    completed: completedFloors >= totalFloors,
   };
 
   const s = getSafeStorage(storage);

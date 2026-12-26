@@ -92,6 +92,7 @@ function Minimap({
     crypt: 'text-cyan-400',
     reactor: 'text-amber-400',
     void: 'text-fuchsia-400',
+    foundry: 'text-orange-400',
   }[floorTheme];
 
   const gyRange = Array.from({ length: rows }, (_, i) => minY + i);
@@ -626,7 +627,9 @@ export function GameHud({
                         ? 'text-cyan-300'
                         : hud.boss.bossId === 'nameless'
                           ? 'text-fuchsia-300'
-                          : 'text-rose-400'
+                          : hud.boss.bossId === 'crucible'
+                            ? 'text-orange-300'
+                            : 'text-rose-400'
                     }`}
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
@@ -673,7 +676,9 @@ export function GameHud({
                           ? 'bg-cyan-500'
                           : hud.boss.bossId === 'nameless'
                             ? 'bg-fuchsia-500'
-                            : 'bg-rose-500'
+                            : hud.boss.bossId === 'crucible'
+                              ? 'bg-orange-500'
+                              : 'bg-rose-500'
                   }`}
                   style={{
                     width: `${Math.max(0, (hud.boss.hp / hud.boss.maxHp) * 100)}%`,

@@ -86,6 +86,7 @@ export interface I18nStrings {
     floorLabel: string;
     bossTag: string;
     scalesFloor2Note: string;
+    scalesFloor3Note: string;
     scalesFloor1Note: string;
     ecoSplitFmt: string;
     arrowsLabel: string;
@@ -368,6 +369,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       1: { name: 'Cripta', banner: 'PISO 1 · CRIPTA', subtitle: 'Cajas y barriles explosivos' },
       2: { name: 'Reactor', banner: 'PISO 2 · REACTOR', subtitle: 'Suelos electrificados y láseres cíclicos' },
       3: { name: 'Vacío', banner: 'PISO 3 · VACÍO', subtitle: 'Zonas oscuras y portales dimensionales' },
+      4: { name: 'Fundición', banner: 'PISO 4 · FUNDICIÓN', subtitle: 'Canales de magma y martillos sísmicos' },
     },
     armory: {
       title: 'ARMERÍA Y BESTIARIO',
@@ -385,8 +387,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hpLabel: 'Vida',
       floorLabel: 'Piso',
       bossTag: 'Jefe',
-      scalesFloor2Note: 'P3: ×2.8 base',
-      scalesFloor1Note: 'P2–P3: ×1.8 / ×2.8',
+      scalesFloor2Note: 'P3–P4: ×2.8 / ×3.4',
+      scalesFloor3Note: 'P4: ×3.4 base',
+      scalesFloor1Note: 'P2–P4: ×1.8 / ×2.8 / ×3.4',
       ecoSplitFmt: 'División: 2×{hp} Vida',
       arrowsLabel: 'Flechas',
       shiftLabel: 'Shift',
@@ -416,12 +419,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         sombra: { name: 'Sombra', role: 'Se teletransporta detrás tras un aviso visible' },
         devorador: { name: 'Devorador', role: 'Atrae al jugador con un vórtice de vacío' },
         eco: { name: 'Eco', role: 'Al morir se divide en dos ecos menores' },
+        forjador: { name: 'Forjador', role: 'Golpea el suelo creando charcos temporales de magma' },
+        piroclasto: { name: 'Piroclasto', role: 'Lanzallamas en cono corto; flanquea o esquiva con dash' },
+        brasa: { name: 'Brasa', role: 'Presiona rápido y detona una nova ígnea al morir' },
         boss: { name: 'Warden Core', role: 'Guardián supremo de la cripta' },
       },
       bosses: {
         warden: { name: 'Warden Core', subtitle: 'Guardián de la Cripta', role: 'Espiral, barrido, embestida y súbditos' },
         ibera_lord: { name: 'Ibera Lord', subtitle: 'Soberano del Reactor Sumergido', role: '3 fases · Oleadas eléctricas, embestidas y Chispas' },
         nameless: { name: 'Nameless', subtitle: 'Arquitecto del Vacío', role: '4 fases · Copias falsas, arena menguante, espirales y portales' },
+        crucible: { name: 'The Crucible', subtitle: 'Coloso de La Fundición', role: '4 fases · Martillazos sísmicos, franjas de magma, escoria y Brasas' },
       },
     },
     settings: {
@@ -519,7 +526,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: '¡SECTOR PURIFICADO!',
       defeatTitle: 'NÚCLEO DESTRUIDO',
-      victoryDesc: 'Has conquistado los 3 pisos, derrotado a Nameless y purificado la cripta cuántica.',
+      victoryDesc: 'Has conquistado los 4 pisos, derrotado a The Crucible y purificado la cripta cuántica.',
       defeatDesc: 'Tus sistemas colapsaron. El sector permanece oscuro.',
       enemies: 'Enemigos derribados',
       rooms: 'Salas completadas',
@@ -572,6 +579,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       warden: { name: 'WARDEN CORE', subtitle: 'Guardián de la Cripta' },
       ibera_lord: { name: 'IBERA LORD', subtitle: 'Soberano del Reactor Sumergido' },
       nameless: { name: 'NAMELESS', subtitle: 'Arquitecto del Vacío' },
+      crucible: { name: 'THE CRUCIBLE', subtitle: 'Coloso de La Fundición' },
     },
     elites: {
       swift: 'VELOZ',
@@ -787,6 +795,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       1: { name: 'Crypt', banner: 'FLOOR 1 · CRYPT', subtitle: 'Crates and chain-exploding barrels' },
       2: { name: 'Reactor', banner: 'FLOOR 2 · REACTOR', subtitle: 'Electrified floors and cycling lasers' },
       3: { name: 'Void', banner: 'FLOOR 3 · VOID', subtitle: 'Dark zones and dimensional portals' },
+      4: { name: 'Foundry', banner: 'FLOOR 4 · FOUNDRY', subtitle: 'Magma channels and seismic hammers' },
     },
     armory: {
       title: 'ARMORY & BESTIARY',
@@ -804,8 +813,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hpLabel: 'HP',
       floorLabel: 'Floor',
       bossTag: 'Boss',
-      scalesFloor2Note: 'F3: ×2.8 base',
-      scalesFloor1Note: 'F2–F3: ×1.8 / ×2.8',
+      scalesFloor2Note: 'F3–F4: ×2.8 / ×3.4',
+      scalesFloor3Note: 'F4: ×3.4 base',
+      scalesFloor1Note: 'F2–F4: ×1.8 / ×2.8 / ×3.4',
       ecoSplitFmt: 'Split: 2×{hp} HP',
       arrowsLabel: 'Arrows',
       shiftLabel: 'Shift',
@@ -835,12 +845,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         sombra: { name: 'Shadow', role: 'Teleports behind you after a clear telegraph' },
         devorador: { name: 'Devourer', role: 'Pulls the player inward with a void vortex' },
         eco: { name: 'Echo', role: 'Splits into two smaller echoes on death' },
+        forjador: { name: 'Forger', role: 'Slams the floor to spawn temporary magma pools' },
+        piroclasto: { name: 'Pyroclast', role: 'Short-range flame cone; flank or dash through' },
+        brasa: { name: 'Ember', role: 'Agile rusher that detonates an ember nova on death' },
         boss: { name: 'Warden Core', role: 'Supreme guardian of the crypt' },
       },
       bosses: {
         warden: { name: 'Warden Core', subtitle: 'Guardian of the Crypt', role: 'Spiral, fan sweep, charge, and minions' },
         ibera_lord: { name: 'Ibera Lord', subtitle: 'Sovereign of the Flooded Reactor', role: '3 phases · Electric water waves, charges, and Sparks' },
         nameless: { name: 'Nameless', subtitle: 'Architect of the Void', role: '4 phases · False clones, shrinking arena, spirals, and portals' },
+        crucible: { name: 'The Crucible', subtitle: 'Colossus of The Foundry', role: '4 phases · Seismic rings, magma lanes, slag waves, and Embers' },
       },
     },
     settings: {
@@ -938,7 +952,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: 'SECTOR PURIFIED!',
       defeatTitle: 'CORE DESTROYED',
-      victoryDesc: 'You conquered all 3 floors, defeated Nameless, and purified the quantum crypt.',
+      victoryDesc: 'You conquered all 4 floors, defeated The Crucible, and purified the quantum crypt.',
       defeatDesc: 'Your systems collapsed. The sector remains in darkness.',
       enemies: 'Enemies defeated',
       rooms: 'Rooms cleared',
@@ -991,6 +1005,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       warden: { name: 'WARDEN CORE', subtitle: 'Guardian of the Crypt' },
       ibera_lord: { name: 'IBERA LORD', subtitle: 'Sovereign of the Flooded Reactor' },
       nameless: { name: 'NAMELESS', subtitle: 'Architect of the Void' },
+      crucible: { name: 'THE CRUCIBLE', subtitle: 'Colossus of The Foundry' },
     },
     elites: {
       swift: 'SWIFT',

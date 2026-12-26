@@ -299,7 +299,8 @@ export class GameEngine {
           this.showBanner(strings.feedback.bannerReward, 'gold', 1.8);
           this.audio.playDoorOpen();
         } else {
-          const bossWinBanner = `${strings.bosses.nameless.name} · ${strings.feedback.bannerCleared}`;
+          const bossId = this.getBossIdForFloor(this.floorNumber);
+          const bossWinBanner = `${strings.bosses[bossId].name} · ${strings.feedback.bannerCleared}`;
           this.showBanner(bossWinBanner, 'gold', 2.6);
           this.pendingEndPhase = 'victory';
           this.endBeatTimer = 0.85;
@@ -407,7 +408,13 @@ export class GameEngine {
         this.particles.ring(x, y, COLORS.BOSS, 24, 0.4);
       },
       onBossHazardPulse: (bx, by) => {
-        if (this.floorNumber === 2 || this.enemies.some((en) => en.kind === 'boss' && en.bossId === 'ibera_lord')) {
+        if (
+          this.floorNumber === 2 ||
+          this.floorNumber === 4 ||
+          this.enemies.some(
+            (en) => en.kind === 'boss' && (en.bossId === 'ibera_lord' || en.bossId === 'crucible')
+          )
+        ) {
           return;
         }
         if (this.currentRoom.hazards.length >= 3) return;
@@ -631,20 +638,47 @@ export class GameEngine {
     this.interactionState.floorNumber = floor;
 
     if (floor >= 2) {
-      const starterUpgrades: UpgradeId[] =
-        floor === 2
-          ? ['multishot', 'heavy', 'overclock', 'vitality']
-          : ['multishot', 'multishot', 'heavy', 'overclock', 'homing', 'piercing', 'vitality'];
-      for (let i = 0; i < starterUpgrades.length; i++) {
-        const upgId = starterUpgrades[i];
-        const prev = this.upgradeStacks.get(upgId) ?? 0;
-        const simFloor: FloorNumber = i < 3 ? 1 : floor;
-        this.player.stats = applyUpgradeToStats(this.player.stats, upgId, prev, simFloor);
-        this.upgradeStacks.set(upgId, prev + 1);
+      if (floor === 4) {
+        const loadout: ReadonlyArray<readonly [UpgradeId, FloorNumber]> = [
+          ['multishot', 1],
+          ['heavy', 1],
+          ['overclock', 1],
+          ['vitality', 1],
+          ['multishot', 2],
+          ['heavy', 2],
+          ['overclock', 2],
+          ['vitality', 2],
+          ['piercing', 3],
+          ['homing', 3],
+          ['multishot', 4],
+          ['heavy', 4],
+          ['overclock', 4],
+        ];
+        for (let i = 0; i < loadout.length; i++) {
+          const [upgId, simFloor] = loadout[i];
+          const prev = this.upgradeStacks.get(upgId) ?? 0;
+          this.player.stats = applyUpgradeToStats(this.player.stats, upgId, prev, simFloor);
+          this.upgradeStacks.set(upgId, prev + 1);
+        }
+        this.player.shards = 38;
+        this.player.shield = 2;
+        this.player.offhandRelic = 'aegis_core';
+      } else {
+        const starterUpgrades: UpgradeId[] =
+          floor === 2
+            ? ['multishot', 'heavy', 'overclock', 'vitality']
+            : ['multishot', 'multishot', 'heavy', 'overclock', 'homing', 'piercing', 'vitality'];
+        for (let i = 0; i < starterUpgrades.length; i++) {
+          const upgId = starterUpgrades[i];
+          const prev = this.upgradeStacks.get(upgId) ?? 0;
+          const simFloor: FloorNumber = i < 3 ? 1 : floor;
+          this.player.stats = applyUpgradeToStats(this.player.stats, upgId, prev, simFloor);
+          this.upgradeStacks.set(upgId, prev + 1);
+        }
+        this.player.shards = floor === 2 ? 16 : 28;
+        this.player.shield = floor === 2 ? 1 : 2;
+        this.player.offhandRelic = floor === 3 ? 'immortality_totem' : 'emp_pulse';
       }
-      this.player.shards = floor === 2 ? 16 : 28;
-      this.player.shield = floor === 2 ? 1 : 2;
-      this.player.offhandRelic = floor === 3 ? 'immortality_totem' : 'emp_pulse';
     }
 
     this.syncSharedContexts();
@@ -1357,6 +1391,13 @@ export class GameEngine {
     this.emitHud();
   }
 
+  private getBossIdForFloor(floorNumber: FloorNumber): BossId {
+    if (floorNumber === 2) return 'ibera_lord';
+    if (floorNumber === 3) return 'nameless';
+    if (floorNumber === 4) return 'crucible';
+    return 'warden';
+  }
+
   private transitionToRoom(dir: Direction): void {
     const nextRoom = getNeighborRoom(this.floor, this.currentRoom, dir);
     if (!nextRoom) return;
@@ -1397,16 +1438,13 @@ export class GameEngine {
         this.enemies.push(enemy);
         if (enemy.kind === 'boss') {
           this.bossGhostHp = enemy.maxHp;
-          const bId: BossId =
-            enemy.bossId ??
-            (this.floorNumber === 2 ? 'ibera_lord' : this.floorNumber === 3 ? 'nameless' : 'warden');
+          const bId: BossId = enemy.bossId ?? this.getBossIdForFloor(this.floorNumber);
           this.bossIntroState = { bossId: bId, timer: 2.4, duration: 2.4 };
         }
       }
       this.audio.playDoorLock();
       if (nextRoom.type === 'boss') {
-        const bId: BossId =
-          this.floorNumber === 2 ? 'ibera_lord' : this.floorNumber === 3 ? 'nameless' : 'warden';
+        const bId: BossId = this.getBossIdForFloor(this.floorNumber);
         const bossBanner =
           bId === 'warden' ? strings.feedback.bannerWarden : strings.bosses[bId].name;
         this.showBanner(bossBanner, 'danger', 2.2);

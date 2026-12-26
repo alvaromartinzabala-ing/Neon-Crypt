@@ -504,6 +504,11 @@ export function createShopPedestals(
     shieldCost = 25;
     upgradeCost = 32;
     rerollCost = Math.round(14 + rerollCount * 8);
+  } else if (floorNumber === 4) {
+    healCost = 22;
+    shieldCost = 30;
+    upgradeCost = 38;
+    rerollCost = Math.round(17 + rerollCount * 10);
   }
 
   return [
@@ -908,7 +913,7 @@ function generateBossObstacles(
   tryPlace('bp1', cx + 234, cy - 160, 56, 56, 'pillar');
   tryPlace('bp2', cx - 290, cy + 104, 56, 56, 'pillar');
   tryPlace('bp3', cx + 234, cy + 104, 56, 56, 'pillar');
-  if (floorNumber !== 2) {
+  if (floorNumber !== 2 && floorNumber !== 4) {
     tryPlace('bb0', cx - 22, cy + 150, 44, 44, 'barrel');
   }
 
@@ -921,6 +926,23 @@ function generateBossObstacles(
 }
 
 function buildEnemyPool(floorNumber: FloorNumber, distance: number): EnemyKind[] {
+  if (floorNumber === 4) {
+    const pool: EnemyKind[] = [
+      'forjador',
+      'forjador',
+      'piroclasto',
+      'piroclasto',
+      'brasa',
+      'brasa',
+      'blindado',
+      'artillero',
+      'sombra',
+      'devorador',
+      'eco',
+    ];
+    if (distance >= 4) pool.push('forjador', 'piroclasto', 'brasa');
+    return pool;
+  }
   if (floorNumber === 3) {
     const pool: EnemyKind[] = [
       'chispa',
@@ -974,7 +996,9 @@ export function generateCombatSpawns(
       ? 4 + Math.floor(rng() * 4)
       : floorNumber === 3
         ? 5 + Math.floor(rng() * 4)
-        : 3 + Math.floor(rng() * 4);
+        : floorNumber === 4
+          ? 6 + Math.floor(rng() * 4)
+          : 3 + Math.floor(rng() * 4);
   const pool = buildEnemyPool(floorNumber, distance);
 
   const isValidSpawn = (sx: number, sy: number): boolean => {
@@ -1028,8 +1052,8 @@ export function generateCombatSpawns(
 
   const spawns: EnemySpawnSpec[] = [];
   let eliteCount = 0;
-  const maxElites = floorNumber === 3 ? 2 : 1;
-  const eliteChance = floorNumber === 3 ? 0.22 : 0.16;
+  const maxElites = floorNumber >= 3 ? 2 : 1;
+  const eliteChance = floorNumber === 4 ? 0.24 : floorNumber === 3 ? 0.22 : 0.16;
   const addSpawn = (sx: number, sy: number): void => {
     for (let i = 0; i < spawns.length; i++) {
       if (Math.hypot(spawns[i].x - sx, spawns[i].y - sy) < 34) return;
@@ -1106,13 +1130,21 @@ export function generateCombatHazards(
   floorNumber: FloorNumber = 1
 ): FloorHazard[] {
   const resolvedTheme: FloorTheme =
-    floorNumber === 2 ? 'reactor' : floorNumber === 3 ? 'void' : theme;
+    floorNumber === 2
+      ? 'reactor'
+      : floorNumber === 3
+        ? 'void'
+        : floorNumber === 4
+          ? 'foundry'
+          : theme;
 
   let count: number;
   if (resolvedTheme === 'reactor') {
     count = 2 + Math.floor(rng() * 3);
   } else if (resolvedTheme === 'void') {
     count = 1 + Math.floor(rng() * 3);
+  } else if (resolvedTheme === 'foundry') {
+    count = 2 + Math.floor(rng() * 3);
   } else {
     count = Math.floor(rng() * 3);
   }
@@ -1158,6 +1190,11 @@ export function generateCombatHazards(
       return rng() < 0.55 ? 'electric_floor' : 'laser_emitter';
     }
     if (resolvedTheme === 'void') {
+      if (index === 0) return 'laser_emitter';
+      if (index === 1) return 'spikes';
+      return rng() < 0.5 ? 'laser_emitter' : 'spikes';
+    }
+    if (resolvedTheme === 'foundry') {
       if (index === 0) return 'laser_emitter';
       if (index === 1) return 'spikes';
       return rng() < 0.5 ? 'laser_emitter' : 'spikes';
@@ -1317,7 +1354,13 @@ export function generateDungeonFloor(
   floorNumber: FloorNumber = 1
 ): DungeonFloor {
   const theme: FloorTheme =
-    floorNumber === 2 ? 'reactor' : floorNumber === 3 ? 'void' : 'crypt';
+    floorNumber === 2
+      ? 'reactor'
+      : floorNumber === 3
+        ? 'void'
+        : floorNumber === 4
+          ? 'foundry'
+          : 'crypt';
   const rng = createSeededRng(seed);
   const gridSize = WORLD.GRID_SIZE;
   const center = Math.floor(gridSize / 2);
@@ -1559,7 +1602,7 @@ export function generateDungeonFloor(
       );
     } else if (room.type === 'boss') {
       room.obstacles = generateBossObstacles(room.key, room.doors, floorNumber);
-      if (floorNumber === 2) {
+      if (floorNumber === 2 || floorNumber === 4) {
         room.hazards = [];
       }
       room.spawns = [

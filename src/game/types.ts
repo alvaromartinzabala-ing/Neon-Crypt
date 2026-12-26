@@ -9,8 +9,8 @@ export type GamePhase =
 
 export type Direction = 'north' | 'south' | 'east' | 'west';
 
-export type FloorNumber = 1 | 2 | 3;
-export type FloorTheme = 'crypt' | 'reactor' | 'void';
+export type FloorNumber = 1 | 2 | 3 | 4;
+export type FloorTheme = 'crypt' | 'reactor' | 'void' | 'foundry';
 
 export type RoomType = 'start' | 'combat' | 'treasure' | 'shop' | 'boss';
 
@@ -28,9 +28,12 @@ export type EnemyKind =
   | 'sombra'
   | 'devorador'
   | 'eco'
+  | 'forjador'
+  | 'piroclasto'
+  | 'brasa'
   | 'boss';
 
-export type BossId = 'warden' | 'ibera_lord' | 'nameless';
+export type BossId = 'warden' | 'ibera_lord' | 'nameless' | 'crucible';
 
 export type EliteModifier = 'swift' | 'armored' | 'explosive';
 
@@ -51,7 +54,11 @@ export type CombatZoneKind =
   | 'void_shrink'
   | 'explosive_elite'
   | 'boss_portal_rift'
-  | 'vortex_pull';
+  | 'vortex_pull'
+  | 'magma_pool'
+  | 'seismic_ring'
+  | 'magma_lane'
+  | 'ember_nova';
 
 export interface CombatZoneEffect {
   id: string;
@@ -626,7 +633,7 @@ export const WORLD = {
   WALL_THICKNESS: 46,
   DOOR_WIDTH: 112,
   GRID_SIZE: 9,
-  TOTAL_FLOORS: 3,
+  TOTAL_FLOORS: 4,
   TILE_SIZE: 60,
   MAX_DT: 0.05,
 } as const;
@@ -674,6 +681,16 @@ export const FLOOR_THEME_PALETTES: Record<
     accent: '#f472b6',
     hazardAccent: '#e879f9',
   },
+  foundry: {
+    floor: '#140d0b',
+    grid: '#1f1411',
+    wallFill: '#241714',
+    wallEdge: '#f97316',
+    pillar: '#2c1d18',
+    pillarEdge: '#fb923c',
+    accent: '#fbbf24',
+    hazardAccent: '#ef4444',
+  },
 };
 
 export const COLORS = {
@@ -719,6 +736,10 @@ export const COLORS = {
   SOMBRA: '#a855f7',
   DEVORADOR: '#ec4899',
   ECO: '#2dd4bf',
+  FORJADOR: '#ea580c',
+  PIROCLASTO: '#f97316',
+  BRASA: '#fbbf24',
   IBERA_LORD: '#06b6d4',
   NAMELESS: '#e879f9',
+  CRUCIBLE: '#f59e0b',
 } as const;

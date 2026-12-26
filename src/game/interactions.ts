@@ -41,14 +41,14 @@ export function updateCombatZones(
     if (z.armDelay > 0) {
       z.armDelay -= dt;
       if (z.armDelay <= 0 && !z.triggered) {
-        if (z.kind === 'mortar_strike' || z.kind === 'explosive_elite') {
+        if (z.kind === 'mortar_strike' || z.kind === 'explosive_elite' || z.kind === 'ember_nova') {
           z.triggered = true;
           ctx.audio.playExplosion();
           ctx.particles.ring(z.x, z.y, z.color, z.radius * 0.75, 0.34);
           ctx.particles.burst(z.x, z.y, z.color, 18, 60, 240, 3, 6.5, 0.2, 0.45, 'diamond');
           if (
             player.dashTimer <= 0 &&
-            dist(player.x, player.y, z.x, z.y) <= z.radius + player.radius * 0.65
+            dist(player.x, player.y, z.x, z.y) <= z.radius + player.radius * 0.55
           ) {
             onDamagePlayer(z.damage, z.x, z.y);
           }
@@ -63,6 +63,13 @@ export function updateCombatZones(
         } else if (z.kind === 'water_wave') {
           z.triggered = true;
           ctx.audio.playTrapActivate('electric_floor');
+        } else if (z.kind === 'magma_pool' || z.kind === 'magma_lane') {
+          z.triggered = true;
+          ctx.audio.playTrapActivate('laser_emitter');
+        } else if (z.kind === 'seismic_ring') {
+          z.triggered = true;
+          ctx.audio.playTrapActivate('spikes');
+          ctx.particles.ring(z.x, z.y, z.color, z.radius + 10, 0.38);
         }
       }
       if (z.timer <= 0) {
@@ -124,6 +131,41 @@ export function updateCombatZones(
       ) {
         onDamagePlayer(z.damage, z.x + rect.w / 2, z.y + rect.h / 2);
         z.hitPlayerCooldown = 0.9;
+      }
+    } else if (z.kind === 'magma_pool') {
+      if (
+        player.dashTimer <= 0 &&
+        z.hitPlayerCooldown <= 0 &&
+        dist(player.x, player.y, z.x, z.y) <= z.radius + player.radius * 0.45
+      ) {
+        onDamagePlayer(z.damage, z.x, z.y);
+        z.hitPlayerCooldown = 0.8;
+      }
+    } else if (z.kind === 'magma_lane') {
+      const rect = { x: z.x, y: z.y, w: z.w ?? 0, h: z.h ?? 0 };
+      if (
+        player.dashTimer <= 0 &&
+        z.hitPlayerCooldown <= 0 &&
+        circleIntersectsRect(player.x, player.y, player.radius - 3, rect)
+      ) {
+        onDamagePlayer(z.damage, z.x + rect.w / 2, z.y + rect.h / 2);
+        z.hitPlayerCooldown = 0.8;
+      }
+    } else if (z.kind === 'seismic_ring') {
+      const maxR = z.w ?? 380;
+      const bandHalf = (z.h ?? 40) * 0.5;
+      z.radius = Math.min(maxR, z.radius + 195 * dt);
+      const d = dist(player.x, player.y, z.x, z.y);
+      if (
+        player.dashTimer <= 0 &&
+        z.hitPlayerCooldown <= 0 &&
+        Math.abs(d - z.radius) <= bandHalf + player.radius * 0.35
+      ) {
+        onDamagePlayer(z.damage, z.x, z.y);
+        z.hitPlayerCooldown = 0.6;
+      }
+      if (z.radius >= maxR) {
+        z.timer = 0;
       }
     } else if (z.kind === 'vortex_pull') {
       const d = dist(player.x, player.y, z.x, z.y);

@@ -25,6 +25,7 @@ const BIOME_AMBIENT_RGB: Record<FloorTheme, readonly [number, number, number]> =
   crypt: [10, 16, 28],
   reactor: [8, 22, 28],
   void: [16, 10, 28],
+  foundry: [24, 12, 8],
 };
 
 export function getLightQualityConfig(
@@ -48,7 +49,14 @@ export function getLightQualityConfig(
       scale: 0.35,
       maxDynamicLights: 18,
       maxProjectileLights: 6,
-      ambientAlpha: theme === 'void' ? 0.16 : theme === 'reactor' ? 0.18 : 0.17,
+      ambientAlpha:
+        theme === 'void'
+          ? 0.16
+          : theme === 'reactor'
+            ? 0.18
+            : theme === 'foundry'
+              ? 0.17
+              : 0.17,
       bloomAlpha: 0.08,
       vignetteAlpha: 0.14,
     };
@@ -58,7 +66,14 @@ export function getLightQualityConfig(
     scale: 0.5,
     maxDynamicLights: 40,
     maxProjectileLights: 16,
-    ambientAlpha: theme === 'void' ? 0.18 : theme === 'reactor' ? 0.24 : 0.22,
+    ambientAlpha:
+      theme === 'void'
+        ? 0.18
+        : theme === 'reactor'
+          ? 0.24
+          : theme === 'foundry'
+            ? 0.21
+            : 0.22,
     bloomAlpha: 0.13,
     vignetteAlpha: 0.22,
   };

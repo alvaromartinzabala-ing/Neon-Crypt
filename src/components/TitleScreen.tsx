@@ -8,7 +8,7 @@ import {
   shouldShowDesktopUpdater,
   UpdateStateSnapshot,
 } from '../game/updater';
-import type { FloorNumber } from '../game/types';
+import { WORLD, type FloorNumber } from '../game/types';
 
 export interface TitleScreenProps {
   onStartRun: () => void;
@@ -133,8 +133,10 @@ export function TitleScreen({
     records.bestEnemiesDefeated > 0 ||
     Boolean(records.completed);
 
+  const completedFloors = records.completedFloors ?? 0;
   const bestFloorDisplay =
-    records.completed || (records.bestFloor >= 3 && records.victories > 0)
+    completedFloors >= WORLD.TOTAL_FLOORS ||
+    (records.bestFloor >= WORLD.TOTAL_FLOORS && records.victories > 0)
       ? strings.completed
       : records.bestFloor > 0
         ? String(records.bestFloor)
@@ -402,8 +404,8 @@ export function TitleScreen({
             );
           })}
           {import.meta.env.DEV && onStartDevFloor && (
-            <div className="flex items-center gap-2 w-full pt-2">
-              {([2, 3] as FloorNumber[]).map((devFloor) => (
+            <div className="flex flex-wrap items-center gap-2 w-full pt-2">
+              {([2, 3, 4] as FloorNumber[]).map((devFloor) => (
                 <button
                   key={devFloor}
                   type="button"
@@ -412,7 +414,7 @@ export function TitleScreen({
                     onPlayClick();
                     onStartDevFloor(devFloor);
                   }}
-                  className="flex-1 py-2 px-3 rounded border border-amber-500/45 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 text-xs font-mono font-bold tracking-wide transition-colors cursor-pointer"
+                  className="flex-1 min-w-[100px] py-2 px-3 rounded border border-amber-500/45 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 text-xs font-mono font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {strings.devStartFloor} {devFloor}
                 </button>

@@ -409,15 +409,22 @@ function createEnemyCallbacks(): EnemyCallbackLog {
   return { callbacks, projectiles, counters };
 }
 
-test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 3 floors', () => {
+test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 4 floors', () => {
   const dirs: Direction[] = ['north', 'south', 'east', 'west'];
-  const floorNumbers: FloorNumber[] = [1, 2, 3];
+  const floorNumbers: FloorNumber[] = [1, 2, 3, 4];
   assert.ok(COMBAT_LAYOUTS.length >= 12, 'At least twelve hand-authored combat layouts');
 
   for (let seed = 1001; seed <= 1025; seed++) {
     for (const floorNumber of floorNumbers) {
       const floor = generateDungeonFloor(seed, floorNumber);
-      const expectedTheme = floorNumber === 1 ? 'crypt' : floorNumber === 2 ? 'reactor' : 'void';
+      const expectedTheme =
+        floorNumber === 1
+          ? 'crypt'
+          : floorNumber === 2
+            ? 'reactor'
+            : floorNumber === 3
+              ? 'void'
+              : 'foundry';
       assert.equal(floor.gridSize, 9, `Seed ${seed} floor ${floorNumber}: expected 9x9 grid`);
       assert.equal(floor.floorNumber, floorNumber);
       assert.equal(floor.theme, expectedTheme);
@@ -798,15 +805,15 @@ test('minimap settings clamp opacity, record floor 3, and feed the HUD snapshot'
     minimapExpanded: true,
   });
   assert.equal(snapshot.floorNumber, 3);
-  assert.equal(snapshot.totalFloors, 3);
+  assert.equal(snapshot.totalFloors, WORLD.TOTAL_FLOORS);
   assert.equal(snapshot.floorTheme, 'void');
   assert.equal(snapshot.minimapExpanded, true);
 });
 
-test('getLocalizedFloor covers floors 1-3 in ES and EN and minimap i18n keys exist', () => {
-  const floorNumbers: FloorNumber[] = [1, 2, 3];
-  const expectedEsNames = ['Cripta', 'Reactor', 'Vacío'];
-  const expectedEnNames = ['Crypt', 'Reactor', 'Void'];
+test('getLocalizedFloor covers floors 1-4 in ES and EN and minimap i18n keys exist', () => {
+  const floorNumbers: FloorNumber[] = [1, 2, 3, 4];
+  const expectedEsNames = ['Cripta', 'Reactor', 'Vacío', 'Fundición'];
+  const expectedEnNames = ['Crypt', 'Reactor', 'Void', 'Foundry'];
 
   for (let i = 0; i < floorNumbers.length; i++) {
     const floorNumber = floorNumbers[i];
@@ -1838,7 +1845,7 @@ test('settings.ts: loadSettings/saveSettings/resetSettings with in-memory mock S
   assert.equal(r2.bestEnemiesDefeated, 15);
 
   const r3 = recordRunResult(8, 40, true, storage);
-  assert.equal(r3.bestFloor, 2);
+  assert.equal(r3.bestFloor, WORLD.TOTAL_FLOORS);
   assert.equal(r3.bestRoomsCleared, 8);
   assert.equal(r3.bestEnemiesDefeated, 40);
   assert.equal(r3.victories, 1);
@@ -2766,24 +2773,30 @@ test('Phase 2.5 floor portal & records: [F] portal activation, Floor 3 victory r
   assert.equal(loadedLegacy.victories, 1);
   assert.equal(loadedLegacy.completed, false);
 
-  // Defeating Floor 2 does not count as victory or completion
+  // Defeating Floor 2 or Floor 3 does not count as victory or completion when TOTAL_FLOORS === 4
   const afterF2 = recordRunResult(10, 60, true, mockStorage, 2);
   assert.equal(afterF2.victories, 1, 'Floor 2 win must not count as run victory');
   assert.equal(afterF2.completed, false);
 
-  // Reaching Floor 3 and losing updates bestFloor to 3 without marking completed
-  const afterF3Loss = recordRunResult(16, 120, false, mockStorage, 3);
-  assert.equal(afterF3Loss.bestFloor, 3);
-  assert.equal(afterF3Loss.bestRoomsCleared, 16);
-  assert.equal(afterF3Loss.bestEnemiesDefeated, 120);
-  assert.equal(afterF3Loss.victories, 1);
-  assert.equal(afterF3Loss.completed, false);
-
-  // Completing Floor 3 (defeating Nameless) increments victory & sets completed
   const afterF3Win = recordRunResult(18, 130, true, mockStorage, 3);
   assert.equal(afterF3Win.bestFloor, 3);
-  assert.equal(afterF3Win.victories, 2);
-  assert.equal(afterF3Win.completed, true);
+  assert.equal(afterF3Win.victories, 1, 'Floor 3 win must open Floor 4 portal, not run victory');
+  assert.equal(afterF3Win.completed, false);
+
+  // Reaching Floor 4 and losing updates bestFloor to 4 without marking completed
+  const afterF4Loss = recordRunResult(22, 160, false, mockStorage, 4);
+  assert.equal(afterF4Loss.bestFloor, 4);
+  assert.equal(afterF4Loss.bestRoomsCleared, 22);
+  assert.equal(afterF4Loss.bestEnemiesDefeated, 160);
+  assert.equal(afterF4Loss.victories, 1);
+  assert.equal(afterF4Loss.completed, false);
+
+  // Completing Floor 4 (defeating The Crucible) increments victory & sets completed
+  const afterF4Win = recordRunResult(25, 190, true, mockStorage, 4);
+  assert.equal(afterF4Win.bestFloor, 4);
+  assert.equal(afterF4Win.completedFloors, 4);
+  assert.equal(afterF4Win.victories, 2);
+  assert.equal(afterF4Win.completed, true);
 });
 
 test('Phase 2.5 audit regression: Nameless contracts arena on exact phase change without stacking void_shrink, and Eco splits clear pillars', () => {
@@ -3143,25 +3156,30 @@ test('Phase 2.5 audit regression: GameEngine clears boss-hz-* traps, guards pend
     engine.triggerBossKilled();
     assert.equal(engine.getPendingEnd(), 'gameover', 'onBossKilled must not overwrite pending gameover');
 
-    // 4) Floor 3 dev win stays isolated from records AND guards against simultaneous damageEnemy/player death/portal use
+    // 4) Floor 3 boss kill opens Floor 4 portal; Floor 4 dev win stays isolated AND guards races
     engine.startDevFloorRun(3, 5151);
-    const f3Boss = createEnemy(77, 'boss', 540, 330, 3);
+    engine.triggerBossKilled();
+    assert.equal(engine.getPendingEnd(), null, 'Floor 3 Nameless kill must open portal to Floor 4');
+    assert.equal(engine.getCurrentRoom().floorExitPortal?.targetFloor, 4);
+
+    engine.startDevFloorRun(4, 5252);
+    const f4Boss = createEnemy(77, 'boss', 540, 330, 4);
     engine.getCurrentRoom().floorExitPortal = {
       x: 540,
       y: 330,
       radius: 30,
-      targetFloor: 3,
+      targetFloor: 4,
       active: true,
       spawnDelay: 0,
       pulse: 0,
     };
     engine.triggerBossKilled();
     assert.equal(engine.getPendingEnd(), 'victory');
-    assert.equal(store.get(RECORDS_STORAGE_KEY), undefined, 'Dev Floor 3 victory must not persist records');
+    assert.equal(store.get(RECORDS_STORAGE_KEY), undefined, 'Dev Floor 4 victory must not persist records');
 
-    const prevHp = f3Boss.hp;
-    damageEnemy(engine.getCombatCtx(), f3Boss, 100, 1, 0);
-    assert.equal(f3Boss.hp, prevHp, 'damageEnemy must return immediately when pendingEndPhase is set');
+    const prevHp = f4Boss.hp;
+    damageEnemy(engine.getCombatCtx(), f4Boss, 100, 1, 0);
+    assert.equal(f4Boss.hp, prevHp, 'damageEnemy must return immediately when pendingEndPhase is set');
 
     engine.getInteractionCtx().state.interactPressed = true;
     assert.equal(
@@ -3288,8 +3306,8 @@ test('Phase 3 settings migration, audio uiGain separation, ParticlePool scaling,
   pool.burst(100, 100, '#38bdf8', 20, 40, 80);
   assert.equal(pool.items.filter((p) => p.active).length, 20, '100% particle intensity emits full count');
 
-  // Bestiary catalog derives directly from live enemies & bosses (all 13 common + 3 bosses)
-  assert.equal(BESTIARY_ENTRIES.length, 16);
+  // Bestiary catalog derives directly from live enemies & bosses (all 16 common + 4 bosses)
+  assert.equal(BESTIARY_ENTRIES.length, 20);
   for (const entry of BESTIARY_ENTRIES) {
     const sample = createBestiaryPreviewEntity(entry.kind, entry.bossId);
     assert.equal(sample.maxHp, entry.hp, `${entry.key} HP must match factory maxHp`);
@@ -4600,18 +4618,22 @@ test('v2.0-A world & lighting: visualQuality persistence/migration, LightBuffer 
     'NaN directional angle must be rejected'
   );
 
-  // 3) Biome tileset specs & deterministic door-safe wall fixtures for Floors 1, 2, 3
+  // 3) Biome tileset specs & deterministic door-safe wall fixtures for Floors 1, 2, 3, 4
   const f1Spec = getBiomeTilesetSpec(getThemeForFloor(1));
   const f2Spec = getBiomeTilesetSpec(getThemeForFloor(2));
   const f3Spec = getBiomeTilesetSpec(getThemeForFloor(3));
+  const f4Spec = getBiomeTilesetSpec(getThemeForFloor(4));
   assert.equal(f1Spec.theme, 'crypt');
   assert.equal(f2Spec.theme, 'reactor');
   assert.equal(f3Spec.theme, 'void');
+  assert.equal(f4Spec.theme, 'foundry');
   assert.notEqual(f1Spec.wallFront, f2Spec.wallFront);
   assert.notEqual(f2Spec.wallFront, f3Spec.wallFront);
+  assert.notEqual(f3Spec.wallFront, f4Spec.wallFront);
   assert.equal(f1Spec.wallLightKind, 'torch');
   assert.equal(f2Spec.wallLightKind, 'conduit');
   assert.equal(f3Spec.wallLightKind, 'crystal');
+  assert.equal(f4Spec.wallLightKind, 'vent');
 
   const testFloor = generateDungeonFloor(4242, 2);
   const startRoom = testFloor.rooms.get(testFloor.startKey)!;
@@ -4626,8 +4648,8 @@ test('v2.0-A world & lighting: visualQuality persistence/migration, LightBuffer 
 
 test('v2.0-B animated sprites: full catalog coverage, animation helpers, flipping, and DOM-less Node safety', () => {
   const allKeys = new Set(getAllSpriteKeys());
-  assert.equal(ALL_SPRITE_ENEMY_KINDS.length, 13);
-  assert.equal(ALL_SPRITE_BOSS_IDS.length, 3);
+  assert.equal(ALL_SPRITE_ENEMY_KINDS.length, 16);
+  assert.equal(ALL_SPRITE_BOSS_IDS.length, 4);
   assert.equal(ALL_SPRITE_WEAPON_IDS.length, 1);
   assert.equal(ALL_SPRITE_RELIC_IDS.length, 4);
   assert.equal(PLAYER_SPRITE_FRAME_COUNT, 4);
@@ -4883,6 +4905,257 @@ test('v2.0.1 Ibera Lord no projectiles: emits 0 boss projectiles across all 3 ph
   capBoss.telegraphDuration = 0.72;
   updateEnemies([capBoss, ...existingChispas], h.player, [], 0.05, capCallbacks);
   assert.equal(capSpawned, 1, 'Phase 3 must cap simultaneous Chispas at 3 (spawning at most 1 when 2 exist)');
+});
+
+test('Floor 4 The Foundry: scaling, pool, economy, clean Crucible arena, AI patterns, anti-burst timing, and legacy v2.0.1 migration', () => {
+  assert.equal(WORLD.TOTAL_FLOORS, 4);
+
+  // 1) Generation, clean Crucible arena, pool exclusions, and room spawn counts
+  const forbiddenF1 = new Set<EnemyKind>([
+    'rusher',
+    'sniper',
+    'shotgunner',
+    'orbiter',
+    'shieldbearer',
+    'predictor',
+    'hex_caster',
+  ]);
+  const seenFoundry = new Set<EnemyKind>();
+  for (let seed = 4001; seed <= 4015; seed++) {
+    const f4 = generateDungeonFloor(seed, 4);
+    assert.equal(f4.theme, 'foundry');
+    assert.equal(f4.floorNumber, 4);
+    const bossRoom = f4.rooms.get(f4.bossKey)!;
+    assert.equal(bossRoom.hazards.length, 0, 'Crucible boss arena must have 0 environmental traps');
+    assert.equal(
+      bossRoom.obstacles.some((o) => o.kind === 'barrel'),
+      false,
+      'Crucible boss arena must have no explosive barrel bb0'
+    );
+    for (const room of f4.rooms.values()) {
+      if (room.type === 'combat') {
+        assert.equal(room.portals.length, 0, 'Foundry rooms must not spawn Void portals');
+        assert.equal(room.darkZones?.length ?? 0, 0, 'Foundry rooms must not spawn Void dark zones');
+        assert.ok(room.spawns.length >= 6 && room.spawns.length <= 9, `Foundry spawn count 6..9, got ${room.spawns.length}`);
+        const elites = room.spawns.filter((s) => s.eliteModifier).length;
+        assert.ok(elites <= 2, `Foundry maxElites <= 2, got ${elites}`);
+        for (const sp of room.spawns) {
+          assert.equal(forbiddenF1.has(sp.kind), false, `Foundry must exclude F1 common ${sp.kind}`);
+          seenFoundry.add(sp.kind);
+        }
+      }
+    }
+  }
+  assert.ok(seenFoundry.has('forjador'));
+  assert.ok(seenFoundry.has('piroclasto'));
+  assert.ok(seenFoundry.has('brasa'));
+
+  // 2) Exact HP/speed scaling (x3.4 HP, x1.19 speed) & Crucible boss base (4600 HP, 4 phases)
+  const f1Base = createEnemy(1, 'rusher', 0, 0, 1);
+  const f4Rusher = createEnemy(2, 'rusher', 0, 0, 4);
+  assert.equal(f4Rusher.maxHp, Math.round(f1Base.maxHp * 3.4));
+  assert.ok(Math.abs(f4Rusher.speed / f1Base.speed - 1.19) < 1e-6);
+
+  const crucible = createEnemy(3, 'boss', 540, 300, 4);
+  assert.equal(crucible.bossId, 'crucible');
+  assert.equal(crucible.maxHp, 4600);
+  assert.equal(crucible.bossMaxPhases, 4);
+
+  // 3) Economy Floor 4: shop & relic cost multiplier x1.95
+  const shopF4 = createShopPedestals('shop-f4', 0, () => 0.1, undefined, undefined, 4);
+  const costsByKind = new Map(shopF4.map((p) => [p.kind, p.cost]));
+  assert.equal(costsByKind.get('shop_heal'), 22);
+  assert.equal(costsByKind.get('shop_shield'), 30);
+  assert.equal(costsByKind.get('shop_upgrade'), 38);
+  assert.equal(costsByKind.get('shop_reroll'), 17);
+  const shopF4Reroll2 = createShopPedestals('shop-f4', 2, () => 0.1, undefined, undefined, 4);
+  assert.equal(shopF4Reroll2.find((p) => p.kind === 'shop_reroll')?.cost, 37);
+  assert.equal(getOffhandRelicCost('healing_potion', 4), Math.round(14 * 1.95));
+  assert.equal(getOffhandRelicCost('immortality_totem', 4), Math.round(34 * 1.95));
+
+  // 4) Foundry enemies: forjador magma_pool warning, piroclasto short flame cone, brasa ember_nova respecting aegis/dash
+  const h = createCombatHarness();
+  const zones: CombatZoneEffect[] = [];
+  h.room.combatZones = zones;
+  h.ctx.floorNumber = 4;
+  h.ctx.spawnCombatZone = (z) => zones.push(z);
+  h.player.x = 300;
+  h.player.y = 330;
+
+  const forjador = createEnemy(10, 'forjador', 520, 330, 4);
+  forjador.telegraphTimer = 0.01;
+  forjador.telegraphDuration = 0.45;
+  forjador.telegraphTargetX = 320;
+  forjador.telegraphTargetY = 330;
+  const fCallbacks: EnemyUpdateCallbacks = {
+    spawnProjectile: (p) => h.projectiles.push({ ...p, id: h.ctx.nextId(), hitIds: null }),
+    spawnMinion: () => {},
+    spawnCombatZone: (z) => zones.push(z),
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {
+      assert.fail('Crucible must never emit environmental hazard pulses');
+    },
+    particles: h.ctx.particles,
+    floorNumber: 4,
+  };
+  updateEnemies([forjador], h.player, [], 0.05, fCallbacks);
+  const pool = zones.find((z) => z.kind === 'magma_pool');
+  assert.ok(pool, 'Forjador must spawn magma_pool after telegraph');
+  assert.ok(pool.armDelay >= 0.8, `magma_pool warning must be clear (~0.85s), got ${pool.armDelay}`);
+
+  const piro = createEnemy(11, 'piroclasto', 430, 330, 4);
+  piro.aimAngle = Math.PI;
+  piro.telegraphTimer = 0.01;
+  h.projectiles.length = 0;
+  updateEnemies([piro], h.player, [], 0.05, fCallbacks);
+  assert.equal(h.projectiles.length, 5, 'Piroclasto must emit a tight 5-bolt short flame cone');
+  assert.ok(h.projectiles.every((p) => p.maxLife <= 0.55), 'Piroclasto flame bolts must stay short-range');
+
+  const brasa = createEnemy(12, 'brasa', 315, 330, 4);
+  zones.length = 0;
+  damageEnemy(h.ctx, brasa, 9999, 1, 0);
+  const nova = zones.find((z) => z.kind === 'ember_nova');
+  assert.ok(nova, 'Brasa must trigger telegraphed ember_nova on death');
+  assert.ok(nova.armDelay >= 0.6);
+
+  // Dash/Aegis safety check for ember_nova detonation
+  let hits = 0;
+  const interCtx: InteractionContext = {
+    state: { floorSeed: 1, floorNumber: 4, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
+    room: h.room,
+    player: h.player,
+    enemies: h.enemies,
+    particles: h.ctx.particles,
+    audio: h.ctx.audio,
+    runStats: h.ctx.runStats,
+    openUpgradeModal: () => {},
+    equipOffhandRelic: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+  h.player.dashTimer = 0.2;
+  updateCombatZones(interCtx, () => { hits++; }, () => {}, 0.7);
+  assert.equal(hits, 0, 'Dashing player must ignore Brasa ember_nova detonation');
+
+  // 5) Crucible simulation: anti-burst timing [60s, 80s], seismic_ring, magma_lane safe walkways, capped brasa summons
+  zones.length = 0;
+  h.projectiles.length = 0;
+  const simBoss = createEnemy(20, 'boss', 540, 300, 4);
+  const simEnemies: EnemyEntity[] = [simBoss];
+  let sawSeismic = false;
+  let sawHorizLane = false;
+  let sawVertLane = false;
+  let sawSlagOrbs = false;
+  let sawBrasaSummon = false;
+  let maxPhase = 1;
+  let elapsed = 0;
+  const dt = 0.1;
+  const simCallbacks: EnemyUpdateCallbacks = {
+    spawnProjectile: (p) => {
+      sawSlagOrbs = true;
+      h.projectiles.push({ ...p, id: h.ctx.nextId(), hitIds: null });
+    },
+    spawnMinion: (kind, x, y) => {
+      if (kind === 'brasa') {
+        sawBrasaSummon = true;
+        simEnemies.push(createEnemy(h.ctx.nextId(), kind, x, y, 4));
+      }
+    },
+    spawnCombatZone: (z) => {
+      zones.push(z);
+      if (z.kind === 'seismic_ring') sawSeismic = true;
+      if (z.kind === 'magma_lane') {
+        if (z.orientation === 'horizontal') sawHorizLane = true;
+        if (z.orientation === 'vertical') sawVertLane = true;
+      }
+    },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {
+      assert.fail('Crucible must never emit hazard pulses');
+    },
+    particles: h.ctx.particles,
+    floorNumber: 4,
+  };
+  h.enemies.length = 0;
+  h.enemies.push(simBoss);
+  while (!simBoss.dying && elapsed < 110) {
+    updateEnemies([simBoss], h.player, [], dt, simCallbacks);
+    maxPhase = Math.max(maxPhase, simBoss.bossPhase ?? 1);
+    damageEnemy(h.ctx, simBoss, 600, 1, 0);
+    for (let i = zones.length - 1; i >= 0; i--) {
+      zones[i].timer -= dt;
+      if (zones[i].armDelay > 0) zones[i].armDelay -= dt;
+      if (zones[i].timer <= 0) zones.splice(i, 1);
+    }
+    elapsed += dt;
+  }
+  assert.equal(maxPhase, 4, 'Crucible must transition through all 4 phases');
+  assert.ok(sawSeismic, 'Crucible must perform seismic_ring slams');
+  assert.ok(sawHorizLane && sawVertLane, 'Crucible must alternate horizontal and vertical magma_lane attacks');
+  assert.ok(sawSlagOrbs, 'Crucible must emit controlled slag orbs');
+  assert.ok(sawBrasaSummon, 'Crucible must summon capped Brasas');
+  assert.ok(elapsed >= 60 && elapsed <= 80, `Crucible min anti-burst duration 60..80s (got ${elapsed.toFixed(1)}s)`);
+
+  // Verify strict Brasa summon cap (1 in P1-P2, 2 in P3-P4)
+  const capCrucible = createEnemy(30, 'boss', 540, 300, 4);
+  const existingBrasa = createEnemy(31, 'brasa', 380, 300, 4);
+  existingBrasa.attackCooldown = 999;
+  let brasaCapSpawned = 0;
+  const capCb: EnemyUpdateCallbacks = {
+    ...simCallbacks,
+    spawnMinion: (kind) => {
+      if (kind === 'brasa') brasaCapSpawned++;
+    },
+  };
+  capCrucible.bossPhase = 2;
+  capCrucible.bossPattern = 'summon';
+  capCrucible.telegraphTimer = 0.01;
+  updateEnemies([capCrucible, existingBrasa], h.player, [], 0.05, capCb);
+  assert.equal(brasaCapSpawned, 0, 'Crucible Phase 2 must cap simultaneous Brasas at 1');
+  capCrucible.bossPhase = 3;
+  capCrucible.bossPattern = 'summon';
+  capCrucible.telegraphTimer = 0.01;
+  updateEnemies([capCrucible, existingBrasa], h.player, [], 0.05, capCb);
+  assert.equal(brasaCapSpawned, 1, 'Crucible Phase 3 must cap simultaneous Brasas at 2');
+
+  // 6) Legacy v2.0.1 record migration (bestFloor: 3, victories: 1, completed: true)
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() { return store.size; },
+    clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  };
+  mockStorage.setItem(
+    RECORDS_STORAGE_KEY,
+    JSON.stringify({ bestFloor: 3, bestRoomsCleared: 18, bestEnemiesDefeated: 130, victories: 1, completed: true })
+  );
+  const migrated = loadPlayerRecords(mockStorage);
+  assert.equal(migrated.bestFloor, 3, 'Legacy bestFloor must be preserved');
+  assert.equal(migrated.victories, 1, 'Legacy victories must be preserved');
+  assert.equal(migrated.completedFloors, 3, 'Legacy v2.0.1 completion records 3 completed floors');
+  assert.equal(migrated.completed, false, 'Legacy v2.0.1 completion must not show Completed for 4-floor build');
+
+  // 7) ES/EN i18n parity for Floor 4
+  const es = getStrings('es');
+  const en = getStrings('en');
+  assert.ok(es.armory.enemies.forjador.name && en.armory.enemies.forjador.name);
+  assert.ok(es.armory.enemies.piroclasto.name && en.armory.enemies.piroclasto.name);
+  assert.ok(es.armory.enemies.brasa.name && en.armory.enemies.brasa.name);
+  assert.equal(es.bosses.crucible.name, 'THE CRUCIBLE');
+  assert.equal(en.bosses.crucible.name, 'THE CRUCIBLE');
+  assert.ok(es.armory.scalesFloor3Note.includes('3.4') && en.armory.scalesFloor3Note.includes('3.4'));
+  assert.ok(es.end.victoryDesc.includes('4') && en.end.victoryDesc.includes('4'));
 });
 
 
