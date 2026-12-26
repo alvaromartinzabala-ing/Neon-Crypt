@@ -108,7 +108,13 @@ export type UpgradeId =
   | 'homing'
   | 'heavy'
   | 'overclock'
-  | 'vitality';
+  | 'vitality'
+  | 'explosive_rounds'
+  | 'chain_lightning'
+  | 'cryo_rounds'
+  | 'shield_siphon';
+
+export type SynergyId = 'prism_beam_synergy' | 'plasma_cannon_synergy';
 
 export type WeaponId = 'pulse';
 
@@ -346,6 +352,10 @@ export interface PlayerStats {
   extraProjectileChance?: number;
   extraPierceChance?: number;
   extraRicochetChance?: number;
+  explosiveLevel?: number;
+  chainLightningLevel?: number;
+  cryoLevel?: number;
+  shieldSiphonLevel?: number;
 }
 
 export interface Afterimage {
@@ -394,6 +404,7 @@ export interface PlayerEntity {
   empWaveTimer: number;
   offhandFeedbackCooldown: number;
   frostSlowTimer?: number;
+  siphonKillCounter?: number;
   fractionalProjectileCarry?: number;
   fractionalPierceCarry?: number;
   fractionalRicochetCarry?: number;
@@ -450,6 +461,7 @@ export interface EnemyEntity {
   telegraphTargetX?: number;
   telegraphTargetY?: number;
   vortexTimer?: number;
+  cryoSlowTimer?: number;
   floorNumber?: FloorNumber;
   // KO dissolve animation
   dying: boolean;
@@ -479,6 +491,11 @@ export interface ProjectileEntity {
   stunDuration?: number;
   empowered?: boolean;
   splitOnExpire?: boolean;
+  isPrismSynergy?: boolean;
+  isPlasmaSynergy?: boolean;
+  explosiveLevel?: number;
+  chainLightningLevel?: number;
+  cryoLevel?: number;
   hitIds: Set<number> | null;
   life: number;
   maxLife: number;
@@ -521,6 +538,7 @@ export interface UpgradeDefinition {
   description: string;
   effectText: string;
   accent: string;
+  minFloor?: FloorNumber;
 }
 
 export interface ActiveUpgradeEntry {

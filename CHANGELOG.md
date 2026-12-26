@@ -4,6 +4,14 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **BETA Status Branding**: added `BETA` badge and discreet active-development notice in the Title screen (ES/EN), updated `<title>` to include `(Beta)`, and added prominent BETA notices at the top of `README.md` and `README.es.md`.
+- **Floor 3+ Tier 2 Upgrades & Pulse Carbine Synergies**: added 4 `minFloor: 3` passive upgrades (`explosive_rounds`, `chain_lightning`, `cryo_rounds`, `shield_siphon` — never rolled in Floors 1–2) and 2 automatic Pulse Carbine synergies (`prism_beam_synergy` = Piercing + Ricochet, `plasma_cannon_synergy` = Multishot + Heavy), with unlock banners, Armory reference cards, custom SVG icons, and 100% ES/EN parity.
+
+### Changed
+- **Boss Rebalance (Floors 2–5; Floor 1 Warden intact at `540 HP`)**: tightened raw HP and phase-gate invulnerability for faster, punchier fights — **Ibera Lord** `2400 -> 1350 HP` (`4` segments / `2.0 s`), **Nameless** `3600 -> 2100 HP` (`4` segments / `2.4 s`), **The Crucible** `4600 -> 2700 HP` (`4` segments / `2.4 s`), and **Cryo-Seraph** `5800 -> 3400 HP` (`5` segments / `2.4 s`); phase gates now advance 1 phase per gate directly.
+- **Tighter Floors 3–5 Pacing**: reduced generated room count on Floors 3, 4, and 5 from `16–20` to `11–14` rooms (always keeping Start, Shop, 2 Treasure, and Boss rooms); Floors 1 and 2 remain untouched at `16–20`.
+
 ## [2.1.0] - 2026-12-26
 
 ### Added

@@ -120,6 +120,47 @@ export function UpgradeIcon({
           <path d="M12 9v6M9 12h6" stroke="#fff1f2" strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
+    case 'explosive_rounds':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path
+            d="m12 2 2.4 5.4L20 6l-3 5.2L21 16l-5.6-.4L12 21l-2.4-5.4L4 16l3-4.8L4 6l5.6 1.4L12 2Z"
+            stroke={color}
+            strokeWidth="1.8"
+            fill="rgba(249,115,22,0.2)"
+            strokeLinejoin="round"
+          />
+          <circle cx="12" cy="12" r="2.6" fill={color} />
+        </svg>
+      );
+    case 'chain_lightning':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path d="M4 13 9 7l3 6 4-7 4 11" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="4" cy="13" r="2" fill={color} />
+          <circle cx="20" cy="17" r="2" fill={color} />
+        </svg>
+      );
+    case 'cryo_rounds':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="2.8" fill="rgba(125,211,252,0.35)" stroke={color} strokeWidth="1.5" />
+        </svg>
+      );
+    case 'shield_siphon':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path
+            d="M12 3 5 6v5.5C5 16.3 8 19.7 12 21c4-1.3 7-4.7 7-9.5V6l-7-3Z"
+            stroke={color}
+            strokeWidth="1.9"
+            fill="rgba(52,211,153,0.18)"
+            strokeLinejoin="round"
+          />
+          <path d="M12 8.5v7M8.5 12h7" stroke="#d1fae5" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
   }
 }
 

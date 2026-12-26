@@ -234,6 +234,7 @@ export function createPlayer(): PlayerEntity {
     totemFlashTimer: 0,
     empWaveTimer: 0,
     offhandFeedbackCooldown: 0,
+    siphonKillCounter: 0,
   };
 }
 
@@ -662,61 +663,61 @@ export function createEnemy(
       if (floorNumber === 2) {
         base.bossId = 'ibera_lord';
         base.radius = 48;
-        base.hp = 2400;
-        base.maxHp = 2400;
+        base.hp = 1350;
+        base.maxHp = 1350;
         base.speed = 114;
         base.attackCooldown = 0.85;
         base.telegraphDuration = 0.72;
         base.deathDuration = 0.85;
         base.bossPhase = 1;
         base.bossMaxPhases = 3;
-        base.bossInvulnTimer = 2.0;
+        base.bossInvulnTimer = 1.0;
         base.bossGateIndex = 0;
-        base.bossGateHpFloor = Math.round((2400 * 8) / 9);
+        base.bossGateHpFloor = Math.round((1350 * 3) / 4);
       } else if (floorNumber === 3) {
         base.bossId = 'nameless';
         base.radius = 50;
-        base.hp = 3600;
-        base.maxHp = 3600;
+        base.hp = 2100;
+        base.maxHp = 2100;
         base.speed = 120;
         base.attackCooldown = 0.8;
         base.telegraphDuration = 0.75;
         base.deathDuration = 0.95;
         base.bossPhase = 1;
         base.bossMaxPhases = 4;
-        base.bossInvulnTimer = 2.5;
+        base.bossInvulnTimer = 1.2;
         base.bossGateIndex = 0;
-        base.bossGateHpFloor = Math.round((3600 * 11) / 12);
+        base.bossGateHpFloor = Math.round((2100 * 3) / 4);
         base.bossClones = [];
       } else if (floorNumber === 4) {
         base.bossId = 'crucible';
         base.radius = 52;
-        base.hp = 4600;
-        base.maxHp = 4600;
+        base.hp = 2700;
+        base.maxHp = 2700;
         base.speed = 98;
         base.attackCooldown = 0.85;
         base.telegraphDuration = 0.78;
         base.deathDuration = 0.95;
         base.bossPhase = 1;
         base.bossMaxPhases = 4;
-        base.bossInvulnTimer = 2.0;
+        base.bossInvulnTimer = 1.2;
         base.bossGateIndex = 0;
-        base.bossGateHpFloor = Math.round((4600 * 11) / 12);
+        base.bossGateHpFloor = Math.round((2700 * 3) / 4);
         base.bossPattern = 'charge';
       } else if (floorNumber === 5) {
         base.bossId = 'cryo_seraph';
         base.radius = 54;
-        base.hp = 5800;
-        base.maxHp = 5800;
+        base.hp = 3400;
+        base.maxHp = 3400;
         base.speed = 92;
         base.attackCooldown = 0.85;
         base.telegraphDuration = 0.78;
         base.deathDuration = 1.1;
         base.bossPhase = 1;
         base.bossMaxPhases = 5;
-        base.bossInvulnTimer = 2.2;
+        base.bossInvulnTimer = 1.4;
         base.bossGateIndex = 0;
-        base.bossGateHpFloor = Math.round((5800 * 14) / 15);
+        base.bossGateHpFloor = Math.round((3400 * 4) / 5);
         base.bossPattern = 'spiral';
       } else {
         base.bossId = 'warden';
@@ -1230,6 +1231,9 @@ export function updateEnemies(
 
     e.knockVx *= Math.exp(-9 * dt);
     e.knockVy *= Math.exp(-9 * dt);
+    if ((e.cryoSlowTimer ?? 0) > 0) {
+      e.cryoSlowTimer = Math.max(0, (e.cryoSlowTimer ?? 0) - dt);
+    }
 
     if (e.stunTimer > 0) {
       e.stunTimer = Math.max(0, e.stunTimer - dt);
@@ -2138,8 +2142,9 @@ export function updateEnemies(
     }
     }
 
-    e.x += (e.vx + e.knockVx) * dt;
-    e.y += (e.vy + e.knockVy) * dt;
+    const cryoMult = e.kind !== 'boss' && (e.cryoSlowTimer ?? 0) > 0 ? 0.58 : 1;
+    e.x += (e.vx * cryoMult + e.knockVx) * dt;
+    e.y += (e.vy * cryoMult + e.knockVy) * dt;
   }
 
   resolveEnemyCollisions(enemies, obstacles);

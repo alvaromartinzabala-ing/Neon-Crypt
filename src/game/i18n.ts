@@ -1,6 +1,6 @@
 import { KeyAction, Language } from './settings';
 import { IssueCategory } from './issueReport';
-import { BossId, EliteModifier, EnemyKind, FloorNumber, OffhandRelicId, RoomType, UpgradeId, WeaponId } from './types';
+import { BossId, EliteModifier, EnemyKind, FloorNumber, OffhandRelicId, RoomType, SynergyId, UpgradeId, WeaponId } from './types';
 
 export interface I18nStrings {
   title: {
@@ -20,6 +20,8 @@ export interface I18nStrings {
     langToggle: string;
     devStartFloor: string;
     installApp: string;
+    betaBadge: string;
+    betaNotice: string;
   };
   mobile: {
     rotateTitle: string;
@@ -77,6 +79,9 @@ export interface I18nStrings {
     relicCostLabel: string;
     enemiesTab: string;
     controlsTab: string;
+    synergiesSection: string;
+    synergyTag: string;
+    tier2UpgradesSection: string;
     close: string;
     infinite: string;
     mag: string;
@@ -176,6 +181,7 @@ export interface I18nStrings {
   upgrade: {
     title: string;
     subtitle: string;
+    tier2Badge: string;
   };
   end: {
     victoryTitle: string;
@@ -235,6 +241,7 @@ export interface I18nStrings {
   weapons: Record<WeaponId, { name: string; shortRole: string }>;
   relics: Record<OffhandRelicId, { name: string; shortRole: string; description: string }>;
   upgrades: Record<UpgradeId, { name: string; shortLabel: string; description: string; effectText: string }>;
+  synergies: Record<SynergyId, { name: string; combo: string; effect: string }>;
   feedback: {
     sectorGenerated: string;
     roomCleared: string;
@@ -290,6 +297,8 @@ export interface I18nStrings {
     floorPortalPrompt: string;
     bossPhaseFmt: string;
     invulnerable: string;
+    siphonShield: string;
+    synergyUnlockedFmt: string;
   };
 }
 
@@ -312,6 +321,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Piso',
       installApp: 'Instalar app',
+      betaBadge: 'BETA',
+      betaNotice: 'Versión Beta en desarrollo activo — balance y contenido sujetos a cambios',
     },
     mobile: {
       rotateTitle: 'Gira tu dispositivo para jugar',
@@ -381,6 +392,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       relicCostLabel: 'Base',
       enemiesTab: 'Enemigos',
       controlsTab: 'Controles',
+      synergiesSection: 'Sinergias de la Pulse Carbine',
+      synergyTag: 'SINERGIA',
+      tier2UpgradesSection: 'Mejoras Tier 2 (Piso 3+)',
       close: 'Cerrar',
       infinite: 'Infinita',
       mag: 'Cargador',
@@ -529,6 +543,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     upgrade: {
       title: 'MEJORA DE NÚCLEO',
       subtitle: 'Selecciona una modificación cuántica para tu equipo',
+      tier2Badge: 'TIER 2',
     },
     end: {
       victoryTitle: '¡SECTOR PURIFICADO!',
@@ -669,6 +684,42 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         description: 'Refuerza el blindaje cuántico y restaura integridad celular.',
         effectText: '+1 corazón máximo · Cura 1 corazón completo',
       },
+      explosive_rounds: {
+        name: 'Munición Explosiva',
+        shortLabel: 'Explosiva',
+        description: 'Los impactos detonan una onda de energía que daña a enemigos cercanos.',
+        effectText: 'Splash de área al impactar (sin daño propio)',
+      },
+      chain_lightning: {
+        name: 'Arco Voltaico',
+        shortLabel: 'Voltaico',
+        description: 'Cada impacto libera una descarga que salta a enemigos cercanos.',
+        effectText: 'Salta a 1–2 enemigos cercanos con daño parcial',
+      },
+      cryo_rounds: {
+        name: 'Balas Criogénicas',
+        shortLabel: 'Criogénica',
+        description: 'Proyectiles helados que ralentizan brevemente a enemigos comunes.',
+        effectText: 'Ralentiza enemigos comunes al impactar',
+      },
+      shield_siphon: {
+        name: 'Sifón de Escudo',
+        shortLabel: 'Sifón',
+        description: 'Absorbe energía residual de los enemigos derrotados para restaurar escudo.',
+        effectText: 'Cada 5 bajas restaura +1 punto de escudo',
+      },
+    },
+    synergies: {
+      prism_beam_synergy: {
+        name: 'Haz Prismático',
+        combo: 'Perforante + Rebote',
+        effect: '+25% velocidad de proyectil · Trazo prismático brillante · +15% de daño',
+      },
+      plasma_cannon_synergy: {
+        name: 'Cañón de Plasma',
+        combo: 'Disparo Múltiple + Calibre Pesado',
+        effect: 'Mayor empuje contra enemigos comunes y destello de impacto reforzado',
+      },
     },
     feedback: {
       sectorGenerated: 'Sector generado',
@@ -725,6 +776,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       floorPortalPrompt: '[{key}] DESCENDER AL PISO {floor}',
       bossPhaseFmt: '¡FASE {phase} ACTIVADA!',
       invulnerable: 'INVULNERABLE',
+      siphonShield: '+1 ESCUDO (SIFÓN)',
+      synergyUnlockedFmt: 'SINERGIA: {name}',
     },
   },
   en: {
@@ -745,6 +798,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       langToggle: 'ES / EN',
       devStartFloor: 'DEV · Floor',
       installApp: 'Install app',
+      betaBadge: 'BETA',
+      betaNotice: 'Active Beta build — balance and content subject to change',
     },
     mobile: {
       rotateTitle: 'Rotate your device to play',
@@ -814,6 +869,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       relicCostLabel: 'Base',
       enemiesTab: 'Enemies',
       controlsTab: 'Controls',
+      synergiesSection: 'Pulse Carbine Synergies',
+      synergyTag: 'SYNERGY',
+      tier2UpgradesSection: 'Tier 2 Upgrades (Floor 3+)',
       close: 'Close',
       infinite: 'Infinite',
       mag: 'Mag',
@@ -962,6 +1020,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     upgrade: {
       title: 'CORE UPGRADE',
       subtitle: 'Select a quantum modification for your gear',
+      tier2Badge: 'TIER 2',
     },
     end: {
       victoryTitle: 'SECTOR PURIFIED!',
@@ -1102,6 +1161,42 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         description: 'Reinforces quantum shielding and restores cellular integrity.',
         effectText: '+1 max heart · Heals 1 full heart',
       },
+      explosive_rounds: {
+        name: 'Explosive Rounds',
+        shortLabel: 'Explosive',
+        description: 'Hits trigger an energy shockwave that damages nearby enemies.',
+        effectText: 'Area splash on hit (no self-damage)',
+      },
+      chain_lightning: {
+        name: 'Arc Lightning',
+        shortLabel: 'Arc',
+        description: 'Each impact fires a volt arc that jumps to nearby enemies.',
+        effectText: 'Jumps to 1–2 nearby enemies for partial damage',
+      },
+      cryo_rounds: {
+        name: 'Cryo Rounds',
+        shortLabel: 'Cryo',
+        description: 'Chilled bolts that briefly slow common enemies on hit.',
+        effectText: 'Slows common enemies on impact',
+      },
+      shield_siphon: {
+        name: 'Shield Siphon',
+        shortLabel: 'Siphon',
+        description: 'Harvests residual energy from defeated enemies to restore shield.',
+        effectText: 'Every 5 kills restores +1 shield point',
+      },
+    },
+    synergies: {
+      prism_beam_synergy: {
+        name: 'Prism Beam',
+        combo: 'Piercing + Ricochet',
+        effect: '+25% projectile speed · Shimmering prism trail · +15% damage',
+      },
+      plasma_cannon_synergy: {
+        name: 'Plasma Cannon',
+        combo: 'Multi-Shot + Heavy Caliber',
+        effect: 'Stronger knockback against common enemies and reinforced impact flash',
+      },
     },
     feedback: {
       sectorGenerated: 'Sector generated',
@@ -1158,6 +1253,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       floorPortalPrompt: '[{key}] DESCEND TO FLOOR {floor}',
       bossPhaseFmt: 'PHASE {phase} ACTIVATED!',
       invulnerable: 'INVULNERABLE',
+      siphonShield: '+1 SHIELD (SIPHON)',
+      synergyUnlockedFmt: 'SYNERGY: {name}',
     },
   },
 };

@@ -65,9 +65,24 @@ export function UpgradeModal({
                   >
                     <UpgradeIcon id={upgrade.id} color={upgrade.accent} className="w-6 h-6" />
                   </div>
-                  <span className="text-xs font-mono text-slate-400 group-hover:text-sky-300">
-                    [{index + 1}]
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {(upgrade.minFloor ?? 1) >= 3 && (
+                      <span
+                        data-testid={`upgrade-tier2-badge-${upgrade.id}`}
+                        className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider border"
+                        style={{
+                          color: upgrade.accent,
+                          borderColor: `${upgrade.accent}66`,
+                          backgroundColor: `${upgrade.accent}18`,
+                        }}
+                      >
+                        {t.tier2Badge}
+                      </span>
+                    )}
+                    <span className="text-xs font-mono text-slate-400 group-hover:text-sky-300">
+                      [{index + 1}]
+                    </span>
+                  </div>
                 </div>
 
                 <h3

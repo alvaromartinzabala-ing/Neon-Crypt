@@ -176,6 +176,13 @@ export function TitleScreen({
             {resolvedVersion}
           </div>
 
+          <div
+            data-testid="title-beta-badge"
+            className="px-2.5 py-1.5 rounded bg-amber-500/15 border border-amber-400/60 text-[11px] font-mono font-extrabold text-amber-300 shadow-lg tracking-widest uppercase"
+          >
+            {strings.betaBadge}
+          </div>
+
           {!isDesktopApp() && canInstallPwa && (
             <button
               type="button"
@@ -359,7 +366,13 @@ export function TitleScreen({
         <h1 className="title-hero-heading text-5xl sm:text-7xl font-extrabold tracking-widest font-display text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-teal-300 to-cyan-200 drop-shadow-[0_0_25px_rgba(6,182,212,0.5)] uppercase">
           NEON CRYPT
         </h1>
-        <div className="title-hero-divider w-36 h-[2px] bg-gradient-to-r from-transparent via-cyan-500/70 to-transparent my-6" />
+        <p
+          data-testid="title-beta-notice"
+          className="mt-2 px-3 text-[11px] sm:text-xs font-mono text-amber-200/85 tracking-wide"
+        >
+          {strings.betaNotice}
+        </p>
+        <div className="title-hero-divider w-36 h-[2px] bg-gradient-to-r from-transparent via-cyan-500/70 to-transparent my-4 sm:my-5" />
 
         {/* Vertical Stack of 3 Centered Menu Buttons */}
         <div className="title-menu-stack flex flex-col items-center gap-3.5 w-full max-w-xs mt-2">

@@ -12,7 +12,7 @@ import { FpsLimit, FpsTracker, GameSettings, getParticleIntensityMultiplier, Lan
 import { projectTouchAimToWorld } from './touch';
 import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, OffhandRelicId, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WORLD } from './types';
 import { OFFHAND_RELIC_CATALOG } from './offhand';
-import { applyUpgradeToStats, rollUpgradeChoices, UPGRADE_CATALOG } from './upgrades';
+import { applyUpgradeToStats, getActiveSynergies, rollUpgradeChoices, SYNERGY_CATALOG, UPGRADE_CATALOG } from './upgrades';
 import { WEAPON_CATALOG } from './weapons';
 
 export function advanceFpsBudget(
@@ -176,6 +176,9 @@ export class GameEngine {
       },
       get floorNumber() {
         return self.floorNumber;
+      },
+      get upgradeStacks() {
+        return self.upgradeStacks;
       },
       spawnMinion: (kind, x, y, opts) => {
         const spot =
@@ -969,6 +972,7 @@ export class GameEngine {
 
   private applyNamedUpgrade(id: UpgradeId): void {
     const prevStacks = this.upgradeStacks.get(id) ?? 0;
+    const prevSynergies = new Set(getActiveSynergies(this.upgradeStacks));
     this.player.stats = applyUpgradeToStats(this.player.stats, id, prevStacks, this.floorNumber);
     this.upgradeStacks.set(id, prevStacks + 1);
     this.runStats.upgradesCollected++;
@@ -977,7 +981,23 @@ export class GameEngine {
     const locUpgrade = getLocalizedUpgrade(id, this.settings.language);
     this.particles.ring(this.player.x, this.player.y, def.accent, 18, 0.45);
     this.particles.burst(this.player.x, this.player.y, def.accent, 18, 80, 240, 3, 6, 0.25, 0.55);
-    this.showBanner(locUpgrade.name.toUpperCase(), 'gold', 1.7);
+
+    const unlocked = getActiveSynergies(this.upgradeStacks).find((s) => !prevSynergies.has(s));
+    if (unlocked) {
+      const synDef = SYNERGY_CATALOG[unlocked];
+      const strings = getStrings(this.settings.language);
+      const synLoc = strings.synergies[unlocked];
+      this.audio.playRelicPickup();
+      this.particles.ring(this.player.x, this.player.y, synDef.accent, 28, 0.55);
+      this.particles.ring(this.player.x, this.player.y, synDef.secondaryAccent, 20, 0.45);
+      this.showBanner(
+        strings.feedback.synergyUnlockedFmt.replace('{name}', synLoc.name.toUpperCase()),
+        'gold',
+        2.3
+      );
+    } else {
+      this.showBanner(locUpgrade.name.toUpperCase(), 'gold', 1.7);
+    }
   }
 
   private equipOffhandRelic(relicId: OffhandRelicId): void {
@@ -1498,7 +1518,7 @@ export class GameEngine {
   }
 
   private openUpgradeModal(victoryAfter: boolean): void {
-    this.upgradeChoices = rollUpgradeChoices(3);
+    this.upgradeChoices = rollUpgradeChoices(3, Math.random, this.floorNumber);
     this.pendingVictoryAfterUpgrade = victoryAfter;
     this.clearInputs();
     this.phase = 'upgrade';

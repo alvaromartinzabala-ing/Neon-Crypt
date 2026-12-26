@@ -2,6 +2,8 @@
 
 # NEON CRYPT
 
+> **BETA Notice:** This repository is public, but **Neon Crypt** is currently in **active BETA**. Gameplay balance, boss tuning, upgrades, and content are actively evolving and are not yet a final general-audience release.
+
 **English** · [Español](README.es.md)
 
 **Neon Crypt** is a fast-paced 2D twin-stick arcade roguelike built on plain HTML5 Canvas 2D, React 19, and strict TypeScript, with no external game engine and no runtime API dependencies.
