@@ -3504,7 +3504,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
     category: 'controls',
     summary: 'Custom keybind test',
     steps: '1. Open Settings\n2. Rebind dash',
-    appVersion: '2.0.1',
+    appVersion: '2.1.0',
     environmentLabel: 'Desktop (linux/x64, Electron 45.7.0)',
     resolution: '1600x900',
     viewportSize: '1600x900',
@@ -3516,7 +3516,7 @@ test('Phase 3 keybind rebinding, reserved key blocking, collision swaps, InputCo
   assert.equal(`${parsed.origin}${parsed.pathname}`, 'https://github.com/alvaromartinzabala-ing/Neon-Crypt/issues/new');
   assert.equal(parsed.searchParams.get('labels'), 'ui');
   assert.match(parsed.searchParams.get('title') ?? '', /Custom keybind test/);
-  assert.match(parsed.searchParams.get('body') ?? '', /2\.0\.1/);
+  assert.match(parsed.searchParams.get('body') ?? '', /2\.1\.0/);
   assert.match(parsed.searchParams.get('body') ?? '', /1600x900/);
   assert.match(parsed.searchParams.get('body') ?? '', /FPS Limit:\*\* 60/);
 });
@@ -3707,7 +3707,7 @@ test('Phase 3 audit regression: FPS simulation clock stays drift-free, expanded 
   }
 });
 
-test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and conditional desktop-only UI rendering', () => {
+test('Phase 4 updater: sanitization, guards, version 2.1.0 parity, and conditional desktop-only UI rendering', () => {
   // 1) Progress clamping, error sanitization & snapshot validation
   assert.equal(clampUpdateProgress(-15), 0);
   assert.equal(clampUpdateProgress(42.4), 42);
@@ -3718,32 +3718,32 @@ test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and condition
 
   const init = createInitialUpdateState();
   assert.equal(init.status, 'idle');
-  assert.equal(init.currentVersion, '2.0.1');
-  assert.equal(formatAppVersion('2.0.1'), 'v2.0.1');
-  assert.equal(formatAppVersion(' V2.0.1 '), 'v2.0.1');
-  assert.equal(formatAppVersion(''), 'v2.0.1');
+  assert.equal(init.currentVersion, '2.1.0');
+  assert.equal(formatAppVersion('2.1.0'), 'v2.1.0');
+  assert.equal(formatAppVersion(' V2.1.0 '), 'v2.1.0');
+  assert.equal(formatAppVersion(''), 'v2.1.0');
 
-  const malformed = sanitizeUpdateSnapshot(null, '2.0.1');
+  const malformed = sanitizeUpdateSnapshot(null, '2.1.0');
   assert.equal(malformed.status, 'idle');
-  assert.equal(malformed.currentVersion, '2.0.1');
+  assert.equal(malformed.currentVersion, '2.1.0');
 
   const dl = sanitizeUpdateSnapshot({
     status: 'downloading',
-    currentVersion: 'v2.0.1',
-    targetVersion: 'v2.0.2',
+    currentVersion: 'v2.1.0',
+    targetVersion: 'v2.1.1',
     progress: 132.4,
     errorMessage: 'should clear',
     checkedAt: 123456,
   });
   assert.equal(dl.status, 'downloading');
-  assert.equal(dl.currentVersion, '2.0.1');
-  assert.equal(dl.targetVersion, '2.0.2');
+  assert.equal(dl.currentVersion, '2.1.0');
+  assert.equal(dl.targetVersion, '2.1.1');
   assert.equal(dl.progress, 100);
   assert.equal(dl.errorMessage, null);
 
   const errSnap = sanitizeUpdateSnapshot({
     status: 'error',
-    currentVersion: '2.0.1',
+    currentVersion: '2.1.0',
     errorMessage: 'Network offline\nError: ECONNRESET',
     progress: 50,
   });
@@ -3796,11 +3796,11 @@ test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and condition
   assert.equal(readyUiEn.actionKind, 'install');
   assert.equal(readyUiEn.actionLabel, 'Update to v1.3.0');
 
-  // 4) Version coherence with package.json (2.0.1) and Electron security flags preserved
+  // 4) Version coherence with package.json (2.1.0) and Electron security flags preserved
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
     version: string;
   };
-  assert.equal(pkg.version, '2.0.1');
+  assert.equal(pkg.version, '2.1.0');
   assert.equal(DEFAULT_APP_VERSION, pkg.version);
   assert.equal(getAppVersion(), pkg.version);
 
@@ -3809,7 +3809,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and condition
   assert.match(mainSource, /nodeIntegration:\s*false/);
   assert.match(mainSource, /sandbox:\s*true/);
 
-  // 5) Conditional DOM & helper visibility: Web shows version v2.0.1 only; Desktop renders updater controls
+  // 5) Conditional DOM & helper visibility: Web shows version v2.1.0 only; Desktop renders updater controls
   assert.equal(shouldShowDesktopUpdater(undefined), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: undefined }), false);
   assert.equal(shouldShowDesktopUpdater({ neonCryptDesktop: { isDesktop: true } }), true);
@@ -3827,7 +3827,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '2.0.1',
+        appVersion: '2.1.0',
         onUpdate: noop,
         onReset: noop,
         onClose: noop,
@@ -3836,13 +3836,13 @@ test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and condition
         onPlaySample: noop,
       })
     );
-    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v2\.0\.1</);
+    assert.match(webSettingsHtml, /data-testid="settings-version-badge"[^>]*>v2\.1\.0</);
     assert.doesNotMatch(webSettingsHtml, /settings-updates-section/);
 
     const downloadedState: UpdateStateSnapshot = sanitizeUpdateSnapshot({
       status: 'downloaded',
-      currentVersion: '2.0.1',
-      targetVersion: '2.0.2',
+      currentVersion: '2.1.0',
+      targetVersion: '2.1.1',
     });
     Object.defineProperty(globalThis, 'window', {
       value: { neonCryptDesktop: { isDesktop: true } },
@@ -3854,7 +3854,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and condition
       createElement(SettingsModal, {
         open: true,
         settings: DEFAULT_SETTINGS,
-        appVersion: '2.0.1',
+        appVersion: '2.1.0',
         updateState: downloadedState,
         inActiveRun: true,
         onCheckUpdates: noop,
@@ -3869,7 +3869,7 @@ test('Phase 4 updater: sanitization, guards, version 2.0.1 parity, and condition
     );
     assert.match(desktopSettingsHtml, /settings-updates-section/);
     assert.match(desktopSettingsHtml, /settings-updater-install-btn/);
-    assert.match(desktopSettingsHtml, /Actualizar a v2\.0\.2/);
+    assert.match(desktopSettingsHtml, /Actualizar a v2\.1\.1/);
   } finally {
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
   }
@@ -4393,11 +4393,11 @@ test('v2.0.0 pre-release audit regressions: relic overwrite guards, Aegis cooldo
   const reservedLegacy = sanitizeKeyBinds({ prevWeapon: 'Escape' });
   assert.equal(reservedLegacy.useOffhand, DEFAULT_KEYBINDS.useOffhand);
 
-  // 8) Version 2.0.1, SW CACHE_NAME = 'neon-crypt-v4', and ES/EN key parity
+  // 8) Version 2.1.0, SW CACHE_NAME = 'neon-crypt-v5', and ES/EN key parity
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-  assert.equal(pkg.version, '2.0.1');
+  assert.equal(pkg.version, '2.1.0');
   const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
-  assert.ok(swSrc.includes("const CACHE_NAME = 'neon-crypt-v4';"));
+  assert.ok(swSrc.includes("const CACHE_NAME = 'neon-crypt-v5';"));
   const flattenKeys = (obj: Record<string, unknown>, prefix = ''): string[] =>
     Object.keys(obj).flatMap((k) => {
       const val = obj[k];
@@ -4542,7 +4542,7 @@ test('v2.0.0 mobile/PWA audit regressions: post-touchend synthetic mouse filteri
 
   // 3) Static contracts for sw.js v2 & GameHud z-30 interactive layering
   const swSource = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
-  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v4'/);
+  assert.match(swSource, /const CACHE_NAME = 'neon-crypt-v5'/);
   assert.match(swSource, /cache\.put\('\/',/);
   assert.match(swSource, /cache\.put\('\/index\.html',/);
   assert.match(swSource, /Response\.error\(\)/);
@@ -5421,6 +5421,235 @@ test('Floor 5 Zero Chamber: scaling, pool, economy, clean Cryo-Seraph arena, pri
   assert.ok(es.armory.scalesFloor4Note.includes('4.0') && en.armory.scalesFloor4Note.includes('4.0'));
   assert.ok(es.end.victoryDesc.includes('5') && es.end.victoryDesc.includes('Cryo-Seraph'));
   assert.ok(en.end.victoryDesc.includes('5') && en.end.victoryDesc.includes('Cryo-Seraph'));
+});
+
+test('v2.1.0 pre-release audit regressions: combat zones, Aegis/Totem/Dash safety, EMP clears, phase-gate cleanup, prism_beam anchor, prisma wall split, frostSlowTimer reset, and P4 legacy fallback', () => {
+  const makeInterCtx = (h: ReturnType<typeof createCombatHarness>): InteractionContext => ({
+    state: { floorSeed: 1, floorNumber: 5, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
+    room: h.room,
+    player: h.player,
+    enemies: h.enemies,
+    particles: h.ctx.particles,
+    audio: h.ctx.audio,
+    runStats: h.ctx.runStats,
+    openUpgradeModal: () => {},
+    equipOffhandRelic: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  });
+
+  // 1) Direct updateCombatZones coverage on magma_pool, magma_lane, seismic_ring, star_fall, prism_beam
+  const zoneKinds: Array<CombatZoneEffect> = [
+    { id: 'mp', kind: 'magma_pool', x: 300, y: 300, radius: 60, timer: 2, maxTimer: 3, armDelay: 0, damage: 1, color: COLORS.FORJADOR, hitPlayerCooldown: 0 },
+    { id: 'ml', kind: 'magma_lane', x: 240, y: 260, w: 120, h: 80, radius: 40, timer: 2, maxTimer: 3, armDelay: 0, damage: 1, color: COLORS.FORJADOR, hitPlayerCooldown: 0 },
+    { id: 'sr', kind: 'seismic_ring', x: 250, y: 300, radius: 48, w: 260, h: 38, timer: 2, maxTimer: 2, armDelay: 0, damage: 1, color: COLORS.CRUCIBLE, hitPlayerCooldown: 0 },
+    { id: 'sf', kind: 'star_fall', x: 300, y: 300, radius: 60, timer: 1, maxTimer: 1.2, armDelay: 0.01, damage: 1, color: COLORS.SERAFIN, hitPlayerCooldown: 0 },
+    { id: 'pb', kind: 'prism_beam', x: 200, y: 300, vx: 0, vy: 0, w: 220, h: 12, radius: 220, timer: 2, maxTimer: 3, armDelay: 0, damage: 1, color: COLORS.PRISMA, hitPlayerCooldown: 0 },
+  ];
+
+  for (const z of zoneKinds) {
+    // 1a) Non-dashing unshielded player takes damage & respects zone cooldown
+    const h = createCombatHarness();
+    h.player.x = 300;
+    h.player.y = 300;
+    h.player.shield = 0;
+    h.player.stats.hp = 6;
+    h.room.combatZones = [{ ...z }];
+    const iCtx = makeInterCtx(h);
+    updateCombatZones(iCtx, (amt, sx, sy) => damagePlayer(h.ctx, amt, sx, sy), () => {}, 0.05);
+    assert.equal(h.player.stats.hp, 5, `${z.kind} must deal 1 damage to exposed player`);
+    if (z.kind !== 'star_fall') {
+      assert.ok(h.room.combatZones[0].hitPlayerCooldown > 0, `${z.kind} must set hitPlayerCooldown`);
+      h.player.invulnTimer = 0;
+      updateCombatZones(iCtx, (amt, sx, sy) => damagePlayer(h.ctx, amt, sx, sy), () => {}, 0.05);
+      assert.equal(h.player.stats.hp, 5, `${z.kind} must respect hitPlayerCooldown`);
+    }
+
+    // 1b) Dash i-frames ignore damage
+    const hd = createCombatHarness();
+    hd.player.x = 300;
+    hd.player.y = 300;
+    hd.player.shield = 0;
+    hd.player.stats.hp = 6;
+    hd.player.dashTimer = 0.2;
+    hd.room.combatZones = [{ ...z }];
+    updateCombatZones(makeInterCtx(hd), (amt, sx, sy) => damagePlayer(hd.ctx, amt, sx, sy), () => {}, 0.05);
+    assert.equal(hd.player.stats.hp, 6, `${z.kind} must respect dashTimer i-frames`);
+
+    // 1c) Aegis blocks damage with aegisHitCooldown (no spam)
+    const ha = createCombatHarness();
+    ha.player.x = 300;
+    ha.player.y = 300;
+    ha.player.shield = 0;
+    ha.player.stats.hp = 6;
+    ha.player.aegisTimer = 2.0;
+    ha.player.aegisHitCooldown = 0;
+    ha.room.combatZones = [{ ...z }];
+    updateCombatZones(makeInterCtx(ha), (amt, sx, sy) => damagePlayer(ha.ctx, amt, sx, sy), () => {}, 0.05);
+    assert.equal(ha.player.stats.hp, 6, `${z.kind} must be blocked by aegisTimer`);
+    assert.ok(ha.player.aegisHitCooldown > 0, `${z.kind} must trigger aegisHitCooldown`);
+
+    // 1d) Immortality Totem revives once with no double death
+    const ht = createCombatHarness();
+    let kills = 0;
+    ht.ctx.onPlayerKilled = () => { kills++; };
+    ht.player.x = 300;
+    ht.player.y = 300;
+    ht.player.shield = 0;
+    ht.player.stats.hp = 1;
+    ht.player.offhandRelic = 'immortality_totem';
+    ht.room.combatZones = [{ ...z }];
+    updateCombatZones(makeInterCtx(ht), (amt, sx, sy) => damagePlayer(ht.ctx, amt, sx, sy), () => {}, 0.05);
+    assert.equal(kills, 0, `${z.kind} lethal hit with totem must not kill player`);
+    assert.equal(ht.player.offhandRelic, null, `${z.kind} must consume totem once`);
+    assert.ok(ht.player.stats.hp >= 2 && ht.player.invulnTimer > 0);
+  }
+
+  // 2) Prisma projectile colliding with a pillar spawns 3 clear, non-recursive shards
+  const hp = createCombatHarness();
+  const pillar = createTestObstacle('p-center', 'pillar', 420, 290, 60, 60, 999);
+  pillar.destructible = false;
+  hp.room.obstacles.push(pillar);
+  hp.projectiles.push({
+    id: hp.ctx.nextId(),
+    fromPlayer: false,
+    x: 405,
+    y: 320,
+    vx: 400,
+    vy: 0,
+    radius: 7.5,
+    damage: 1,
+    color: COLORS.PRISMA,
+    bouncesLeft: 0,
+    pierceLeft: 0,
+    homingStrength: 0,
+    life: 1.0,
+    maxLife: 1.15,
+    trailX: 395,
+    trailY: 320,
+    splitOnExpire: true,
+    hitIds: null,
+  });
+  updateProjectiles(hp.ctx, 0.05);
+  assert.equal(hp.projectiles.length, 3, 'Prisma pillar collision must emit 3 crystal shards');
+  for (const s of hp.projectiles) {
+    assert.equal(s.splitOnExpire, false, 'Split shards must never recurse');
+    const insidePillar = s.x > pillar.x && s.x < pillar.x + pillar.w && s.y > pillar.y && s.y < pillar.y + pillar.h;
+    assert.equal(insidePillar, false, 'Shard must spawn clear of pillar interior');
+  }
+
+  // 3) emp_pulse clears ember_nova and star_fall while preserving magma_lane, seismic_ring, prism_beam
+  const he = createCombatHarness();
+  he.player.offhandRelic = 'emp_pulse';
+  const clearedKinds: CombatZoneKind[] = [];
+  he.ctx.clearCombatZonesByKind = (k) => { clearedKinds.push(k); };
+  assert.equal(useOffhandRelic(he.ctx), 'used');
+  assert.ok(clearedKinds.includes('ember_nova'), 'EMP must clear ember_nova');
+  assert.ok(clearedKinds.includes('star_fall'), 'EMP must clear star_fall');
+  assert.ok(clearedKinds.includes('vortex_pull'));
+  assert.ok(clearedKinds.includes('mortar_strike'));
+  assert.equal(clearedKinds.includes('magma_lane'), false);
+  assert.equal(clearedKinds.includes('seismic_ring'), false);
+  assert.equal(clearedKinds.includes('prism_beam'), false);
+
+  // 4) Boss phase-gate cleanups & Cryo-Seraph anchor while prism_beam is active
+  const hc = createCombatHarness();
+  const cruc = createEnemy(10, 'boss', 540, 300, 4);
+  cruc.bossInvulnTimer = 0;
+  cruc.hp = cruc.bossGateHpFloor!;
+  const crucCleared: CombatZoneKind[] = [];
+  updateEnemies([cruc], hc.player, [], 0.05, {
+    spawnProjectile: () => {},
+    spawnMinion: () => {},
+    spawnCombatZone: () => {},
+    clearCombatZonesByKind: (k) => { crucCleared.push(k); },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {},
+    particles: hc.ctx.particles,
+    floorNumber: 4,
+  });
+  assert.ok(crucCleared.includes('magma_lane') && crucCleared.includes('seismic_ring'));
+
+  const hcs = createCombatHarness();
+  const cryo = createEnemy(20, 'boss', 540, 330, 5);
+  cryo.bossInvulnTimer = 0;
+  cryo.bossPattern = 'fan_sweep';
+  cryo.telegraphTimer = 0.01;
+  const cryoCleared: CombatZoneKind[] = [];
+  const cryoZones: CombatZoneEffect[] = [];
+  const cryoCb: EnemyUpdateCallbacks = {
+    spawnProjectile: () => {},
+    spawnMinion: () => {},
+    spawnCombatZone: (z) => { cryoZones.push(z); },
+    clearCombatZonesByKind: (k) => { cryoCleared.push(k); },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {},
+    particles: hcs.ctx.particles,
+    floorNumber: 5,
+  };
+  updateEnemies([cryo], hcs.player, [], 0.05, cryoCb);
+  assert.ok(cryoZones.some((z) => z.kind === 'prism_beam'), 'Cryo-Seraph must spawn prism_beam');
+  hcs.player.x = 120;
+  hcs.player.y = 120;
+  cryo.telegraphTimer = 0;
+  updateEnemies([cryo], hcs.player, [], 0.05, cryoCb);
+  assert.equal(cryo.vx, 0, 'Cryo-Seraph must stay anchored horizontally while prism_beam is active');
+  assert.equal(cryo.vy, 0, 'Cryo-Seraph must stay anchored vertically while prism_beam is active');
+
+  cryoCleared.length = 0;
+  cryo.bossInvulnTimer = 0;
+  cryo.hp = cryo.bossGateHpFloor!;
+  updateEnemies([cryo], hcs.player, [], 0.05, cryoCb);
+  assert.ok(cryoCleared.includes('prism_beam'));
+  assert.ok(cryoCleared.includes('star_fall'));
+  assert.ok(cryoCleared.includes('frost_zone'));
+
+  // 5) resetRoomEntities clears frostSlowTimer & fallback for legacy P4 without completedFloors returns 4
+  const fakeEngine = {
+    player: { ...createPlayer(), frostSlowTimer: 0.25 },
+    projectiles: [] as ProjectileEntity[],
+    beams: [] as BeamEffect[],
+    floatingTexts: [] as Array<unknown>,
+    particles: hc.ctx.particles,
+    enemies: [] as EnemyEntity[],
+    roomTransitionAlpha: 0,
+  };
+  const resetRoom = (
+    GameEngine.prototype as unknown as {
+      resetRoomEntities: (px: number, py: number, invuln: number, fade: number) => void;
+    }
+  ).resetRoomEntities;
+  resetRoom.call(fakeEngine, 540, 330, 0.5, 0.5);
+  assert.equal(fakeEngine.player.frostSlowTimer, 0, 'resetRoomEntities must clear frostSlowTimer');
+
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() { return store.size; },
+    clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  };
+  mockStorage.setItem(
+    RECORDS_STORAGE_KEY,
+    JSON.stringify({ bestFloor: 4, victories: 1, completed: true })
+  );
+  const mig4NoField = loadPlayerRecords(mockStorage);
+  assert.equal(mig4NoField.completedFloors, 4, 'Legacy P4 record without completedFloors preserves 4');
+  assert.equal(mig4NoField.completed, false, 'Legacy P4 record must not show Completed for 5-floor build');
+
+  // 6) Package.json & sw.js release 2.1.0 contract
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+  assert.equal(pkg.version, '2.1.0');
+  const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
+  assert.match(swSrc, /const CACHE_NAME = 'neon-crypt-v5'/);
 });
 
 

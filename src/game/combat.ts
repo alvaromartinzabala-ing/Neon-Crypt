@@ -801,8 +801,19 @@ export function splitPrismProjectile(
   const hasNormal = normalX !== 0 || normalY !== 0;
   const baseAng = hasNormal ? Math.atan2(normalY, normalX) : Math.atan2(b.vy, b.vx);
   const offsets = hasNormal ? [-0.85, 0, 0.85] : [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3];
-  const sx = clamp(b.x + normalX * 6, WORLD.WALL_THICKNESS + 5, WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 5);
-  const sy = clamp(b.y + normalY * 6, WORLD.WALL_THICKNESS + 5, WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 5);
+  const rawX = clamp(
+    b.x + normalX * 6,
+    WORLD.WALL_THICKNESS + 5,
+    WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 5
+  );
+  const rawY = clamp(
+    b.y + normalY * 6,
+    WORLD.WALL_THICKNESS + 5,
+    WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 5
+  );
+  const clear = findClearMinionSpot(rawX, rawY, 5, ctx.room.obstacles);
+  const sx = clamp(clear.x, WORLD.WALL_THICKNESS + 5, WORLD.ROOM_WIDTH - WORLD.WALL_THICKNESS - 5);
+  const sy = clamp(clear.y, WORLD.WALL_THICKNESS + 5, WORLD.ROOM_HEIGHT - WORLD.WALL_THICKNESS - 5);
   for (let i = 0; i < offsets.length; i++) {
     const ang = baseAng + offsets[i];
     ctx.projectiles.push({
@@ -1205,6 +1216,8 @@ export function useOffhandRelic(ctx: CombatContext): OffhandUseResult {
 
   ctx.clearCombatZonesByKind?.('vortex_pull');
   ctx.clearCombatZonesByKind?.('mortar_strike');
+  ctx.clearCombatZonesByKind?.('ember_nova');
+  ctx.clearCombatZonesByKind?.('star_fall');
   for (let i = 0; i < ctx.enemies.length; i++) {
     const e = ctx.enemies[i];
     if (e.dying || e.kind === 'boss') continue;

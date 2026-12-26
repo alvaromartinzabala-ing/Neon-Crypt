@@ -46,6 +46,7 @@ interface BossRiftPairState {
   rifts: { x: number; y: number; fireTimer: number; life: number; armed: boolean; armTimer: number }[];
   pendingShrinkPhase: number;
   vortexZoneTimer: number;
+  prismBeamTimer: number;
 }
 
 const bossStateMap = new WeakMap<EnemyEntity, BossRiftPairState>();
@@ -53,7 +54,7 @@ const bossStateMap = new WeakMap<EnemyEntity, BossRiftPairState>();
 function getBossAuxState(e: EnemyEntity): BossRiftPairState {
   let state = bossStateMap.get(e);
   if (!state) {
-    state = { rifts: [], pendingShrinkPhase: 1, vortexZoneTimer: 0 };
+    state = { rifts: [], pendingShrinkPhase: 1, vortexZoneTimer: 0, prismBeamTimer: 0 };
     bossStateMap.set(e, state);
   }
   return state;
@@ -1107,6 +1108,11 @@ export function tickFloorBossTimers(
   if (e.bossId === 'nameless') {
     const aux = getBossAuxState(e);
     tickNamelessAuxTimers(e, aux, player, e.bossPhase ?? 1, callbacks, dt);
+  } else if (e.bossId === 'cryo_seraph') {
+    const aux = getBossAuxState(e);
+    if (aux.prismBeamTimer > 0) {
+      aux.prismBeamTimer = Math.max(0, aux.prismBeamTimer - dt);
+    }
   }
 }
 
@@ -1669,6 +1675,8 @@ function updateCrucibleAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
     e.telegraphTimer = 0;
     e.bossPatternStep = 0;
     e.attackCooldown = 0.45;
+    callbacks.clearCombatZonesByKind?.('magma_lane');
+    callbacks.clearCombatZonesByKind?.('seismic_ring');
   }
 
   const currentPhase = e.bossPhase ?? 1;
@@ -1835,12 +1843,19 @@ function updateCrucibleAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
 
 function updateCryoSeraphAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
   const { enemies, player, obstacles, dt, dirToPlayerX, dirToPlayerY, angleToPlayer, callbacks, nextZoneId } = ctx;
+  const aux = getBossAuxState(e);
+  if (aux.prismBeamTimer > 0) {
+    aux.prismBeamTimer = Math.max(0, aux.prismBeamTimer - dt);
+  }
   const gateTriggered = advanceBossPhaseGates(e, 'cryo_seraph', 15, 5.2, callbacks, dt);
   if (gateTriggered) {
     e.telegraphTimer = 0;
     e.bossPatternStep = 0;
     e.attackCooldown = 0.45;
+    aux.prismBeamTimer = 0;
     callbacks.clearCombatZonesByKind?.('prism_beam');
+    callbacks.clearCombatZonesByKind?.('star_fall');
+    callbacks.clearCombatZonesByKind?.('frost_zone');
   }
 
   const currentPhase = e.bossPhase ?? 1;
@@ -1851,10 +1866,13 @@ function updateCryoSeraphAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
     e.attackCooldown -= dt;
   }
 
-  // Graceful hover centering for beams, gentle drift otherwise
+  // Keep Cryo-Seraph anchored at beam origin while rotating prism beams are active
   const cx = WORLD.ROOM_WIDTH * 0.5;
   const cy = WORLD.ROOM_HEIGHT * 0.5;
-  if (e.bossPattern === 'fan_sweep') {
+  if (aux.prismBeamTimer > 0) {
+    e.vx = 0;
+    e.vy = 0;
+  } else if (e.bossPattern === 'fan_sweep') {
     const dxC = cx - e.x;
     const dyC = cy - e.y;
     const distC = Math.hypot(dxC, dyC) || 1;
@@ -1952,6 +1970,9 @@ function updateCryoSeraphAI(e: EnemyEntity, ctx: EnemyAIFrameContext): void {
             hitPlayerCooldown: 0,
           });
         }
+        aux.prismBeamTimer = 3.7;
+        e.vx = 0;
+        e.vy = 0;
         callbacks.particles.ring(e.x, e.y, COLORS.SERAFIN, e.radius + 16, 0.44);
         e.bossPattern = 'charge';
         e.bossPatternStep = 0;

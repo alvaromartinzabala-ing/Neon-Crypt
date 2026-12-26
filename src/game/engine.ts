@@ -731,6 +731,7 @@ export class GameEngine {
     this.isDevRun = false;
     this.floorNumber = 1;
     this.interactionState.floorNumber = 1;
+    this.player.frostSlowTimer = 0;
     this.minimapExpanded = false;
     this.pendingFloorAdvance = false;
     this.resetSimulationState();
@@ -1140,6 +1141,7 @@ export class GameEngine {
     this.player.vx = 0;
     this.player.vy = 0;
     this.player.dashTimer = 0;
+    this.player.frostSlowTimer = 0;
     this.player.afterimages.length = 0;
     this.player.invulnTimer = Math.max(this.player.invulnTimer, invuln);
 

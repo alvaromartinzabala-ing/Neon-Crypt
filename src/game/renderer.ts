@@ -3369,6 +3369,17 @@ function drawProjectiles(
     ctx.fill();
 
     ctx.globalAlpha = 1;
+    if (
+      !p.fromPlayer &&
+      (p.color === COLORS.CRYO_SERAPH || p.color === '#e0f2fe' || p.color === '#bae6fd')
+    ) {
+      // Subtle dark slate outer ring keeps bright Zero Chamber orbs readable over white prism beams
+      ctx.strokeStyle = '#082f49';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius + 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.fillStyle = p.fromPlayer ? '#e0f2fe' : '#fff1f2';
     ctx.strokeStyle = p.color;
     ctx.lineWidth = 2;

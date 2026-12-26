@@ -11,7 +11,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version ?? '2.0.1'),
+    __APP_VERSION__: JSON.stringify(pkg.version ?? '2.1.0'),
   },
   resolve: {
     alias: {
