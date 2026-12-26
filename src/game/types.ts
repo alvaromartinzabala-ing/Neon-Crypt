@@ -9,8 +9,8 @@ export type GamePhase =
 
 export type Direction = 'north' | 'south' | 'east' | 'west';
 
-export type FloorNumber = 1 | 2 | 3 | 4;
-export type FloorTheme = 'crypt' | 'reactor' | 'void' | 'foundry';
+export type FloorNumber = 1 | 2 | 3 | 4 | 5;
+export type FloorTheme = 'crypt' | 'reactor' | 'void' | 'foundry' | 'cryo';
 
 export type RoomType = 'start' | 'combat' | 'treasure' | 'shop' | 'boss';
 
@@ -31,9 +31,12 @@ export type EnemyKind =
   | 'forjador'
   | 'piroclasto'
   | 'brasa'
+  | 'prisma'
+  | 'glaciar'
+  | 'serafin'
   | 'boss';
 
-export type BossId = 'warden' | 'ibera_lord' | 'nameless' | 'crucible';
+export type BossId = 'warden' | 'ibera_lord' | 'nameless' | 'crucible' | 'cryo_seraph';
 
 export type EliteModifier = 'swift' | 'armored' | 'explosive';
 
@@ -58,7 +61,10 @@ export type CombatZoneKind =
   | 'magma_pool'
   | 'seismic_ring'
   | 'magma_lane'
-  | 'ember_nova';
+  | 'ember_nova'
+  | 'frost_zone'
+  | 'prism_beam'
+  | 'star_fall';
 
 export interface CombatZoneEffect {
   id: string;
@@ -387,6 +393,7 @@ export interface PlayerEntity {
   totemFlashTimer: number;
   empWaveTimer: number;
   offhandFeedbackCooldown: number;
+  frostSlowTimer?: number;
   fractionalProjectileCarry?: number;
   fractionalPierceCarry?: number;
   fractionalRicochetCarry?: number;
@@ -471,6 +478,7 @@ export interface ProjectileEntity {
   isWave?: boolean;
   stunDuration?: number;
   empowered?: boolean;
+  splitOnExpire?: boolean;
   hitIds: Set<number> | null;
   life: number;
   maxLife: number;
@@ -633,7 +641,7 @@ export const WORLD = {
   WALL_THICKNESS: 46,
   DOOR_WIDTH: 112,
   GRID_SIZE: 9,
-  TOTAL_FLOORS: 4,
+  TOTAL_FLOORS: 5,
   TILE_SIZE: 60,
   MAX_DT: 0.05,
 } as const;
@@ -691,6 +699,16 @@ export const FLOOR_THEME_PALETTES: Record<
     accent: '#fbbf24',
     hazardAccent: '#ef4444',
   },
+  cryo: {
+    floor: '#07131e',
+    grid: '#0f2333',
+    wallFill: '#122739',
+    wallEdge: '#7dd3fc',
+    pillar: '#173146',
+    pillarEdge: '#bae6fd',
+    accent: '#e0f2fe',
+    hazardAccent: '#fde68a',
+  },
 };
 
 export const COLORS = {
@@ -739,7 +757,11 @@ export const COLORS = {
   FORJADOR: '#ea580c',
   PIROCLASTO: '#f97316',
   BRASA: '#fbbf24',
+  PRISMA: '#7dd3fc',
+  GLACIAR: '#38bdf8',
+  SERAFIN: '#fde68a',
   IBERA_LORD: '#06b6d4',
   NAMELESS: '#e879f9',
   CRUCIBLE: '#f59e0b',
+  CRYO_SERAPH: '#e0f2fe',
 } as const;

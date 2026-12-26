@@ -163,6 +163,7 @@ import {
 import { computeScaledShake } from './combat';
 import {
   BeamEffect,
+  COLORS,
   CombatZoneEffect,
   CombatZoneKind,
   Direction,
@@ -409,9 +410,9 @@ function createEnemyCallbacks(): EnemyCallbackLog {
   return { callbacks, projectiles, counters };
 }
 
-test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 4 floors', () => {
+test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 5 floors', () => {
   const dirs: Direction[] = ['north', 'south', 'east', 'west'];
-  const floorNumbers: FloorNumber[] = [1, 2, 3, 4];
+  const floorNumbers: FloorNumber[] = [1, 2, 3, 4, 5];
   assert.ok(COMBAT_LAYOUTS.length >= 12, 'At least twelve hand-authored combat layouts');
 
   for (let seed = 1001; seed <= 1025; seed++) {
@@ -424,7 +425,9 @@ test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 4 fl
             ? 'reactor'
             : floorNumber === 3
               ? 'void'
-              : 'foundry';
+              : floorNumber === 4
+                ? 'foundry'
+                : 'cryo';
       assert.equal(floor.gridSize, 9, `Seed ${seed} floor ${floorNumber}: expected 9x9 grid`);
       assert.equal(floor.floorNumber, floorNumber);
       assert.equal(floor.theme, expectedTheme);
@@ -810,10 +813,10 @@ test('minimap settings clamp opacity, record floor 3, and feed the HUD snapshot'
   assert.equal(snapshot.minimapExpanded, true);
 });
 
-test('getLocalizedFloor covers floors 1-4 in ES and EN and minimap i18n keys exist', () => {
-  const floorNumbers: FloorNumber[] = [1, 2, 3, 4];
-  const expectedEsNames = ['Cripta', 'Reactor', 'Vacío', 'Fundición'];
-  const expectedEnNames = ['Crypt', 'Reactor', 'Void', 'Foundry'];
+test('getLocalizedFloor covers floors 1-5 in ES and EN and minimap i18n keys exist', () => {
+  const floorNumbers: FloorNumber[] = [1, 2, 3, 4, 5];
+  const expectedEsNames = ['Cripta', 'Reactor', 'Vacío', 'Fundición', 'Cámara Cero'];
+  const expectedEnNames = ['Crypt', 'Reactor', 'Void', 'Foundry', 'Zero Chamber'];
 
   for (let i = 0; i < floorNumbers.length; i++) {
     const floorNumber = floorNumbers[i];
@@ -2783,20 +2786,24 @@ test('Phase 2.5 floor portal & records: [F] portal activation, Floor 3 victory r
   assert.equal(afterF3Win.victories, 1, 'Floor 3 win must open Floor 4 portal, not run victory');
   assert.equal(afterF3Win.completed, false);
 
-  // Reaching Floor 4 and losing updates bestFloor to 4 without marking completed
-  const afterF4Loss = recordRunResult(22, 160, false, mockStorage, 4);
-  assert.equal(afterF4Loss.bestFloor, 4);
-  assert.equal(afterF4Loss.bestRoomsCleared, 22);
-  assert.equal(afterF4Loss.bestEnemiesDefeated, 160);
-  assert.equal(afterF4Loss.victories, 1);
-  assert.equal(afterF4Loss.completed, false);
-
-  // Completing Floor 4 (defeating The Crucible) increments victory & sets completed
+  // Reaching Floor 4 and winning does not count as victory or completion when TOTAL_FLOORS === 5
   const afterF4Win = recordRunResult(25, 190, true, mockStorage, 4);
   assert.equal(afterF4Win.bestFloor, 4);
-  assert.equal(afterF4Win.completedFloors, 4);
-  assert.equal(afterF4Win.victories, 2);
-  assert.equal(afterF4Win.completed, true);
+  assert.equal(afterF4Win.victories, 1, 'Floor 4 win must open Floor 5 portal, not run victory');
+  assert.equal(afterF4Win.completed, false);
+
+  // Reaching Floor 5 and losing updates bestFloor to 5 without marking completed
+  const afterF5Loss = recordRunResult(28, 220, false, mockStorage, 5);
+  assert.equal(afterF5Loss.bestFloor, 5);
+  assert.equal(afterF5Loss.victories, 1);
+  assert.equal(afterF5Loss.completed, false);
+
+  // Completing Floor 5 (defeating Cryo-Seraph) increments victory & sets completed
+  const afterF5Win = recordRunResult(32, 260, true, mockStorage, 5);
+  assert.equal(afterF5Win.bestFloor, 5);
+  assert.equal(afterF5Win.completedFloors, 5);
+  assert.equal(afterF5Win.victories, 2);
+  assert.equal(afterF5Win.completed, true);
 });
 
 test('Phase 2.5 audit regression: Nameless contracts arena on exact phase change without stacking void_shrink, and Eco splits clear pillars', () => {
@@ -3156,30 +3163,35 @@ test('Phase 2.5 audit regression: GameEngine clears boss-hz-* traps, guards pend
     engine.triggerBossKilled();
     assert.equal(engine.getPendingEnd(), 'gameover', 'onBossKilled must not overwrite pending gameover');
 
-    // 4) Floor 3 boss kill opens Floor 4 portal; Floor 4 dev win stays isolated AND guards races
+    // 4) Floor 3 & Floor 4 kills open portals; Floor 5 dev win stays isolated AND guards races
     engine.startDevFloorRun(3, 5151);
     engine.triggerBossKilled();
     assert.equal(engine.getPendingEnd(), null, 'Floor 3 Nameless kill must open portal to Floor 4');
     assert.equal(engine.getCurrentRoom().floorExitPortal?.targetFloor, 4);
 
     engine.startDevFloorRun(4, 5252);
-    const f4Boss = createEnemy(77, 'boss', 540, 330, 4);
+    engine.triggerBossKilled();
+    assert.equal(engine.getPendingEnd(), null, 'Floor 4 Crucible kill must open portal to Floor 5');
+    assert.equal(engine.getCurrentRoom().floorExitPortal?.targetFloor, 5);
+
+    engine.startDevFloorRun(5, 5353);
+    const f5Boss = createEnemy(77, 'boss', 540, 330, 5);
     engine.getCurrentRoom().floorExitPortal = {
       x: 540,
       y: 330,
       radius: 30,
-      targetFloor: 4,
+      targetFloor: 5,
       active: true,
       spawnDelay: 0,
       pulse: 0,
     };
     engine.triggerBossKilled();
     assert.equal(engine.getPendingEnd(), 'victory');
-    assert.equal(store.get(RECORDS_STORAGE_KEY), undefined, 'Dev Floor 4 victory must not persist records');
+    assert.equal(store.get(RECORDS_STORAGE_KEY), undefined, 'Dev Floor 5 victory must not persist records');
 
-    const prevHp = f4Boss.hp;
-    damageEnemy(engine.getCombatCtx(), f4Boss, 100, 1, 0);
-    assert.equal(f4Boss.hp, prevHp, 'damageEnemy must return immediately when pendingEndPhase is set');
+    const prevHp = f5Boss.hp;
+    damageEnemy(engine.getCombatCtx(), f5Boss, 100, 1, 0);
+    assert.equal(f5Boss.hp, prevHp, 'damageEnemy must return immediately when pendingEndPhase is set');
 
     engine.getInteractionCtx().state.interactPressed = true;
     assert.equal(
@@ -3306,8 +3318,8 @@ test('Phase 3 settings migration, audio uiGain separation, ParticlePool scaling,
   pool.burst(100, 100, '#38bdf8', 20, 40, 80);
   assert.equal(pool.items.filter((p) => p.active).length, 20, '100% particle intensity emits full count');
 
-  // Bestiary catalog derives directly from live enemies & bosses (all 16 common + 4 bosses)
-  assert.equal(BESTIARY_ENTRIES.length, 20);
+  // Bestiary catalog derives directly from live enemies & bosses (all 19 common + 5 bosses)
+  assert.equal(BESTIARY_ENTRIES.length, 24);
   for (const entry of BESTIARY_ENTRIES) {
     const sample = createBestiaryPreviewEntity(entry.kind, entry.bossId);
     assert.equal(sample.maxHp, entry.hp, `${entry.key} HP must match factory maxHp`);
@@ -4618,22 +4630,26 @@ test('v2.0-A world & lighting: visualQuality persistence/migration, LightBuffer 
     'NaN directional angle must be rejected'
   );
 
-  // 3) Biome tileset specs & deterministic door-safe wall fixtures for Floors 1, 2, 3, 4
+  // 3) Biome tileset specs & deterministic door-safe wall fixtures for Floors 1, 2, 3, 4, 5
   const f1Spec = getBiomeTilesetSpec(getThemeForFloor(1));
   const f2Spec = getBiomeTilesetSpec(getThemeForFloor(2));
   const f3Spec = getBiomeTilesetSpec(getThemeForFloor(3));
   const f4Spec = getBiomeTilesetSpec(getThemeForFloor(4));
+  const f5Spec = getBiomeTilesetSpec(getThemeForFloor(5));
   assert.equal(f1Spec.theme, 'crypt');
   assert.equal(f2Spec.theme, 'reactor');
   assert.equal(f3Spec.theme, 'void');
   assert.equal(f4Spec.theme, 'foundry');
+  assert.equal(f5Spec.theme, 'cryo');
   assert.notEqual(f1Spec.wallFront, f2Spec.wallFront);
   assert.notEqual(f2Spec.wallFront, f3Spec.wallFront);
   assert.notEqual(f3Spec.wallFront, f4Spec.wallFront);
+  assert.notEqual(f4Spec.wallFront, f5Spec.wallFront);
   assert.equal(f1Spec.wallLightKind, 'torch');
   assert.equal(f2Spec.wallLightKind, 'conduit');
   assert.equal(f3Spec.wallLightKind, 'crystal');
   assert.equal(f4Spec.wallLightKind, 'vent');
+  assert.equal(f5Spec.wallLightKind, 'prism');
 
   const testFloor = generateDungeonFloor(4242, 2);
   const startRoom = testFloor.rooms.get(testFloor.startKey)!;
@@ -4648,8 +4664,8 @@ test('v2.0-A world & lighting: visualQuality persistence/migration, LightBuffer 
 
 test('v2.0-B animated sprites: full catalog coverage, animation helpers, flipping, and DOM-less Node safety', () => {
   const allKeys = new Set(getAllSpriteKeys());
-  assert.equal(ALL_SPRITE_ENEMY_KINDS.length, 16);
-  assert.equal(ALL_SPRITE_BOSS_IDS.length, 4);
+  assert.equal(ALL_SPRITE_ENEMY_KINDS.length, 19);
+  assert.equal(ALL_SPRITE_BOSS_IDS.length, 5);
   assert.equal(ALL_SPRITE_WEAPON_IDS.length, 1);
   assert.equal(ALL_SPRITE_RELIC_IDS.length, 4);
   assert.equal(PLAYER_SPRITE_FRAME_COUNT, 4);
@@ -4908,7 +4924,7 @@ test('v2.0.1 Ibera Lord no projectiles: emits 0 boss projectiles across all 3 ph
 });
 
 test('Floor 4 The Foundry: scaling, pool, economy, clean Crucible arena, AI patterns, anti-burst timing, and legacy v2.0.1 migration', () => {
-  assert.equal(WORLD.TOTAL_FLOORS, 4);
+  assert.equal(WORLD.TOTAL_FLOORS, 5);
 
   // 1) Generation, clean Crucible arena, pool exclusions, and room spawn counts
   const forbiddenF1 = new Set<EnemyKind>([
@@ -5155,7 +5171,256 @@ test('Floor 4 The Foundry: scaling, pool, economy, clean Crucible arena, AI patt
   assert.equal(es.bosses.crucible.name, 'THE CRUCIBLE');
   assert.equal(en.bosses.crucible.name, 'THE CRUCIBLE');
   assert.ok(es.armory.scalesFloor3Note.includes('3.4') && en.armory.scalesFloor3Note.includes('3.4'));
-  assert.ok(es.end.victoryDesc.includes('4') && en.end.victoryDesc.includes('4'));
+  assert.ok(es.end.victoryDesc.includes('5') && en.end.victoryDesc.includes('5'));
+});
+
+test('Floor 5 Zero Chamber: scaling, pool, economy, clean Cryo-Seraph arena, prisma split, frost slow, boss patterns, anti-burst timing, and 5-floor migration', () => {
+  assert.equal(WORLD.TOTAL_FLOORS, 5);
+
+  // 1) Generation, clean Cryo-Seraph arena, pool exclusions, and room spawn counts
+  const forbiddenF1 = new Set<EnemyKind>([
+    'rusher',
+    'sniper',
+    'shotgunner',
+    'orbiter',
+    'shieldbearer',
+    'predictor',
+    'hex_caster',
+  ]);
+  const seenCryo = new Set<EnemyKind>();
+  for (let seed = 5001; seed <= 5015; seed++) {
+    const f5 = generateDungeonFloor(seed, 5);
+    assert.equal(f5.theme, 'cryo');
+    assert.equal(f5.floorNumber, 5);
+    const bossRoom = f5.rooms.get(f5.bossKey)!;
+    assert.equal(bossRoom.hazards.length, 0, 'Cryo-Seraph arena must have 0 environmental traps');
+    assert.equal(
+      bossRoom.obstacles.some((o) => o.kind === 'barrel'),
+      false,
+      'Cryo-Seraph arena must have no explosive barrel bb0'
+    );
+    for (const room of f5.rooms.values()) {
+      if (room.type === 'combat') {
+        assert.equal(room.portals.length, 0, 'Cryo rooms must not spawn Void portals');
+        assert.equal(room.darkZones?.length ?? 0, 0, 'Cryo rooms must not spawn Void dark zones');
+        assert.ok(room.spawns.length >= 6 && room.spawns.length <= 10, `Cryo spawn count 6..10, got ${room.spawns.length}`);
+        const elites = room.spawns.filter((s) => s.eliteModifier).length;
+        assert.ok(elites <= 3, `Cryo maxElites <= 3, got ${elites}`);
+        for (const sp of room.spawns) {
+          assert.equal(forbiddenF1.has(sp.kind), false, `Cryo must exclude F1 common ${sp.kind}`);
+          seenCryo.add(sp.kind);
+        }
+      }
+    }
+  }
+  assert.ok(seenCryo.has('prisma'));
+  assert.ok(seenCryo.has('glaciar'));
+  assert.ok(seenCryo.has('serafin'));
+
+  // 2) Scaling x4.0 HP / x1.24 speed & Cryo-Seraph base (5800 HP, 5 phases)
+  const f1Base = createEnemy(1, 'rusher', 0, 0, 1);
+  const f5Rusher = createEnemy(2, 'rusher', 0, 0, 5);
+  assert.equal(f5Rusher.maxHp, Math.round(f1Base.maxHp * 4.0));
+  assert.ok(Math.abs(f5Rusher.speed / f1Base.speed - 1.24) < 1e-6);
+  const seraph = createEnemy(3, 'boss', 540, 300, 5);
+  assert.equal(seraph.bossId, 'cryo_seraph');
+  assert.equal(seraph.maxHp, 5800);
+  assert.equal(seraph.bossMaxPhases, 5);
+
+  // 3) Economy Floor 5: shop & relic cost multiplier x2.25
+  const shopF5 = createShopPedestals('shop-f5', 0, () => 0.1, undefined, undefined, 5);
+  const costs = new Map(shopF5.map((p) => [p.kind, p.cost]));
+  assert.equal(costs.get('shop_heal'), 26);
+  assert.equal(costs.get('shop_shield'), 36);
+  assert.equal(costs.get('shop_upgrade'), 45);
+  assert.equal(costs.get('shop_reroll'), 20);
+  const shopF5Reroll2 = createShopPedestals('shop-f5', 2, () => 0.1, undefined, undefined, 5);
+  assert.equal(shopF5Reroll2.find((p) => p.kind === 'shop_reroll')?.cost, 44);
+  assert.equal(getOffhandRelicCost('healing_potion', 5), Math.round(14 * 2.25));
+  assert.equal(getOffhandRelicCost('immortality_totem', 5), Math.round(34 * 2.25));
+
+  // 4) prisma split projectile (on expire) & glaciar frost_zone moderate slow (never immobilizes)
+  const h = createCombatHarness();
+  const zones: CombatZoneEffect[] = [];
+  h.room.combatZones = zones;
+  h.ctx.floorNumber = 5;
+  h.player.x = 300;
+  h.player.y = 330;
+
+  h.projectiles.push({
+    id: h.ctx.nextId(),
+    fromPlayer: false,
+    x: 480,
+    y: 330,
+    vx: 265,
+    vy: 0,
+    radius: 7.5,
+    damage: 1,
+    color: COLORS.PRISMA,
+    bouncesLeft: 0,
+    pierceLeft: 0,
+    homingStrength: 0,
+    life: 0.01,
+    maxLife: 1.15,
+    trailX: 460,
+    trailY: 330,
+    splitOnExpire: true,
+    hitIds: null,
+  });
+  updateProjectiles(h.ctx, 0.05);
+  assert.equal(h.projectiles.length, 3, 'Prisma orb must split into 3 crystal shards on expire');
+  assert.ok(h.projectiles.every((p) => !p.splitOnExpire), 'Split shards must not split recursively');
+
+  // frost_zone sets frostSlowTimer without damaging or immobilizing
+  zones.push({
+    id: 'fz-1',
+    kind: 'frost_zone',
+    x: 300,
+    y: 330,
+    radius: 82,
+    timer: 3.0,
+    maxTimer: 4.0,
+    armDelay: 0,
+    damage: 0,
+    color: COLORS.GLACIAR,
+    hitPlayerCooldown: 0,
+  });
+  let fzHits = 0;
+  const interCtx: InteractionContext = {
+    state: { floorSeed: 1, floorNumber: 5, combatRoomsClearedCount: 0, shopFeedbackCooldown: 0, interactPressed: false },
+    room: h.room,
+    player: h.player,
+    enemies: h.enemies,
+    particles: h.ctx.particles,
+    audio: h.ctx.audio,
+    runStats: h.ctx.runStats,
+    openUpgradeModal: () => {},
+    equipOffhandRelic: () => {},
+    applyNamedUpgrade: () => {},
+    spawnFloatingText: () => {},
+    showBanner: () => {},
+    emitHud: () => {},
+  };
+  h.player.dashTimer = 0;
+  updateCombatZones(interCtx, () => { fzHits++; }, () => {}, 0.05);
+  assert.equal(fzHits, 0, 'frost_zone must not deal damage');
+  assert.ok((h.player.frostSlowTimer ?? 0) > 0, 'frost_zone must apply frostSlowTimer');
+
+  // Verify slow reduces walk speed moderately (~0.62x) while still moving
+  const normalPlayer = createPlayer();
+  const slowedPlayer = createPlayer();
+  slowedPlayer.frostSlowTimer = 0.5;
+  const moveInput = { moveX: 1, moveY: 0, aimWorldX: 600, aimWorldY: 330, firing: false };
+  const playerCb = { particles: h.ctx.particles, onDash: () => {}, onDoorExit: () => {}, onFire: () => {} };
+  updatePlayer(normalPlayer, moveInput, [], { north: false, south: false, east: false, west: false }, true, 0.05, playerCb);
+  updatePlayer(slowedPlayer, moveInput, [], { north: false, south: false, east: false, west: false }, true, 0.05, playerCb);
+  assert.ok(slowedPlayer.vx > 0 && slowedPlayer.vx < normalPlayer.vx * 0.75, 'Frost slow must slow walk moderately without immobilizing');
+
+  // 5) Cryo-Seraph simulation: 5 phases, star roses, prism beams, star_fall, capped summons, timing 75..90s
+  zones.length = 0;
+  h.projectiles.length = 0;
+  const simBoss = createEnemy(50, 'boss', 540, 300, 5);
+  let sawRoses = false;
+  let sawPrismBeam = false;
+  let sawStarFall = false;
+  let sawSummon = false;
+  let maxPhase = 1;
+  let elapsed = 0;
+  const dt = 0.1;
+  const cb: EnemyUpdateCallbacks = {
+    spawnProjectile: (p) => {
+      sawRoses = true;
+      h.projectiles.push({ ...p, id: h.ctx.nextId(), hitIds: null });
+    },
+    spawnMinion: (kind) => {
+      if (kind === 'prisma' || kind === 'serafin') sawSummon = true;
+    },
+    spawnCombatZone: (z) => {
+      zones.push(z);
+      if (z.kind === 'prism_beam') sawPrismBeam = true;
+      if (z.kind === 'star_fall') sawStarFall = true;
+    },
+    clearCombatZonesByKind: (kind) => {
+      for (let i = zones.length - 1; i >= 0; i--) {
+        if (zones[i].kind === kind) zones.splice(i, 1);
+      }
+    },
+    onSniperTelegraph: () => {},
+    onBossPhaseTwo: () => {},
+    onBossPhaseChange: () => {},
+    onBossChargeImpact: () => {},
+    onBossHazardPulse: () => {
+      assert.fail('Cryo-Seraph must never emit environmental hazard pulses');
+    },
+    particles: h.ctx.particles,
+    floorNumber: 5,
+  };
+  h.enemies.length = 0;
+  h.enemies.push(simBoss);
+  while (!simBoss.dying && elapsed < 120) {
+    updateEnemies([simBoss], h.player, [], dt, cb);
+    maxPhase = Math.max(maxPhase, simBoss.bossPhase ?? 1);
+    damageEnemy(h.ctx, simBoss, 600, 1, 0);
+    for (let i = zones.length - 1; i >= 0; i--) {
+      zones[i].timer -= dt;
+      if (zones[i].armDelay > 0) zones[i].armDelay -= dt;
+      if (zones[i].timer <= 0) zones.splice(i, 1);
+    }
+    elapsed += dt;
+  }
+  assert.equal(maxPhase, 5, 'Cryo-Seraph must transition through all 5 phases');
+  assert.ok(sawRoses, 'Cryo-Seraph must fire star-rose bursts');
+  assert.ok(sawPrismBeam, 'Cryo-Seraph must spawn rotating prism_beam rays');
+  assert.ok(sawStarFall, 'Cryo-Seraph must trigger star_fall impacts');
+  assert.ok(sawSummon, 'Cryo-Seraph must summon capped prisma/serafin');
+  assert.ok(elapsed >= 70 && elapsed <= 95, `Cryo-Seraph min anti-burst duration 70..95s (got ${elapsed.toFixed(1)}s)`);
+
+  // Verify strict summon cap <= 2 simultaneous (prisma + serafin)
+  const capBoss = createEnemy(60, 'boss', 540, 300, 5);
+  const e1 = createEnemy(61, 'prisma', 360, 260, 5);
+  const e2 = createEnemy(62, 'serafin', 720, 260, 5);
+  e1.attackCooldown = 999;
+  e2.attackCooldown = 999;
+  let capSpawned = 0;
+  capBoss.bossPhase = 4;
+  capBoss.bossPattern = 'summon';
+  capBoss.telegraphTimer = 0.01;
+  updateEnemies([capBoss, e1, e2], h.player, [], 0.05, {
+    ...cb,
+    spawnMinion: () => { capSpawned++; },
+  });
+  assert.equal(capSpawned, 0, 'Cryo-Seraph must cap simultaneous prisma+serafin summons at 2');
+
+  // 6) Migration: legacy Floor 4 completed record must NOT show Completed for 5-floor build
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() { return store.size; },
+    clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  };
+  mockStorage.setItem(
+    RECORDS_STORAGE_KEY,
+    JSON.stringify({ bestFloor: 4, bestRoomsCleared: 24, bestEnemiesDefeated: 190, victories: 1, completedFloors: 4, completed: true })
+  );
+  const mig4 = loadPlayerRecords(mockStorage);
+  assert.equal(mig4.bestFloor, 4);
+  assert.equal(mig4.completedFloors, 4);
+  assert.equal(mig4.completed, false, 'Floor 4 completion must not mark 5-floor campaign Completed');
+
+  // 7) ES/EN i18n parity for Floor 5
+  const es = getStrings('es');
+  const en = getStrings('en');
+  assert.ok(es.armory.enemies.prisma.name && en.armory.enemies.prisma.name);
+  assert.ok(es.armory.enemies.glaciar.name && en.armory.enemies.glaciar.name);
+  assert.ok(es.armory.enemies.serafin.name && en.armory.enemies.serafin.name);
+  assert.equal(es.bosses.cryo_seraph.name, 'CRYO-SERAPH');
+  assert.equal(en.bosses.cryo_seraph.name, 'CRYO-SERAPH');
+  assert.ok(es.armory.scalesFloor4Note.includes('4.0') && en.armory.scalesFloor4Note.includes('4.0'));
+  assert.ok(es.end.victoryDesc.includes('5') && es.end.victoryDesc.includes('Cryo-Seraph'));
+  assert.ok(en.end.victoryDesc.includes('5') && en.end.victoryDesc.includes('Cryo-Seraph'));
 });
 
 

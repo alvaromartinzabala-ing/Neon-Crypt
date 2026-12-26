@@ -169,7 +169,9 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
           ? COLORS.NAMELESS
           : input.bossIntro.bossId === 'crucible'
             ? COLORS.CRUCIBLE
-            : COLORS.BOSS;
+            : input.bossIntro.bossId === 'cryo_seraph'
+              ? COLORS.CRYO_SERAPH
+              : COLORS.BOSS;
     bossIntro = {
       name: info.name,
       subtitle: info.subtitle,

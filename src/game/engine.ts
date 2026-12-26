@@ -411,8 +411,13 @@ export class GameEngine {
         if (
           this.floorNumber === 2 ||
           this.floorNumber === 4 ||
+          this.floorNumber === 5 ||
           this.enemies.some(
-            (en) => en.kind === 'boss' && (en.bossId === 'ibera_lord' || en.bossId === 'crucible')
+            (en) =>
+              en.kind === 'boss' &&
+              (en.bossId === 'ibera_lord' ||
+                en.bossId === 'crucible' ||
+                en.bossId === 'cryo_seraph')
           )
         ) {
           return;
@@ -638,7 +643,36 @@ export class GameEngine {
     this.interactionState.floorNumber = floor;
 
     if (floor >= 2) {
-      if (floor === 4) {
+      if (floor === 5) {
+        const loadout: ReadonlyArray<readonly [UpgradeId, FloorNumber]> = [
+          ['multishot', 1],
+          ['heavy', 1],
+          ['overclock', 1],
+          ['vitality', 1],
+          ['multishot', 2],
+          ['heavy', 2],
+          ['overclock', 2],
+          ['vitality', 2],
+          ['piercing', 3],
+          ['homing', 3],
+          ['multishot', 4],
+          ['heavy', 4],
+          ['overclock', 4],
+          ['vitality', 4],
+          ['multishot', 5],
+          ['heavy', 5],
+          ['overclock', 5],
+        ];
+        for (let i = 0; i < loadout.length; i++) {
+          const [upgId, simFloor] = loadout[i];
+          const prev = this.upgradeStacks.get(upgId) ?? 0;
+          this.player.stats = applyUpgradeToStats(this.player.stats, upgId, prev, simFloor);
+          this.upgradeStacks.set(upgId, prev + 1);
+        }
+        this.player.shards = 48;
+        this.player.shield = 2;
+        this.player.offhandRelic = 'immortality_totem';
+      } else if (floor === 4) {
         const loadout: ReadonlyArray<readonly [UpgradeId, FloorNumber]> = [
           ['multishot', 1],
           ['heavy', 1],
@@ -1379,6 +1413,7 @@ export class GameEngine {
     this.player.aegisHitCooldown = 0;
     this.player.totemFlashTimer = 0;
     this.player.empWaveTimer = 0;
+    this.player.frostSlowTimer = 0;
 
     this.syncSharedContexts();
     this.resetRoomEntities(WORLD.ROOM_WIDTH / 2, WORLD.ROOM_HEIGHT / 2, 1.1, 0.45);
@@ -1395,6 +1430,7 @@ export class GameEngine {
     if (floorNumber === 2) return 'ibera_lord';
     if (floorNumber === 3) return 'nameless';
     if (floorNumber === 4) return 'crucible';
+    if (floorNumber === 5) return 'cryo_seraph';
     return 'warden';
   }
 

@@ -2,7 +2,14 @@ import { ProceduralAudio } from './audio';
 import { createSeededRng, createShopPedestals, findClearFloorPoint } from './dungeon';
 import { ParticlePool } from './entities';
 import { getLocalizedRelic, getLocalizedUpgrade, getStrings, I18nStrings } from './i18n';
-import { circleIntersectsRect, clamp, dist, resolveEntitySlidingCollisions, swapRemove } from './physics';
+import {
+  circleIntersectsRect,
+  clamp,
+  dist,
+  resolveEntitySlidingCollisions,
+  segmentIntersectsCircle,
+  swapRemove,
+} from './physics';
 import { Language } from './settings';
 import { OFFHAND_RELIC_CATALOG } from './offhand';
 import {
@@ -70,6 +77,22 @@ export function updateCombatZones(
           z.triggered = true;
           ctx.audio.playTrapActivate('spikes');
           ctx.particles.ring(z.x, z.y, z.color, z.radius + 10, 0.38);
+        } else if (z.kind === 'star_fall') {
+          z.triggered = true;
+          ctx.audio.playTrapActivate('spikes');
+          ctx.particles.ring(z.x, z.y, z.color, z.radius * 0.85, 0.34);
+          ctx.particles.burst(z.x, z.y, '#e0f2fe', 14, 60, 220, 2.5, 5.5, 0.2, 0.42, 'diamond');
+          if (
+            player.dashTimer <= 0 &&
+            dist(player.x, player.y, z.x, z.y) <= z.radius + player.radius * 0.45
+          ) {
+            onDamagePlayer(z.damage, z.x, z.y);
+          }
+        } else if (z.kind === 'prism_beam') {
+          z.triggered = true;
+          ctx.audio.playTrapActivate('laser_emitter');
+        } else if (z.kind === 'frost_zone') {
+          z.triggered = true;
         }
       }
       if (z.timer <= 0) {
@@ -166,6 +189,25 @@ export function updateCombatZones(
       }
       if (z.radius >= maxR) {
         z.timer = 0;
+      }
+    } else if (z.kind === 'frost_zone') {
+      if (player.dashTimer <= 0 && dist(player.x, player.y, z.x, z.y) <= z.radius) {
+        player.frostSlowTimer = Math.max(player.frostSlowTimer ?? 0, 0.25);
+      }
+    } else if (z.kind === 'prism_beam') {
+      const ang = (z.vx ?? 0) + (z.vy ?? 0) * dt;
+      z.vx = ang;
+      const len = z.w ?? 540;
+      const halfW = z.h ?? 10;
+      const ex = z.x + Math.cos(ang) * len;
+      const ey = z.y + Math.sin(ang) * len;
+      if (
+        player.dashTimer <= 0 &&
+        z.hitPlayerCooldown <= 0 &&
+        segmentIntersectsCircle(z.x, z.y, ex, ey, player.x, player.y, halfW + player.radius * 0.45)
+      ) {
+        onDamagePlayer(z.damage, z.x, z.y);
+        z.hitPlayerCooldown = 0.75;
       }
     } else if (z.kind === 'vortex_pull') {
       const d = dist(player.x, player.y, z.x, z.y);

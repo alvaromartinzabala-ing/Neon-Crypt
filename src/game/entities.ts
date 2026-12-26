@@ -397,8 +397,12 @@ export function updatePlayer(
       alpha: 0.72,
     });
   } else {
-    const targetVx = ix * player.stats.moveSpeed;
-    const targetVy = iy * player.stats.moveSpeed;
+    if ((player.frostSlowTimer ?? 0) > 0) {
+      player.frostSlowTimer = Math.max(0, (player.frostSlowTimer ?? 0) - dt);
+    }
+    const slowMult = (player.frostSlowTimer ?? 0) > 0 ? 0.62 : 1;
+    const targetVx = ix * player.stats.moveSpeed * slowMult;
+    const targetVy = iy * player.stats.moveSpeed * slowMult;
     const accel = mag > 0 ? 15 : 13;
     player.vx += (targetVx - player.vx) * Math.min(1, accel * dt);
     player.vy += (targetVy - player.vy) * Math.min(1, accel * dt);
@@ -630,6 +634,30 @@ export function createEnemy(
       base.attackCooldown = 1.15 + Math.random() * 0.35;
       base.telegraphDuration = 0.35;
       break;
+    case 'prisma':
+      base.radius = 19;
+      base.hp = 140;
+      base.maxHp = 140;
+      base.speed = 108;
+      base.attackCooldown = 1.7 + Math.random() * 0.4;
+      base.telegraphDuration = 0.55;
+      break;
+    case 'glaciar':
+      base.radius = 22;
+      base.hp = 150;
+      base.maxHp = 150;
+      base.speed = 90;
+      base.attackCooldown = 2.0 + Math.random() * 0.45;
+      base.telegraphDuration = 0.65;
+      break;
+    case 'serafin':
+      base.radius = 20;
+      base.hp = 136;
+      base.maxHp = 136;
+      base.speed = 98;
+      base.attackCooldown = 1.9 + Math.random() * 0.4;
+      base.telegraphDuration = 0.58;
+      break;
     case 'boss':
       if (floorNumber === 2) {
         base.bossId = 'ibera_lord';
@@ -675,6 +703,21 @@ export function createEnemy(
         base.bossGateIndex = 0;
         base.bossGateHpFloor = Math.round((4600 * 11) / 12);
         base.bossPattern = 'charge';
+      } else if (floorNumber === 5) {
+        base.bossId = 'cryo_seraph';
+        base.radius = 54;
+        base.hp = 5800;
+        base.maxHp = 5800;
+        base.speed = 92;
+        base.attackCooldown = 0.85;
+        base.telegraphDuration = 0.78;
+        base.deathDuration = 1.1;
+        base.bossPhase = 1;
+        base.bossMaxPhases = 5;
+        base.bossInvulnTimer = 2.2;
+        base.bossGateIndex = 0;
+        base.bossGateHpFloor = Math.round((5800 * 14) / 15);
+        base.bossPattern = 'spiral';
       } else {
         base.bossId = 'warden';
         base.radius = 44;
@@ -701,6 +744,9 @@ export function createEnemy(
   } else if (floorNumber === 4) {
     hpMult = kind === 'boss' ? 1 : 3.4;
     speedMult = 1.19;
+  } else if (floorNumber === 5) {
+    hpMult = kind === 'boss' ? 1 : 4.0;
+    speedMult = 1.24;
   }
 
   base.maxHp = Math.round(base.maxHp * hpMult);
@@ -757,10 +803,14 @@ const BESTIARY_SPECS: ReadonlyArray<{ kind: EnemyKind; bossId?: BossId; floor: F
   { kind: 'forjador', floor: 4 },
   { kind: 'piroclasto', floor: 4 },
   { kind: 'brasa', floor: 4 },
+  { kind: 'prisma', floor: 5 },
+  { kind: 'glaciar', floor: 5 },
+  { kind: 'serafin', floor: 5 },
   { kind: 'boss', bossId: 'warden', floor: 1 },
   { kind: 'boss', bossId: 'ibera_lord', floor: 2 },
   { kind: 'boss', bossId: 'nameless', floor: 3 },
   { kind: 'boss', bossId: 'crucible', floor: 4 },
+  { kind: 'boss', bossId: 'cryo_seraph', floor: 5 },
 ];
 
 /** Derived from live `createEnemy` factory values so card stats never drift from gameplay constants. */
@@ -778,7 +828,7 @@ export const BESTIARY_ENTRIES: readonly BestiaryEntry[] = BESTIARY_SPECS.map((sp
     hp: sample.maxHp,
     damage: 1,
     isBoss: spec.kind === 'boss',
-    scalesWithFloor: spec.kind !== 'boss' && spec.floor < 4,
+    scalesWithFloor: spec.kind !== 'boss' && spec.floor < 5,
     ecoSplitHp,
   };
 });
@@ -792,14 +842,18 @@ export function createBestiaryPreviewEntity(kind: EnemyKind, bossId?: BossId): E
           ? 3
           : bossId === 'crucible'
             ? 4
-            : 1
+            : bossId === 'cryo_seraph'
+              ? 5
+              : 1
       : kind === 'chispa' || kind === 'artillero' || kind === 'blindado'
         ? 2
         : kind === 'sombra' || kind === 'devorador' || kind === 'eco'
           ? 3
           : kind === 'forjador' || kind === 'piroclasto' || kind === 'brasa'
             ? 4
-            : 1;
+            : kind === 'prisma' || kind === 'glaciar' || kind === 'serafin'
+              ? 5
+              : 1;
   const entity = createEnemy(0, kind, 0, 0, floor);
   entity.bossInvulnTimer = 0;
   return entity;
@@ -1119,6 +1173,12 @@ function getEnemyRange(kind: EnemyKind): { min: number; max: number } {
       return { min: 165, max: 290 };
     case 'piroclasto':
       return { min: 95, max: 185 };
+    case 'prisma':
+      return { min: 200, max: 320 };
+    case 'glaciar':
+      return { min: 190, max: 310 };
+    case 'serafin':
+      return { min: 185, max: 300 };
     case 'boss':
       return { min: 160, max: 320 };
   }
@@ -1183,7 +1243,12 @@ export function updateEnemies(
           e.vortexTimer = 0;
           callbacks.clearCombatZonesByKind?.('vortex_pull');
         }
-      } else if (e.bossId === 'ibera_lord' || e.bossId === 'nameless' || e.bossId === 'crucible') {
+      } else if (
+        e.bossId === 'ibera_lord' ||
+        e.bossId === 'nameless' ||
+        e.bossId === 'crucible' ||
+        e.bossId === 'cryo_seraph'
+      ) {
         tickFloorBossTimers(e, player, callbacks, dt);
       }
     } else {
@@ -1765,7 +1830,10 @@ export function updateEnemies(
         e.kind === 'eco' ||
         e.kind === 'forjador' ||
         e.kind === 'piroclasto' ||
-        e.kind === 'brasa'
+        e.kind === 'brasa' ||
+        e.kind === 'prisma' ||
+        e.kind === 'glaciar' ||
+        e.kind === 'serafin'
       ) {
         const aiCtx: EnemyAIFrameContext = {
           enemies,
@@ -1791,7 +1859,10 @@ export function updateEnemies(
         updateFloorEnemyAI(e, aiCtx);
       } else if (
         e.kind === 'boss' &&
-        (e.bossId === 'ibera_lord' || e.bossId === 'nameless' || e.bossId === 'crucible')
+        (e.bossId === 'ibera_lord' ||
+          e.bossId === 'nameless' ||
+          e.bossId === 'crucible' ||
+          e.bossId === 'cryo_seraph')
       ) {
         const aiCtx: EnemyAIFrameContext = {
           enemies,

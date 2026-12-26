@@ -87,6 +87,7 @@ export interface I18nStrings {
     bossTag: string;
     scalesFloor2Note: string;
     scalesFloor3Note: string;
+    scalesFloor4Note: string;
     scalesFloor1Note: string;
     ecoSplitFmt: string;
     arrowsLabel: string;
@@ -370,6 +371,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       2: { name: 'Reactor', banner: 'PISO 2 · REACTOR', subtitle: 'Suelos electrificados y láseres cíclicos' },
       3: { name: 'Vacío', banner: 'PISO 3 · VACÍO', subtitle: 'Zonas oscuras y portales dimensionales' },
       4: { name: 'Fundición', banner: 'PISO 4 · FUNDICIÓN', subtitle: 'Canales de magma y martillos sísmicos' },
+      5: { name: 'Cámara Cero', banner: 'PISO 5 · CÁMARA CERO', subtitle: 'Cristales glaciares y rayos prismáticos' },
     },
     armory: {
       title: 'ARMERÍA Y BESTIARIO',
@@ -387,9 +389,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hpLabel: 'Vida',
       floorLabel: 'Piso',
       bossTag: 'Jefe',
-      scalesFloor2Note: 'P3–P4: ×2.8 / ×3.4',
-      scalesFloor3Note: 'P4: ×3.4 base',
-      scalesFloor1Note: 'P2–P4: ×1.8 / ×2.8 / ×3.4',
+      scalesFloor2Note: 'P3–P5: ×2.8 / ×3.4 / ×4.0',
+      scalesFloor3Note: 'P4–P5: ×3.4 / ×4.0',
+      scalesFloor4Note: 'P5: ×4.0 base',
+      scalesFloor1Note: 'P2–P5: ×1.8 / ×2.8 / ×3.4 / ×4.0',
       ecoSplitFmt: 'División: 2×{hp} Vida',
       arrowsLabel: 'Flechas',
       shiftLabel: 'Shift',
@@ -422,6 +425,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         forjador: { name: 'Forjador', role: 'Golpea el suelo creando charcos temporales de magma' },
         piroclasto: { name: 'Piroclasto', role: 'Lanzallamas en cono corto; flanquea o esquiva con dash' },
         brasa: { name: 'Brasa', role: 'Presiona rápido y detona una nova ígnea al morir' },
+        prisma: { name: 'Prisma', role: 'Dispara orbes que se fragmentan en 3 esquirlas lentas' },
+        glaciar: { name: 'Glaciar', role: 'Crea zonas de escarcha que ralentizan y lanza picas de hielo' },
+        serafin: { name: 'Serafín', role: 'Emite anillos y cruces geométricas con huecos limpios' },
         boss: { name: 'Warden Core', role: 'Guardián supremo de la cripta' },
       },
       bosses: {
@@ -429,6 +435,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         ibera_lord: { name: 'Ibera Lord', subtitle: 'Soberano del Reactor Sumergido', role: '3 fases · Oleadas eléctricas, embestidas y Chispas' },
         nameless: { name: 'Nameless', subtitle: 'Arquitecto del Vacío', role: '4 fases · Copias falsas, arena menguante, espirales y portales' },
         crucible: { name: 'The Crucible', subtitle: 'Coloso de La Fundición', role: '4 fases · Martillazos sísmicos, franjas de magma, escoria y Brasas' },
+        cryo_seraph: { name: 'Cryo-Seraph', subtitle: 'Ángel de la Cámara Cero', role: '5 fases · Rosas estelares, rayos prismáticos giratorios y lluvia astral' },
       },
     },
     settings: {
@@ -526,7 +533,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: '¡SECTOR PURIFICADO!',
       defeatTitle: 'NÚCLEO DESTRUIDO',
-      victoryDesc: 'Has conquistado los 4 pisos, derrotado a The Crucible y purificado la cripta cuántica.',
+      victoryDesc: 'Has conquistado los 5 pisos, derrotado a Cryo-Seraph y purificado la cripta cuántica.',
       defeatDesc: 'Tus sistemas colapsaron. El sector permanece oscuro.',
       enemies: 'Enemigos derribados',
       rooms: 'Salas completadas',
@@ -580,6 +587,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       ibera_lord: { name: 'IBERA LORD', subtitle: 'Soberano del Reactor Sumergido' },
       nameless: { name: 'NAMELESS', subtitle: 'Arquitecto del Vacío' },
       crucible: { name: 'THE CRUCIBLE', subtitle: 'Coloso de La Fundición' },
+      cryo_seraph: { name: 'CRYO-SERAPH', subtitle: 'Ángel de la Cámara Cero' },
     },
     elites: {
       swift: 'VELOZ',
@@ -796,6 +804,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       2: { name: 'Reactor', banner: 'FLOOR 2 · REACTOR', subtitle: 'Electrified floors and cycling lasers' },
       3: { name: 'Void', banner: 'FLOOR 3 · VOID', subtitle: 'Dark zones and dimensional portals' },
       4: { name: 'Foundry', banner: 'FLOOR 4 · FOUNDRY', subtitle: 'Magma channels and seismic hammers' },
+      5: { name: 'Zero Chamber', banner: 'FLOOR 5 · ZERO CHAMBER', subtitle: 'Glacial crystals and prismatic beams' },
     },
     armory: {
       title: 'ARMORY & BESTIARY',
@@ -813,9 +822,10 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       hpLabel: 'HP',
       floorLabel: 'Floor',
       bossTag: 'Boss',
-      scalesFloor2Note: 'F3–F4: ×2.8 / ×3.4',
-      scalesFloor3Note: 'F4: ×3.4 base',
-      scalesFloor1Note: 'F2–F4: ×1.8 / ×2.8 / ×3.4',
+      scalesFloor2Note: 'F3–F5: ×2.8 / ×3.4 / ×4.0',
+      scalesFloor3Note: 'F4–F5: ×3.4 / ×4.0',
+      scalesFloor4Note: 'F5: ×4.0 base',
+      scalesFloor1Note: 'F2–F5: ×1.8 / ×2.8 / ×3.4 / ×4.0',
       ecoSplitFmt: 'Split: 2×{hp} HP',
       arrowsLabel: 'Arrows',
       shiftLabel: 'Shift',
@@ -848,6 +858,9 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         forjador: { name: 'Forger', role: 'Slams the floor to spawn temporary magma pools' },
         piroclasto: { name: 'Pyroclast', role: 'Short-range flame cone; flank or dash through' },
         brasa: { name: 'Ember', role: 'Agile rusher that detonates an ember nova on death' },
+        prisma: { name: 'Prism', role: 'Fires crystal orbs that split into 3 slow shards' },
+        glaciar: { name: 'Glacier', role: 'Creates slowing frost zones and fires ice lances' },
+        serafin: { name: 'Seraph', role: 'Emits clean geometric rings and cross volleys' },
         boss: { name: 'Warden Core', role: 'Supreme guardian of the crypt' },
       },
       bosses: {
@@ -855,6 +868,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         ibera_lord: { name: 'Ibera Lord', subtitle: 'Sovereign of the Flooded Reactor', role: '3 phases · Electric water waves, charges, and Sparks' },
         nameless: { name: 'Nameless', subtitle: 'Architect of the Void', role: '4 phases · False clones, shrinking arena, spirals, and portals' },
         crucible: { name: 'The Crucible', subtitle: 'Colossus of The Foundry', role: '4 phases · Seismic rings, magma lanes, slag waves, and Embers' },
+        cryo_seraph: { name: 'Cryo-Seraph', subtitle: 'Angel of the Zero Chamber', role: '5 phases · Star roses, rotating prism beams, and astral rain' },
       },
     },
     settings: {
@@ -952,7 +966,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
     end: {
       victoryTitle: 'SECTOR PURIFIED!',
       defeatTitle: 'CORE DESTROYED',
-      victoryDesc: 'You conquered all 4 floors, defeated The Crucible, and purified the quantum crypt.',
+      victoryDesc: 'You conquered all 5 floors, defeated Cryo-Seraph, and purified the quantum crypt.',
       defeatDesc: 'Your systems collapsed. The sector remains in darkness.',
       enemies: 'Enemies defeated',
       rooms: 'Rooms cleared',
@@ -1006,6 +1020,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       ibera_lord: { name: 'IBERA LORD', subtitle: 'Sovereign of the Flooded Reactor' },
       nameless: { name: 'NAMELESS', subtitle: 'Architect of the Void' },
       crucible: { name: 'THE CRUCIBLE', subtitle: 'Colossus of The Foundry' },
+      cryo_seraph: { name: 'CRYO-SERAPH', subtitle: 'Angel of the Zero Chamber' },
     },
     elites: {
       swift: 'SWIFT',

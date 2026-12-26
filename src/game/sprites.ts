@@ -40,6 +40,9 @@ export const ALL_SPRITE_ENEMY_KINDS: readonly Exclude<EnemyKind, 'boss'>[] = [
   'forjador',
   'piroclasto',
   'brasa',
+  'prisma',
+  'glaciar',
+  'serafin',
 ];
 
 export const ALL_SPRITE_BOSS_IDS: readonly BossId[] = [
@@ -47,6 +50,7 @@ export const ALL_SPRITE_BOSS_IDS: readonly BossId[] = [
   'ibera_lord',
   'nameless',
   'crucible',
+  'cryo_seraph',
 ];
 
 export const ALL_SPRITE_WEAPON_IDS: readonly WeaponId[] = ['pulse'];
@@ -78,10 +82,14 @@ const SPRITE_SPECS: Record<SpriteEntityKey, SpriteSpec> = {
   forjador: { key: 'forjador', width: 80, height: 80, frameCount: 2, fps: 3.2 },
   piroclasto: { key: 'piroclasto', width: 72, height: 72, frameCount: 2, fps: 4.8 },
   brasa: { key: 'brasa', width: 64, height: 64, frameCount: 3, fps: 11 },
+  prisma: { key: 'prisma', width: 72, height: 72, frameCount: 2, fps: 4.5 },
+  glaciar: { key: 'glaciar', width: 80, height: 80, frameCount: 2, fps: 3.4 },
+  serafin: { key: 'serafin', width: 76, height: 76, frameCount: 2, fps: 5.2 },
   warden: { key: 'warden', width: 128, height: 128, frameCount: 2, fps: 3.2 },
   ibera_lord: { key: 'ibera_lord', width: 132, height: 132, frameCount: 2, fps: 4 },
   nameless: { key: 'nameless', width: 136, height: 136, frameCount: 2, fps: 3.6 },
   crucible: { key: 'crucible', width: 140, height: 140, frameCount: 2, fps: 3.4 },
+  cryo_seraph: { key: 'cryo_seraph', width: 144, height: 144, frameCount: 2, fps: 3.8 },
   'weapon:pulse': { key: 'weapon:pulse', width: 64, height: 32, frameCount: 1, fps: 1 },
   'relic:healing_potion': { key: 'relic:healing_potion', width: 48, height: 48, frameCount: 1, fps: 1 },
   'relic:aegis_core': { key: 'relic:aegis_core', width: 48, height: 48, frameCount: 1, fps: 1 },
@@ -1032,6 +1040,120 @@ function bakeCommonEnemy(
     e.beginPath();
     e.arc(cx, cy - 1, 3.2, 0, Math.PI * 2);
     e.fill();
+  } else if (kind === 'prisma') {
+    // Faceted crystalline octahedron emitter with refracting halo shards
+    const shift = frame === 1 ? 2 : -1;
+    const grad = b.createLinearGradient(cx - 16, cy - 20, cx + 16, cy + 20);
+    grad.addColorStop(0, '#e0f2fe');
+    grad.addColorStop(0.5, '#0284c7');
+    grad.addColorStop(1, '#082f49');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx, cy - 21 - shift * 0.4],
+      [cx + 15, cy - 3],
+      [cx + 11, cy + 16],
+      [cx, cy + 21],
+      [cx - 11, cy + 16],
+      [cx - 15, cy - 3],
+    ]);
+    b.fill();
+    b.stroke();
+
+    e.strokeStyle = '#bae6fd';
+    e.lineWidth = 2.2;
+    poly(e, [
+      [cx, cy - 13],
+      [cx + 8, cy],
+      [cx, cy + 13],
+      [cx - 8, cy],
+    ]);
+    e.stroke();
+    e.fillStyle = '#f0f9ff';
+    e.beginPath();
+    e.arc(cx, cy, 4, 0, Math.PI * 2);
+    e.fill();
+  } else if (kind === 'glaciar') {
+    // Heavy frosted monolith automaton with ice shoulder spikes & lance crest
+    const heave = frame === 1 ? -1.5 : 1.5;
+    const grad = b.createLinearGradient(cx - 22, cy - 20, cx + 22, cy + 20);
+    grad.addColorStop(0, '#7dd3fc');
+    grad.addColorStop(0.5, '#1e3a5f');
+    grad.addColorStop(1, '#082032');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx - 16, cy - 20 + heave],
+      [cx + 16, cy - 20 + heave],
+      [cx + 24, cy - 4],
+      [cx + 18, cy + 20],
+      [cx - 18, cy + 20],
+      [cx - 24, cy - 4],
+    ]);
+    b.fill();
+    b.stroke();
+
+    // Shoulder glacier spikes
+    b.fillStyle = '#bae6fd';
+    poly(b, [
+      [cx - 20, cy - 10],
+      [cx - 28, cy - 24 + heave],
+      [cx - 11, cy - 18],
+    ]);
+    b.fill();
+    b.stroke();
+    poly(b, [
+      [cx + 20, cy - 10],
+      [cx + 28, cy - 24 + heave],
+      [cx + 11, cy - 18],
+    ]);
+    b.fill();
+    b.stroke();
+
+    e.fillStyle = '#38bdf8';
+    e.fillRect(cx - 10, cy - 6, 20, 12);
+    e.fillStyle = '#e0f2fe';
+    e.fillRect(cx - 6, cy - 3, 12, 6);
+  } else if (kind === 'serafin') {
+    // Floating geometric astral sentinel with golden halo wings
+    const wingLift = frame === 1 ? -3 : 2;
+    b.fillStyle = '#164e63';
+    poly(b, [
+      [cx - 26, cy - 10 + wingLift],
+      [cx - 8, cy - 2],
+      [cx - 22, cy + 12],
+    ]);
+    b.fill();
+    b.stroke();
+    poly(b, [
+      [cx + 26, cy - 10 + wingLift],
+      [cx + 8, cy - 2],
+      [cx + 22, cy + 12],
+    ]);
+    b.fill();
+    b.stroke();
+
+    const grad = b.createRadialGradient(cx, cy, 2, cx, cy, 16);
+    grad.addColorStop(0, '#fef9c3');
+    grad.addColorStop(0.55, '#0ea5e9');
+    grad.addColorStop(1, '#082f49');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx, cy - 20],
+      [cx + 12, cy],
+      [cx, cy + 20],
+      [cx - 12, cy],
+    ]);
+    b.fill();
+    b.stroke();
+
+    e.strokeStyle = '#fde68a';
+    e.lineWidth = 2.4;
+    e.beginPath();
+    e.arc(cx, cy, 9, 0, Math.PI * 2);
+    e.stroke();
+    e.fillStyle = '#fffbeb';
+    e.beginPath();
+    e.arc(cx, cy, 3.8, 0, Math.PI * 2);
+    e.fill();
   } else {
     // eco: fractured crystal construct with orbiting shard fragments
     const split = frame === 1 ? 3 : 0;
@@ -1340,6 +1462,81 @@ function bakeBoss(
     e.beginPath();
     e.arc(cx, cy, 7 + Math.abs(heave) * 0.5, 0, Math.PI * 2);
     e.fill();
+  } else if (bossId === 'cryo_seraph') {
+    // Cryo-Seraph: final astral-glacial seraph with crystal wings, golden halo & star core
+    const lift = frame === 1 ? -3 : 2;
+
+    // Outer glacial crystal pinions
+    b.fillStyle = '#0c4a6e';
+    poly(b, [
+      [cx - 58, cy - 30 + lift],
+      [cx - 16, cy - 10],
+      [cx - 48, cy + 20],
+      [cx - 26, cy + 8],
+    ]);
+    b.fill();
+    b.stroke();
+    poly(b, [
+      [cx + 58, cy - 30 + lift],
+      [cx + 16, cy - 10],
+      [cx + 48, cy + 20],
+      [cx + 26, cy + 8],
+    ]);
+    b.fill();
+    b.stroke();
+
+    // Inner pale-ice wing blades
+    b.fillStyle = '#38bdf8';
+    poly(b, [
+      [cx - 48, cy - 42 + lift],
+      [cx - 10, cy - 18],
+      [cx - 32, cy - 2],
+    ]);
+    b.fill();
+    b.stroke();
+    poly(b, [
+      [cx + 48, cy - 42 + lift],
+      [cx + 10, cy - 18],
+      [cx + 32, cy - 2],
+    ]);
+    b.fill();
+    b.stroke();
+
+    // Central marble-prism diamond torso
+    const grad = b.createLinearGradient(cx, cy - 52, cx, cy + 52);
+    grad.addColorStop(0, '#e0f2fe');
+    grad.addColorStop(0.5, '#0284c7');
+    grad.addColorStop(1, '#082f49');
+    b.fillStyle = grad;
+    poly(b, [
+      [cx, cy - 54 - lift * 0.5],
+      [cx + 24, cy - 18],
+      [cx + 28, cy + 14],
+      [cx, cy + 52 + lift * 0.5],
+      [cx - 28, cy + 14],
+      [cx - 24, cy - 18],
+    ]);
+    b.fill();
+    b.stroke();
+
+    // Golden crown halo & radiant astral core
+    e.strokeStyle = '#fde68a';
+    e.lineWidth = 3.5;
+    e.beginPath();
+    e.arc(cx, cy - 4, 24, 0, Math.PI * 2);
+    e.stroke();
+    e.fillStyle = '#bae6fd';
+    poly(e, [
+      [cx, cy - 24],
+      [cx + 14, cy - 4],
+      [cx, cy + 16],
+      [cx - 14, cy - 4],
+    ]);
+    e.fill();
+    e.fillStyle = '#fffbeb';
+    e.beginPath();
+    e.arc(cx, cy - 4, 7.5, 0, Math.PI * 2);
+    e.fill();
   }
 }
 
@@ -1377,7 +1574,8 @@ export function getSpriteFrameAsset(
     key === 'warden' ||
     key === 'ibera_lord' ||
     key === 'nameless' ||
-    key === 'crucible'
+    key === 'crucible' ||
+    key === 'cryo_seraph'
   ) {
     bakeBoss(bctx, ectx, key, cx, cy, safeFrame);
   } else {

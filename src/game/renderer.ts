@@ -1996,6 +1996,127 @@ function drawCombatZones(
       continue;
     }
 
+    if (z.kind === 'frost_zone') {
+      const fade = z.armDelay > 0 ? 1 : Math.min(1, z.timer / 0.5);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      if (z.armDelay > 0) {
+        const progress = Math.min(1, Math.max(0, 1 - z.armDelay / 0.8));
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.2)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius * progress, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(14, 116, 144, 0.28)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        // Hexagonal frost crystal lattice
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.36)';
+        ctx.lineWidth = 1.4;
+        for (let k = 0; k < 3; k++) {
+          const ang = time * 0.18 + (k * Math.PI) / 3;
+          ctx.beginPath();
+          ctx.moveTo(z.x - Math.cos(ang) * (z.radius * 0.65), z.y - Math.sin(ang) * (z.radius * 0.65));
+          ctx.lineTo(z.x + Math.cos(ang) * (z.radius * 0.65), z.y + Math.sin(ang) * (z.radius * 0.65));
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+      continue;
+    }
+
+    if (z.kind === 'star_fall') {
+      ctx.save();
+      if (z.armDelay > 0) {
+        const progress = Math.min(1, Math.max(0, 1 - z.armDelay / 0.95));
+        ctx.fillStyle = 'rgba(253, 230, 138, 0.14)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.8;
+        drawPolygon(ctx, z.x, z.y, 12 + progress * (z.radius - 16), 4, time * 2);
+        ctx.stroke();
+      } else {
+        const alpha = Math.max(0, z.timer / 0.3);
+        ctx.fillStyle = `rgba(224, 242, 254, ${alpha * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      continue;
+    }
+
+    if (z.kind === 'prism_beam') {
+      const ang = z.vx ?? 0;
+      const len = z.w ?? 540;
+      const halfW = z.h ?? 10;
+      const ex = z.x + Math.cos(ang) * len;
+      const ey = z.y + Math.sin(ang) * len;
+      ctx.save();
+      if (z.armDelay > 0) {
+        const pulse = 0.35 + Math.abs(Math.sin(time * 12)) * 0.45;
+        ctx.strokeStyle = '#fde68a';
+        ctx.globalAlpha = pulse;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.moveTo(z.x, z.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        const fade = Math.min(1, z.timer / 0.35);
+        ctx.globalAlpha = fade;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = halfW * 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(z.x, z.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = halfW * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(z.x, z.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.strokeStyle = '#fef9c3';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(z.x, z.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+      ctx.restore();
+      continue;
+    }
+
     if (z.kind === 'boss_portal_rift') {
       const spin = time * 2.4;
       ctx.save();
@@ -2215,6 +2336,14 @@ function drawEnemies(
           ctx.fill();
           ctx.stroke();
           ctx.restore();
+        } else if (e.bossId === 'cryo_seraph') {
+          ctx.save();
+          ctx.strokeStyle = COLORS.SERAFIN;
+          ctx.globalAlpha = 0.4 + progress * 0.5;
+          ctx.lineWidth = 2.6;
+          drawPolygon(ctx, e.x, e.y, e.radius + 22 + progress * 18, 6, -time * 1.4);
+          ctx.stroke();
+          ctx.restore();
         } else {
           const len = 950;
           ctx.save();
@@ -2296,6 +2425,16 @@ function drawEnemies(
             ctx.fill();
             ctx.stroke();
           }
+        } else if (e.bossId === 'cryo_seraph') {
+          ctx.strokeStyle = COLORS.PRISMA;
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
+          for (const side of [-1, 1]) {
+            const sx = Math.max(70, Math.min(WORLD.ROOM_WIDTH - 70, e.x + side * 120));
+            const sy = Math.max(70, Math.min(WORLD.ROOM_HEIGHT - 70, e.y + 52));
+            drawPolygon(ctx, sx, sy, 22 * (1 - progress * 0.35), 4, time * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         } else {
           ctx.strokeStyle = COLORS.RUSHER;
           ctx.beginPath();
@@ -2314,6 +2453,22 @@ function drawEnemies(
           ctx.beginPath();
           ctx.arc(e.x, e.y, e.radius + 16 + progress * 14, 0, Math.PI * 2);
           ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        } else if (e.bossId === 'cryo_seraph') {
+          ctx.save();
+          ctx.strokeStyle = COLORS.PRISMA;
+          ctx.globalAlpha = 0.45 + progress * 0.5;
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([10, 6]);
+          const bCount = (e.bossPhase ?? 1) >= 5 ? 4 : (e.bossPhase ?? 1) >= 3 ? 3 : 2;
+          for (let b = 0; b < bCount; b++) {
+            const ang = e.aimAngle + (b * Math.PI * 2) / bCount;
+            ctx.beginPath();
+            ctx.moveTo(e.x, e.y);
+            ctx.lineTo(e.x + Math.cos(ang) * 280, e.y + Math.sin(ang) * 280);
+            ctx.stroke();
+          }
           ctx.setLineDash([]);
           ctx.restore();
         } else if (e.bossId === 'nameless') {
@@ -2479,6 +2634,32 @@ function drawEnemies(
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+      } else if (e.kind === 'glaciar') {
+        ctx.save();
+        ctx.strokeStyle = COLORS.GLACIAR;
+        ctx.globalAlpha = 0.4 + progress * 0.5;
+        ctx.lineWidth = 2;
+        if (e.bossPatternStep % 2 === 1) {
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y);
+          ctx.lineTo(e.x + Math.cos(e.aimAngle) * 380, e.y + Math.sin(e.aimAngle) * 380);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.radius + 10 + progress * 12, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (e.kind === 'prisma' || e.kind === 'serafin') {
+        ctx.save();
+        ctx.strokeStyle = e.kind === 'prisma' ? COLORS.PRISMA : COLORS.SERAFIN;
+        ctx.globalAlpha = 0.35 + progress * 0.5;
+        ctx.lineWidth = 2;
+        drawPolygon(ctx, e.x, e.y, e.radius + 10, 4, time * 2.2);
+        ctx.stroke();
+        ctx.restore();
       } else if (e.kind === 'eco') {
         ctx.save();
         ctx.strokeStyle = COLORS.ECO;
@@ -2618,6 +2799,15 @@ function drawEnemyBody(
       case 'brasa':
         drawScaleMult = 3.2;
         break;
+      case 'prisma':
+        drawScaleMult = 3.1;
+        break;
+      case 'glaciar':
+        drawScaleMult = 3.2;
+        break;
+      case 'serafin':
+        drawScaleMult = 3.3;
+        break;
       default:
         drawScaleMult = 3.1;
         break;
@@ -2740,7 +2930,10 @@ function drawEnemyBody(
 
   // Boss sprites combined with phase-driven articulated moving parts
   const bossKey =
-    e.bossId === 'ibera_lord' || e.bossId === 'nameless' || e.bossId === 'crucible'
+    e.bossId === 'ibera_lord' ||
+    e.bossId === 'nameless' ||
+    e.bossId === 'crucible' ||
+    e.bossId === 'cryo_seraph'
       ? e.bossId
       : 'warden';
   const bossSpec = getSpriteSpec(bossKey);
@@ -2917,6 +3110,52 @@ function drawEnemyBody(
       ctx.fillStyle = s % 2 === 0 ? '#fef08a' : secondary;
       ctx.beginPath();
       ctx.arc(ex, ey, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (bossKey === 'cryo_seraph') {
+    const primary = phase >= 4 ? '#fde68a' : COLORS.CRYO_SERAPH;
+    const secondary = COLORS.PRISMA;
+    const pulse = 1 + Math.sin(time * (3.8 + phase * 1.1)) * 0.032;
+    const drawSize = e.radius * 2.75;
+    ctx.scale(pulse, pulse);
+
+    // Outer & inner counter-rotating prismatic astrolabe rings accelerating per phase
+    const speedMult = 0.8 + phase * 0.35;
+    ctx.save();
+    ctx.strokeStyle = secondary;
+    ctx.globalAlpha = 0.36 + phase * 0.09;
+    ctx.lineWidth = 2.4;
+    drawPolygon(ctx, 0, 0, e.radius + 14 + (phase - 1) * 2.5, 6, time * speedMult);
+    ctx.stroke();
+    ctx.strokeStyle = '#fde68a';
+    ctx.globalAlpha = 0.3 + phase * 0.08;
+    ctx.lineWidth = 2;
+    drawPolygon(ctx, 0, 0, e.radius + 24 + (phase - 1) * 3, 4, -time * speedMult * 1.25);
+    ctx.stroke();
+    ctx.restore();
+
+    if (bossSprite) {
+      drawSpriteAsset(ctx, bossSprite, 0, 0, drawSize, drawSize, {
+        flipX: bossFlipX,
+        flash,
+      });
+    } else {
+      ctx.fillStyle = flash ? '#ffffff' : '#0c4a6e';
+      ctx.strokeStyle = flash ? '#ffffff' : primary;
+      ctx.lineWidth = 3.8;
+      drawPolygon(ctx, 0, 0, e.radius, 6, e.angle);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Orbiting prismatic crystal nodes (scaling 4 -> 6 with phase)
+    const nodeCount = phase >= 4 ? 6 : 4;
+    for (let s = 0; s < nodeCount; s++) {
+      const ang = time * (1.2 + phase * 0.25) + (s * Math.PI * 2) / nodeCount;
+      const nx = Math.cos(ang) * (e.radius + 18);
+      const ny = Math.sin(ang) * (e.radius + 18);
+      ctx.fillStyle = s % 2 === 0 ? '#e0f2fe' : '#fde68a';
+      drawPolygon(ctx, nx, ny, 5.2, 4, ang * 1.5);
       ctx.fill();
     }
   } else {
@@ -3430,8 +3669,17 @@ export function renderGameFrame(
               ? '#d946ef'
               : e.bossId === 'crucible'
                 ? '#fb923c'
-                : '#fb7185';
-        lightBuffer.addLight(e.x, e.y, e.bossId === 'crucible' ? 175 : 160, bCol, 0.55, lightCfg);
+                : e.bossId === 'cryo_seraph'
+                  ? '#bae6fd'
+                  : '#fb7185';
+        lightBuffer.addLight(
+          e.x,
+          e.y,
+          e.bossId === 'crucible' || e.bossId === 'cryo_seraph' ? 180 : 160,
+          bCol,
+          0.55,
+          lightCfg
+        );
       }
     }
 
