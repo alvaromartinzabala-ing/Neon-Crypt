@@ -31,6 +31,11 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.0"
   },
+  "overrides": {
+    "tar": "^8.2.1",
+    "semver": "^7.8.6",
+    "minimatch": "^11.0.27"
+  },
   "description": "2D twin-stick arcade roguelike",
   "author": "Alvaro Martin Zabala",
   "main": "electron/main.cjs"
