@@ -4,15 +4,25 @@ import { ArmoryModal } from './components/ArmoryModal';
 import { CosmeticsModal } from './components/CosmeticsModal';
 import { EndModal } from './components/EndModal';
 import { GameHud } from './components/GameHud';
+import { IntroScreen } from './components/IntroScreen';
+import { LoadRunModal } from './components/LoadRunModal';
 import { PauseModal } from './components/PauseModal';
 import { ReportIssueModal } from './components/ReportIssueModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
+import { TutorialScreen } from './components/TutorialScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
 import { getStrings } from './game/i18n';
 import { getAppVersion, isDesktopApp } from './game/issueReport';
+import {
+  deleteSavedRunSlot,
+  getSavedRunSummaries,
+  initializeSaveFile,
+  markTutorialCompleted,
+  SavedRunSummary,
+} from './game/saveFile';
 import {
   BeforeInstallPromptEvent,
   isStandaloneDisplayMode,
@@ -38,7 +48,15 @@ export default function App() {
   const [armoryInitialTab, setArmoryInitialTab] = useState<'relics' | 'enemies' | 'controls'>('relics');
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [cosmeticsOpen, setCosmeticsOpen] = useState(false);
+  const [loadRunOpen, setLoadRunOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [introDone, setIntroDone] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  });
+  const [saveReady, setSaveReady] = useState(false);
+  const [tutorialCompleted, setTutorialCompleted] = useState(true);
+  const [savedRuns, setSavedRuns] = useState<SavedRunSummary[]>([]);
   const [pointerKind, setPointerKind] = useState<'mouse' | 'touch'>(() =>
     isTouchDeviceEnvironment() ? 'touch' : 'mouse'
   );
@@ -72,6 +90,15 @@ export default function App() {
     engineRef.current = engine;
     engine.startLoop();
 
+    let alive = true;
+    void initializeSaveFile().then((save) => {
+      if (!alive) return;
+      setTutorialCompleted(save.tutorialCompleted);
+      setSavedRuns(getSavedRunSummaries(save));
+      setSaveReady(true);
+      void engine.hydratePersistentSave();
+    });
+
     // Support ?autostart=1 for automated testing and quick launch
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
@@ -91,14 +118,23 @@ export default function App() {
     }
 
     return () => {
+      alive = false;
       engine.destroy();
       engineRef.current = null;
     };
   }, []);
 
   useEffect(() => {
-    engineRef.current?.setModalOpen(settingsOpen || armoryOpen || achievementsOpen || cosmeticsOpen || reportOpen);
-  }, [settingsOpen, armoryOpen, achievementsOpen, cosmeticsOpen, reportOpen]);
+    if (hud?.phase === 'title' || hud?.phase === 'gameover' || hud?.phase === 'victory') {
+      setSavedRuns(getSavedRunSummaries());
+    }
+  }, [hud?.phase]);
+
+  useEffect(() => {
+    engineRef.current?.setModalOpen(
+      settingsOpen || armoryOpen || achievementsOpen || cosmeticsOpen || loadRunOpen || reportOpen
+    );
+  }, [settingsOpen, armoryOpen, achievementsOpen, cosmeticsOpen, loadRunOpen, reportOpen]);
 
   useEffect(() => {
     const desktop = window.neonCryptDesktop;
@@ -512,10 +548,15 @@ export default function App() {
       </div>
 
       {/* Title Screen */}
-      {hud?.phase === 'title' && (
+      {hud?.phase === 'title' && introDone && saveReady && tutorialCompleted && (
         <TitleScreen
           onStartRun={handleStartNewRun}
           onStartDevFloor={import.meta.env.DEV ? handleStartDevFloor : undefined}
+          onOpenResume={() => {
+            setSavedRuns(getSavedRunSummaries());
+            setLoadRunOpen(true);
+          }}
+          hasSavedRuns={savedRuns.length > 0}
           onOpenSettings={handleOpenSettings}
           onOpenArmory={handleOpenArmory}
           onOpenBestiary={handleOpenBestiary}
@@ -531,7 +572,7 @@ export default function App() {
           onInstallPwa={handleInstallPwa}
           settings={settings}
           records={records}
-          modalOpen={settingsOpen || armoryOpen || achievementsOpen || cosmeticsOpen || reportOpen}
+          modalOpen={settingsOpen || armoryOpen || achievementsOpen || cosmeticsOpen || loadRunOpen || reportOpen}
           onToggleLanguage={handleToggleLanguage}
           onPlayHover={handlePlayHover}
           onPlayClick={handlePlayClick}
@@ -564,6 +605,7 @@ export default function App() {
         !armoryOpen &&
         !achievementsOpen &&
         !cosmeticsOpen &&
+        !loadRunOpen &&
         !reportOpen && (
           <TouchControls
             hud={hud}
@@ -697,6 +739,42 @@ export default function App() {
         onPlayHover={handlePlayHover}
         onPlayClick={handlePlayClick}
       />
+
+      <LoadRunModal
+        open={loadRunOpen}
+        language={settings.language}
+        runs={savedRuns}
+        onResume={(slotId) => {
+          setLoadRunOpen(false);
+          engineRef.current?.resumeSavedRun(slotId);
+        }}
+        onDelete={(slotId) => {
+          const next = deleteSavedRunSlot(slotId);
+          setSavedRuns(getSavedRunSummaries(next));
+        }}
+        onClose={() => setLoadRunOpen(false)}
+        onPlayHover={handlePlayHover}
+        onPlayClick={handlePlayClick}
+      />
+
+      {/* Intro splash on initial app launch */}
+      {!introDone && (
+        <IntroScreen
+          language={settings.language}
+          onComplete={() => setIntroDone(true)}
+        />
+      )}
+
+      {/* Interactive first-time Tutorial (after Intro, before Main Menu) */}
+      {hud?.phase === 'title' && introDone && saveReady && !tutorialCompleted && (
+        <TutorialScreen
+          language={settings.language}
+          onComplete={() => {
+            markTutorialCompleted(true);
+            setTutorialCompleted(true);
+          }}
+        />
+      )}
 
       <ReportIssueModal
         open={reportOpen}

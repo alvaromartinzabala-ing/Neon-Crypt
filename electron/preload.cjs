@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('neonCryptDesktop', Object.freeze({
   getUpdateState: () => ipcRenderer.invoke('neon-crypt:get-update-state'),
   checkForUpdates: () => ipcRenderer.invoke('neon-crypt:check-updates'),
   installUpdate: () => ipcRenderer.invoke('neon-crypt:install-update'),
+  loadSave: () => ipcRenderer.invoke('neon-crypt:save-load'),
+  writeSave: (data) => ipcRenderer.invoke('neon-crypt:save-write', data),
+  getSavePath: () => ipcRenderer.invoke('neon-crypt:save-path'),
   onUpdateStateChange: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, state) => {

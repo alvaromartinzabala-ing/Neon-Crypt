@@ -126,6 +126,8 @@ export function getAnimationFrameIndex(time: number, fps: number, frameCount: nu
 }
 
 const SPRITE_CACHE = new Map<string, SpriteFrameAsset>();
+const FILTERED_SPRITE_CACHE = new Map<string, SpriteFrameAsset>();
+const MAX_FILTERED_SPRITE_CACHE = 128;
 
 export function getSpriteCacheSize(): number {
   return SPRITE_CACHE.size;
@@ -133,6 +135,7 @@ export function getSpriteCacheSize(): number {
 
 export function clearSpriteCache(): void {
   SPRITE_CACHE.clear();
+  FILTERED_SPRITE_CACHE.clear();
 }
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
@@ -1209,6 +1212,49 @@ export function getSpriteFrameAsset(
     height: spec.height,
   };
   SPRITE_CACHE.set(cacheKey, asset);
+  return asset;
+}
+
+/**
+ * Pre-bakes a skin-filtered sprite frame once onto offscreen canvases so hot
+ * render loops never invoke slow per-frame `ctx.filter` passes in Chromium/Canvas2D.
+ */
+export function getFilteredSpriteFrameAsset(
+  key: SpriteEntityKey,
+  frameIndex: number,
+  filter: string
+): SpriteFrameAsset | null {
+  const baseAsset = getSpriteFrameAsset(key, frameIndex);
+  if (!baseAsset || !filter || filter === 'none') return baseAsset;
+
+  const fKey = `${key}:${frameIndex}:${filter}`;
+  const cached = FILTERED_SPRITE_CACHE.get(fKey);
+  if (cached) return cached;
+
+  const fBase = makeCanvas(baseAsset.width, baseAsset.height);
+  if (!fBase) return baseAsset;
+  const bctx = fBase.getContext('2d');
+  if (!bctx) return baseAsset;
+
+  bctx.imageSmoothingEnabled = false;
+  if ('filter' in bctx) {
+    bctx.filter = filter;
+  }
+  bctx.drawImage(baseAsset.base, 0, 0);
+
+  if (FILTERED_SPRITE_CACHE.size >= MAX_FILTERED_SPRITE_CACHE) {
+    const firstKey = FILTERED_SPRITE_CACHE.keys().next().value;
+    if (firstKey !== undefined) FILTERED_SPRITE_CACHE.delete(firstKey);
+  }
+
+  const asset: SpriteFrameAsset = {
+    base: fBase,
+    emissive: baseAsset.emissive,
+    flash: baseAsset.flash,
+    width: baseAsset.width,
+    height: baseAsset.height,
+  };
+  FILTERED_SPRITE_CACHE.set(fKey, asset);
   return asset;
 }
 

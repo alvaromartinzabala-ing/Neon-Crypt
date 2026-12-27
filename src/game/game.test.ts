@@ -181,6 +181,20 @@ import {
   updateExplosions,
 } from './explosions';
 import {
+  MAX_SAVED_RUN_SLOTS,
+  SAVE_STORAGE_KEY,
+  createDefaultSaveFile,
+  deleteSavedRunSlot,
+  formatPlayTime,
+  getSavedRunSummaries,
+  loadSaveFile,
+  markTutorialCompleted,
+  resetSaveFileCache,
+  sanitizeSaveFile,
+  upsertSavedRunSlot,
+  type SavedRunSlot,
+} from './saveFile';
+import {
   COSMETICS_STORAGE_KEY,
   MONSTER_SKINS,
   PLAYER_SKINS,
@@ -2398,12 +2412,12 @@ test('Phase 2.5 scaling: diminishing returns from Floor 2+, enemy HP x1.8/x2.8, 
   const f2Multishot2 = applyUpgradeToStats(f1Multishot2, 'multishot', 2, 2);
   assert.ok(f2Multishot2.projectileCount >= f1Multishot2.projectileCount, 'never removes existing projectiles');
 
-  // Verify x1.8 on Floor 2 and x2.8 on Floor 3
+  // Verify increased Floor 2–5 progressive HP scaling while Floor 1 stays untouched
   const f1Rusher = createEnemy(1, 'rusher', 0, 0, 1);
   const f2Rusher = createEnemy(2, 'rusher', 0, 0, 2);
   const f3Rusher = createEnemy(3, 'rusher', 0, 0, 3);
-  assert.equal(f2Rusher.maxHp, Math.round(f1Rusher.maxHp * 1.8));
-  assert.equal(f3Rusher.maxHp, Math.round(f1Rusher.maxHp * 2.8));
+  assert.equal(f2Rusher.maxHp, Math.round(f1Rusher.maxHp * 2.15));
+  assert.equal(f3Rusher.maxHp, Math.round(f1Rusher.maxHp * 3.45));
 
   // Verify measurable TTK target: Floor 2 = 1.5x..2.0x and Floor 3 = 2.0x..2.5x vs Floor 1 typical
   const computeSustainedDps = (seq: Array<[UpgradeId, FloorNumber]>): number => {
@@ -2445,7 +2459,7 @@ test('Phase 2.5 scaling: diminishing returns from Floor 2+, enemy HP x1.8/x2.8, 
     ['homing', 2],
   ]);
   const f2Ratio = (f2AvgHp / f2TypDps) / f1TypTtk;
-  assert.ok(f2Ratio >= 1.5 && f2Ratio <= 2.0, `Expected F2 TTK ratio 1.5..2.0, got ${f2Ratio.toFixed(2)}`);
+  assert.ok(f2Ratio >= 1.7 && f2Ratio <= 2.45, `Expected F2 TTK ratio 1.7..2.45, got ${f2Ratio.toFixed(2)}`);
 
   const f3AvgHp =
     (['chispa', 'artillero', 'blindado', 'sombra', 'devorador', 'eco'] as EnemyKind[]).reduce(
@@ -2463,7 +2477,7 @@ test('Phase 2.5 scaling: diminishing returns from Floor 2+, enemy HP x1.8/x2.8, 
     ['homing', 3],
   ]);
   const f3Ratio = (f3AvgHp / f3TypDps) / f1TypTtk;
-  assert.ok(f3Ratio >= 2.0 && f3Ratio <= 2.5, `Expected F3 TTK ratio 2.0..2.5, got ${f3Ratio.toFixed(2)}`);
+  assert.ok(f3Ratio >= 2.3 && f3Ratio <= 3.15, `Expected F3 TTK ratio 2.3..3.15, got ${f3Ratio.toFixed(2)}`);
 
   // Higher shop costs in Floors 2 and 3
   const shopF2 = createShopPedestals('shop-f2', 0, () => 0.1, undefined, undefined, 2);
@@ -3778,10 +3792,10 @@ test('Phase 4 updater: sanitization, guards, version 2.1.0 parity, and condition
 
   const init = createInitialUpdateState();
   assert.equal(init.status, 'idle');
-  assert.equal(init.currentVersion, '2.1.0');
-  assert.equal(formatAppVersion('2.1.0'), 'v2.1.0');
-  assert.equal(formatAppVersion(' V2.1.0 '), 'v2.1.0');
-  assert.equal(formatAppVersion(''), 'v2.1.0');
+  assert.equal(init.currentVersion, '3.0.0');
+  assert.equal(formatAppVersion('3.0.0'), 'v3.0.0');
+  assert.equal(formatAppVersion(' V3.0.0 '), 'v3.0.0');
+  assert.equal(formatAppVersion(''), 'v3.0.0');
 
   const malformed = sanitizeUpdateSnapshot(null, '2.1.0');
   assert.equal(malformed.status, 'idle');
@@ -3860,7 +3874,7 @@ test('Phase 4 updater: sanitization, guards, version 2.1.0 parity, and condition
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
     version: string;
   };
-  assert.equal(pkg.version, '2.1.0');
+  assert.equal(pkg.version, '3.0.0');
   assert.equal(DEFAULT_APP_VERSION, pkg.version);
   assert.equal(getAppVersion(), pkg.version);
 
@@ -4455,7 +4469,7 @@ test('v2.0.0 pre-release audit regressions: relic overwrite guards, Aegis cooldo
 
   // 8) Version 2.1.0, SW CACHE_NAME = 'neon-crypt-v5', and ES/EN key parity
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-  assert.equal(pkg.version, '2.1.0');
+  assert.equal(pkg.version, '3.0.0');
   const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
   assert.ok(swSrc.includes("const CACHE_NAME = 'neon-crypt-v5';"));
   const flattenKeys = (obj: Record<string, unknown>, prefix = ''): string[] =>
@@ -5026,15 +5040,15 @@ test('Floor 4 The Foundry: scaling, pool, economy, clean Crucible arena, AI patt
   assert.ok(seenFoundry.has('piroclasto'));
   assert.ok(seenFoundry.has('brasa'));
 
-  // 2) Exact HP/speed scaling (x3.4 HP, x1.19 speed) & Crucible boss base (4600 HP, 4 phases)
+  // 2) Increased HP/speed scaling (x4.4 HP, x1.2 speed) & Crucible boss base (3600 HP, 4 phases)
   const f1Base = createEnemy(1, 'rusher', 0, 0, 1);
   const f4Rusher = createEnemy(2, 'rusher', 0, 0, 4);
-  assert.equal(f4Rusher.maxHp, Math.round(f1Base.maxHp * 3.4));
-  assert.ok(Math.abs(f4Rusher.speed / f1Base.speed - 1.19) < 1e-6);
+  assert.equal(f4Rusher.maxHp, Math.round(f1Base.maxHp * 4.4));
+  assert.ok(Math.abs(f4Rusher.speed / f1Base.speed - 1.2) < 1e-6);
 
   const crucible = createEnemy(3, 'boss', 540, 300, 4);
   assert.equal(crucible.bossId, 'crucible');
-  assert.equal(crucible.maxHp, 2700);
+  assert.equal(crucible.maxHp, 3600);
   assert.equal(crucible.bossMaxPhases, 4);
 
   // 3) Economy Floor 4: shop & relic cost multiplier x1.95
@@ -5285,14 +5299,14 @@ test('Floor 5 Zero Chamber: scaling, pool, economy, clean Cryo-Seraph arena, pri
   assert.ok(seenCryo.has('glaciar'));
   assert.ok(seenCryo.has('serafin'));
 
-  // 2) Scaling x4.0 HP / x1.24 speed & Cryo-Seraph base (5800 HP, 5 phases)
+  // 2) Increased scaling x5.4 HP / x1.26 speed & Cryo-Seraph base (4800 HP, 5 phases)
   const f1Base = createEnemy(1, 'rusher', 0, 0, 1);
   const f5Rusher = createEnemy(2, 'rusher', 0, 0, 5);
-  assert.equal(f5Rusher.maxHp, Math.round(f1Base.maxHp * 4.0));
-  assert.ok(Math.abs(f5Rusher.speed / f1Base.speed - 1.24) < 1e-6);
+  assert.equal(f5Rusher.maxHp, Math.round(f1Base.maxHp * 5.4));
+  assert.ok(Math.abs(f5Rusher.speed / f1Base.speed - 1.26) < 1e-6);
   const seraph = createEnemy(3, 'boss', 540, 300, 5);
   assert.equal(seraph.bossId, 'cryo_seraph');
-  assert.equal(seraph.maxHp, 3400);
+  assert.equal(seraph.maxHp, 4800);
   assert.equal(seraph.bossMaxPhases, 5);
 
   // 3) Economy Floor 5: shop & relic cost multiplier x2.25
@@ -5723,7 +5737,7 @@ test('v2.1.0 pre-release audit regressions: combat zones, Aegis/Totem/Dash safet
 
   // 6) Package.json & sw.js release 2.1.0 contract
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-  assert.equal(pkg.version, '2.1.0');
+  assert.equal(pkg.version, '3.0.0');
   const swSrc = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
   assert.match(swSrc, /const CACHE_NAME = 'neon-crypt-v5'/);
 });
@@ -5756,17 +5770,17 @@ test('Beta rebalance & midgame variety: Tier 2 minFloor:3 gating, 4 Tier 2 effec
 
   // 2) Rebalanced boss HP & gate floor math (F2-F5)
   const ibera = createEnemy(2, 'boss', 540, 300, 2);
-  assert.equal(ibera.maxHp, 1350);
-  assert.equal(ibera.bossGateHpFloor, Math.round((1350 * 3) / 4));
+  assert.equal(ibera.maxHp, 1650);
+  assert.equal(ibera.bossGateHpFloor, Math.round((1650 * 3) / 4));
   const nameless = createEnemy(3, 'boss', 540, 300, 3);
-  assert.equal(nameless.maxHp, 2100);
-  assert.equal(nameless.bossGateHpFloor, Math.round((2100 * 3) / 4));
+  assert.equal(nameless.maxHp, 2650);
+  assert.equal(nameless.bossGateHpFloor, Math.round((2650 * 3) / 4));
   const crucible = createEnemy(4, 'boss', 540, 300, 4);
-  assert.equal(crucible.maxHp, 2700);
-  assert.equal(crucible.bossGateHpFloor, Math.round((2700 * 3) / 4));
+  assert.equal(crucible.maxHp, 3600);
+  assert.equal(crucible.bossGateHpFloor, Math.round((3600 * 3) / 4));
   const seraph = createEnemy(5, 'boss', 540, 300, 5);
-  assert.equal(seraph.maxHp, 3400);
-  assert.equal(seraph.bossGateHpFloor, Math.round((3400 * 4) / 5));
+  assert.equal(seraph.maxHp, 4800);
+  assert.equal(seraph.bossGateHpFloor, Math.round((4800 * 4) / 5));
 
   // 3) explosive_rounds splash hits nearby enemy, never double-hits primary, never hits player
   const hExp = createCombatHarness();
@@ -6466,6 +6480,118 @@ test('cosmetics store sanitizes corruption, defaults perks to 0, and buys/equips
     assert.equal(monBuy.ok, true);
     assert.equal(monBuy.data.equippedMonsterSkin, 'toxic_neon');
   } finally {
+    if (prevStorage) {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    } else {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  }
+});
+
+test('unified saveFile starts clean, sanitizes corruption, supports multi-slot BotW-style runs, and syncs tutorial/i18n', () => {
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const map = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (k: string) => map.get(k) ?? null,
+    key: (i: number) => Array.from(map.keys())[i] ?? null,
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+  };
+  (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+  resetSaveFileCache();
+
+  try {
+    // 1) Fresh default save has 0 unlocked cosmetics, tutorial pending, and no runs
+    const fresh = createDefaultSaveFile();
+    assert.equal(fresh.tutorialCompleted, false);
+    assert.equal(fresh.cosmetics.coins, 0);
+    assert.deepEqual(fresh.cosmetics.ownedPlayerSkins, ['classic']);
+    assert.deepEqual(fresh.cosmetics.ownedMonsterSkins, ['classic']);
+    assert.equal(fresh.savedRuns.length, 0);
+
+    // 2) Corruption fallback never crashes
+    map.set(SAVE_STORAGE_KEY, '{corrupted');
+    resetSaveFileCache();
+    assert.equal(loadSaveFile().savedRuns.length, 0);
+    assert.equal(sanitizeSaveFile(null).tutorialCompleted, false);
+
+    // 3) Multi-slot creation, slot cap, summary formatting & deletion
+    const makeSlot = (id: string, floor: FloorNumber, sec: number): SavedRunSlot => ({
+      id,
+      seed: 12345 + floor,
+      startedAt: '2026-12-26T20:00:00.000Z',
+      updatedAt: '2026-12-26T20:10:00.000Z',
+      elapsedSeconds: sec,
+      floorNumber: floor,
+      floorTheme: floor === 2 ? 'reactor' : 'crypt',
+      currentRoomKey: '4,4',
+      roomsCleared: floor * 3,
+      totalRooms: 10,
+      enemiesDefeated: floor * 12,
+      combatRoomsClearedCount: floor * 2,
+      clearedRoomKeys: ['4,4'],
+      visitedRoomKeys: ['4,4'],
+      discoveredRoomKeys: ['4,4'],
+      collectedPedestalIds: [],
+      player: {
+        hp: 6,
+        maxHp: 6,
+        shield: 1,
+        maxShield: 1,
+        shards: 15,
+        weapons: [createWeaponInstance('pulse', 2)],
+        activeWeaponIndex: 0,
+        offhandRelic: null,
+        stats: createBasePlayerStats(),
+        upgradeStacks: [['heavy', 1]],
+      },
+      runStats: {
+        enemiesDefeated: floor * 12,
+        roomsCleared: floor * 3,
+        totalCombatRooms: 10,
+        elapsedSeconds: sec,
+        upgradesCollected: 1,
+        shardsCollected: 15,
+        damageTaken: 2,
+        seed: 12345 + floor,
+      },
+    });
+
+    for (let i = 0; i < MAX_SAVED_RUN_SLOTS + 2; i++) {
+      upsertSavedRunSlot(makeSlot(`run-${i}`, ((i % 5) + 1) as FloorNumber, 65 + i * 30));
+    }
+    const afterCap = loadSaveFile();
+    assert.equal(afterCap.savedRuns.length, MAX_SAVED_RUN_SLOTS);
+
+    const summaries = getSavedRunSummaries(afterCap);
+    assert.equal(summaries.length, MAX_SAVED_RUN_SLOTS);
+    assert.equal(summaries[0].primaryWeaponLevel, 2);
+
+    const afterDelete = deleteSavedRunSlot(summaries[0].id);
+    assert.equal(afterDelete.savedRuns.length, MAX_SAVED_RUN_SLOTS - 1);
+
+    markTutorialCompleted(true);
+    assert.equal(loadSaveFile().tutorialCompleted, true);
+    assert.equal(formatPlayTime(125), '02:05');
+    assert.equal(formatPlayTime(3725), '01:02:05');
+
+    // 4) ES/EN parity for intro, tutorial, and saves
+    const es = getStrings('es');
+    const en = getStrings('en');
+    assert.notEqual(es.title.resume, en.title.resume);
+    assert.notEqual(es.intro.tagline, en.intro.tagline);
+    assert.notEqual(es.tutorial.title, en.tutorial.title);
+    assert.notEqual(es.saves.title, en.saves.title);
+  } finally {
+    resetSaveFileCache();
     if (prevStorage) {
       (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
     } else {

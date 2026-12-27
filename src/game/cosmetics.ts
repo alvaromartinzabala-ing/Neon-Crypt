@@ -236,6 +236,29 @@ export function loadCosmetics(): CosmeticsSaveData {
   }
 }
 
+type CosmeticsListener = (data: CosmeticsSaveData) => void;
+const cosmeticsListeners: CosmeticsListener[] = [];
+
+export function subscribeCosmeticsSave(listener: CosmeticsListener): () => void {
+  cosmeticsListeners.push(listener);
+  return () => {
+    const idx = cosmeticsListeners.indexOf(listener);
+    if (idx !== -1) cosmeticsListeners.splice(idx, 1);
+  };
+}
+
+export function hydrateCosmeticsFromSave(data: CosmeticsSaveData): CosmeticsSaveData {
+  const safe = sanitizeCosmetics(data);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(COSMETICS_STORAGE_KEY, JSON.stringify(safe));
+    }
+  } catch {
+    // Ignore storage quota / sandbox failures
+  }
+  return safe;
+}
+
 export function saveCosmetics(data: CosmeticsSaveData): CosmeticsSaveData {
   const safe = sanitizeCosmetics(data);
   try {
@@ -244,6 +267,9 @@ export function saveCosmetics(data: CosmeticsSaveData): CosmeticsSaveData {
     }
   } catch {
     // Ignore storage quota / sandbox failures
+  }
+  for (let i = 0; i < cosmeticsListeners.length; i++) {
+    cosmeticsListeners[i](safe);
   }
   return safe;
 }

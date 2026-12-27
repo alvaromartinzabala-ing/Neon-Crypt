@@ -7,6 +7,7 @@ import { BossId, EliteModifier, EnemyKind, FloorNumber, OffhandRelicId, RoomType
 export interface I18nStrings {
   title: {
     play: string;
+    resume: string;
     settings: string;
     armory: string;
     bestiary: string;
@@ -352,12 +353,51 @@ export interface I18nStrings {
     monsterSkins: Record<MonsterSkinId, { name: string; desc: string }>;
     perks: Record<MetaPerkId, { name: string; desc: string }>;
   };
+  intro: {
+    presents: string;
+    tagline: string;
+    skipHint: string;
+  };
+  tutorial: {
+    title: string;
+    subtitle: string;
+    skipBtn: string;
+    continueBtn: string;
+    startMenuBtn: string;
+    dummyLabel: string;
+    reloadingLabel: string;
+    stepMove: string;
+    stepShoot: string;
+    stepDash: string;
+    stepReload: string;
+    stepRelic: string;
+    tipWeaponsTitle: string;
+    tipWeaponsDesc: string;
+    tipShopTitle: string;
+    tipShopDesc: string;
+    tipSaveTitle: string;
+    tipSaveDesc: string;
+  };
+  saves: {
+    title: string;
+    subtitle: string;
+    close: string;
+    empty: string;
+    playTime: string;
+    startedAt: string;
+    roomsFmt: string;
+    killsFmt: string;
+    resume: string;
+    delete: string;
+    confirmDelete: string;
+  };
 }
 
 export const DICTIONARY: Record<Language, I18nStrings> = {
   es: {
     title: {
       play: 'JUGAR',
+      resume: 'REANUDAR',
       settings: 'CONFIGURACIÓN',
       armory: 'ARMERÍA',
       bestiary: 'BESTIARIO',
@@ -924,10 +964,49 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         lucky_loot: { name: 'Suerte del Botín', desc: '+15% de monedas ganadas por nivel.' },
       },
     },
+    intro: {
+      presents: 'PRESENTA',
+      tagline: 'SOBREVIVE A LOS 5 PISOS',
+      skipHint: 'Pulsa cualquier tecla o haz clic para saltar',
+    },
+    tutorial: {
+      title: 'ENTRENAMIENTO INICIAL',
+      subtitle: 'Prueba los controles básicos antes de entrar a la Cripta',
+      skipBtn: 'Saltar tutorial',
+      continueBtn: 'Ir al menú',
+      startMenuBtn: 'Entrar al menú',
+      dummyLabel: 'DIANA',
+      reloadingLabel: 'RECARGANDO...',
+      stepMove: 'Moverse',
+      stepShoot: 'Apuntar y disparar',
+      stepDash: 'Dash (invulnerable)',
+      stepReload: 'Recargar arma',
+      stepRelic: 'Usar / recoger reliquia',
+      tipWeaponsTitle: 'Armas (1–5) y Mejoras (U)',
+      tipWeaponsDesc: 'Al ganar salas aparecen nuevas armas. Mejóralas en partida con esquirlas usando U.',
+      tipShopTitle: 'Tienda y Monedas',
+      tipShopDesc: 'Las monedas que ganes en partidas se guardan para desbloquear skins y mejoras base.',
+      tipSaveTitle: 'Guardado Automático',
+      tipSaveDesc: 'Tu progreso se guarda en ranuras múltiples hasta morir o ganar. ¡Muerte permanente!',
+    },
+    saves: {
+      title: 'REANUDAR PARTIDA',
+      subtitle: 'Elige una partida en curso. Si mueres, la ranura se elimina permanentemente.',
+      close: 'Cerrar',
+      empty: 'No hay partidas guardadas.',
+      playTime: 'Tiempo jugado',
+      startedAt: 'Iniciada',
+      roomsFmt: 'Salas {cleared}/{total}',
+      killsFmt: 'Bajas: {count}',
+      resume: 'REANUDAR',
+      delete: 'BORRAR',
+      confirmDelete: '¿BORRAR?',
+    },
   },
   en: {
     title: {
       play: 'PLAY',
+      resume: 'CONTINUE',
       settings: 'SETTINGS',
       armory: 'ARMORY',
       bestiary: 'BESTIARY',
@@ -1493,6 +1572,44 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         starter_shield: { name: 'Reserve Aegis', desc: '+1 starting & max Shield per level.' },
         lucky_loot: { name: 'Lucky Loot', desc: '+15% meta-coins earned per level.' },
       },
+    },
+    intro: {
+      presents: 'PRESENTS',
+      tagline: 'SURVIVE ALL 5 FLOORS',
+      skipHint: 'Press any key or click to skip',
+    },
+    tutorial: {
+      title: 'INITIAL TRAINING',
+      subtitle: 'Try the core controls before descending into the Crypt',
+      skipBtn: 'Skip tutorial',
+      continueBtn: 'Go to menu',
+      startMenuBtn: 'Enter menu',
+      dummyLabel: 'TARGET',
+      reloadingLabel: 'RELOADING...',
+      stepMove: 'Move around',
+      stepShoot: 'Aim & shoot',
+      stepDash: 'Dash (i-frames)',
+      stepReload: 'Reload weapon',
+      stepRelic: 'Pick up / use relic',
+      tipWeaponsTitle: 'Weapons (1–5) & Upgrades (U)',
+      tipWeaponsDesc: 'Winning rooms drops new weapons. Upgrade them mid-run with Shards using U.',
+      tipShopTitle: 'Shop & Coins',
+      tipShopDesc: 'Coins earned during runs persist so you can buy skins and starter perks.',
+      tipSaveTitle: 'Auto-Save Runs',
+      tipSaveDesc: 'Runs auto-save across multiple slots until death or victory. Permadeath applies!',
+    },
+    saves: {
+      title: 'CONTINUE RUN',
+      subtitle: 'Pick an active run. If you die, its slot is permanently erased.',
+      close: 'Close',
+      empty: 'No saved runs found.',
+      playTime: 'Time played',
+      startedAt: 'Started',
+      roomsFmt: 'Rooms {cleared}/{total}',
+      killsFmt: 'Kills: {count}',
+      resume: 'RESUME',
+      delete: 'DELETE',
+      confirmDelete: 'DELETE?',
     },
   },
 };

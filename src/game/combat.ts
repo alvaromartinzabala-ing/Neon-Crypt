@@ -573,6 +573,9 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     }
 
     if (activeWeapon.id === 'rail') {
+      if (ctx.beams.length >= 24) {
+        ctx.beams.splice(0, ctx.beams.length - 23);
+      }
       ctx.beams.push({
         x1: p.x + dirX * (p.radius + 12),
         y1: p.y + dirY * (p.radius + 12),

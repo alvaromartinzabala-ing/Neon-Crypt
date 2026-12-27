@@ -18,6 +18,9 @@ export interface NeonCryptDesktopAPI {
   getUpdateState: () => Promise<UpdateStateSnapshot>;
   checkForUpdates: () => Promise<UpdateStateSnapshot>;
   installUpdate: () => Promise<boolean>;
+  loadSave?: () => Promise<unknown>;
+  writeSave?: (data: unknown) => Promise<boolean>;
+  getSavePath?: () => Promise<string>;
   onUpdateStateChange: (cb: (state: UpdateStateSnapshot) => void) => () => void;
 }
 

@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Menu, ipcMain, screen, shell } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
 
@@ -7,7 +8,7 @@ const UPDATE_INTERVAL_MS = 60 * 60 * 1000;
 let updateState = {
   revision: 0,
   status: 'idle',
-  currentVersion: '2.1.0',
+  currentVersion: '3.0.0',
   targetVersion: null,
   progress: null,
   reason: null,
@@ -67,6 +68,9 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error('Renderer process gone:', details.reason);
+  });
 
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
@@ -291,10 +295,54 @@ function setupAutoUpdate() {
   }
 }
 
+function getSaveFilePath() {
+  return path.join(app.getPath('userData'), 'neon-crypt-save.json');
+}
+
+function readSaveFileFromDisk() {
+  const filePath = getSaveFilePath();
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (error) {
+    console.error('Save read failed:', sanitizeUpdaterError(error));
+    return null;
+  }
+}
+
+function writeSaveFileToDisk(data) {
+  if (!data || typeof data !== 'object') return false;
+  const filePath = getSaveFilePath();
+  const tempPath = `${filePath}.tmp`;
+  try {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const serialized = JSON.stringify(data, null, 2);
+    if (serialized.length > 2 * 1024 * 1024) return false;
+    fs.writeFileSync(tempPath, serialized, 'utf8');
+    fs.renameSync(tempPath, filePath);
+    return true;
+  } catch (error) {
+    console.error('Save write failed:', sanitizeUpdaterError(error));
+    try {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+    } catch {
+      // Ignore cleanup error
+    }
+    return false;
+  }
+}
+
 function registerIpcHandlers() {
   ipcMain.handle('neon-crypt:quit', () => {
     app.quit();
   });
+
+  ipcMain.handle('neon-crypt:save-load', () => readSaveFileFromDisk());
+  ipcMain.handle('neon-crypt:save-write', (_event, data) => writeSaveFileToDisk(data));
+  ipcMain.handle('neon-crypt:save-path', () => getSaveFilePath());
 
   ipcMain.handle('neon-crypt:get-fullscreen', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);

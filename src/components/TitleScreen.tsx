@@ -13,6 +13,8 @@ import { WORLD, type FloorNumber } from '../game/types';
 export interface TitleScreenProps {
   onStartRun: () => void;
   onStartDevFloor?: (floor: FloorNumber) => void;
+  onOpenResume?: () => void;
+  hasSavedRuns?: boolean;
   onOpenSettings: () => void;
   onOpenArmory: () => void;
   onOpenBestiary?: () => void;
@@ -34,7 +36,14 @@ export interface TitleScreenProps {
   onPlayClick: () => void;
 }
 
-function PixelMenuIcon({ kind }: { kind: 'play' | 'shop' | 'armory' | 'bestiary' | 'achievements' | 'settings' | 'quit' }) {
+function PixelMenuIcon({ kind }: { kind: 'play' | 'resume' | 'shop' | 'armory' | 'bestiary' | 'achievements' | 'settings' | 'quit' }) {
+  if (kind === 'resume') {
+    return (
+      <svg viewBox="0 0 16 16" className="w-4 h-4 shrink-0" shapeRendering="crispEdges" aria-hidden="true">
+        <path d="M2 2h9l3 3v9H2V2zm2 2v8h8V6l-2-2H4zm2 1h3v2H6V5zm0 4h4v3H6V9z" fill="currentColor" />
+      </svg>
+    );
+  }
   if (kind === 'shop') {
     return (
       <svg viewBox="0 0 16 16" className="w-4 h-4 shrink-0" shapeRendering="crispEdges" aria-hidden="true">
@@ -146,6 +155,8 @@ function NeonCryptLogo() {
 export function TitleScreen({
   onStartRun,
   onStartDevFloor,
+  onOpenResume,
+  hasSavedRuns = false,
   onOpenSettings,
   onOpenArmory,
   onOpenBestiary,
@@ -173,7 +184,7 @@ export function TitleScreen({
 
   const menuItems = useMemo(() => {
     const list: Array<{
-      kind: 'play' | 'shop' | 'armory' | 'bestiary' | 'achievements' | 'settings' | 'quit';
+      kind: 'play' | 'resume' | 'shop' | 'armory' | 'bestiary' | 'achievements' | 'settings' | 'quit';
       label: string;
       action: () => void;
     }> = [
@@ -185,6 +196,18 @@ export function TitleScreen({
           onStartRun();
         },
       },
+    ];
+    if (hasSavedRuns) {
+      list.push({
+        kind: 'resume',
+        label: strings.resume,
+        action: () => {
+          onPlayClick();
+          onOpenResume?.();
+        },
+      });
+    }
+    list.push(
       {
         kind: 'shop',
         label: strings.shop,
@@ -225,8 +248,8 @@ export function TitleScreen({
           onPlayClick();
           onOpenSettings();
         },
-      },
-    ];
+      }
+    );
     if (showDesktopQuit) {
       list.push({
         kind: 'quit',
@@ -241,7 +264,9 @@ export function TitleScreen({
     return list;
   }, [
     showDesktopQuit,
+    hasSavedRuns,
     strings.play,
+    strings.resume,
     strings.armory,
     strings.bestiary,
     strings.achievements,
@@ -250,6 +275,7 @@ export function TitleScreen({
     strings.quit,
     onPlayClick,
     onStartRun,
+    onOpenResume,
     onOpenArmory,
     onOpenBestiary,
     onOpenAchievements,

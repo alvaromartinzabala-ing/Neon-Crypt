@@ -45,6 +45,8 @@ export class ProceduralAudio {
   private musicPlayer = new ProceduralMusicPlayer();
   private lastPlayTimes = new Map<string, number>();
   private shootTakeIdx = 0;
+  private activeVoices = 0;
+  private readonly maxActiveVoices = 36;
   private muted: boolean = false;
   private masterVolume: number = 0.8;
   private sfxVolume: number = 0.9;
@@ -229,6 +231,7 @@ export class ProceduralAudio {
     this.uiGain = null;
     this.musicGain = null;
     this.noiseBuffer = null;
+    this.activeVoices = 0;
   }
 
   public unlock(): void {
@@ -377,8 +380,10 @@ export class ProceduralAudio {
   }
 
   private scheduleDisconnect(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    this.activeVoices++;
     source.onended = () => {
       source.onended = null;
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
       try {
         source.disconnect();
       } catch {
@@ -395,6 +400,7 @@ export class ProceduralAudio {
   }
 
   private playTone(opts: ToneOptions): void {
+    if (opts.channel !== 'ui' && this.activeVoices >= this.maxActiveVoices) return;
     const ctx = this.ensureContext();
     const out = (opts.channel === 'ui' ? this.uiGain : this.sfxGain) ?? this.masterGain;
     if (!ctx || !out) return;
@@ -425,6 +431,7 @@ export class ProceduralAudio {
   }
 
   private playNoise(opts: NoiseOptions): void {
+    if (opts.channel !== 'ui' && this.activeVoices >= this.maxActiveVoices) return;
     const ctx = this.ensureContext();
     const out = (opts.channel === 'ui' ? this.uiGain : this.sfxGain) ?? this.masterGain;
     if (!ctx || !out || !this.noiseBuffer) return;

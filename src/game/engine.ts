@@ -16,6 +16,13 @@ import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction
 import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { applyUpgradeToStats, getActiveSynergies, rollUpgradeChoices, SYNERGY_CATALOG, UPGRADE_CATALOG } from './upgrades';
 import { awardMetaCoins, CosmeticsSaveData, loadCosmetics } from './cosmetics';
+import {
+  deleteSavedRunSlot,
+  initializeSaveFile,
+  loadSaveFile,
+  SavedRunSlot,
+  upsertSavedRunSlot,
+} from './saveFile';
 import { createExplosion, ExplosionEffect, pushExplosion, updateExplosions } from './explosions';
 import { WEAPON_CATALOG, createWeaponInstance, getWeaponScaledStats, getWeaponUpgradeCost } from './weapons';
 import type { WeaponId } from './types';
@@ -80,6 +87,8 @@ export class GameEngine {
   private explosions: ExplosionEffect[] = [];
   private floatingTexts: FloatingText[] = [];
   private cosmetics: CosmeticsSaveData = loadCosmetics();
+  private activeRunId: string | null = null;
+  private activeRunStartedAt: string | null = null;
   private nextEntityId = 1;
 
   private upgradeStacks = new Map<UpgradeId, number>();
@@ -239,6 +248,9 @@ export class GameEngine {
         this.hitstopTimer = Math.max(this.hitstopTimer, duration);
       },
       spawnFloatingText: (x, y, text, color, scale = 1) => {
+        if (this.floatingTexts.length >= 48) {
+          this.floatingTexts.splice(0, this.floatingTexts.length - 47);
+        }
         this.floatingTexts.push({
           x: x + (Math.random() - 0.5) * 14,
           y: y - 10,
@@ -258,6 +270,7 @@ export class GameEngine {
         if (this.pendingEndPhase !== null) return;
         this.pendingEndPhase = 'gameover';
         this.endBeatTimer = 0.52;
+        this.deleteActiveRunSave();
         if (!this.isDevRun) {
           this.records = recordRunResult(
             this.runStats.roomsCleared,
@@ -331,6 +344,7 @@ export class GameEngine {
           this.showBanner(bossWinBanner, 'gold', 2.6);
           this.pendingEndPhase = 'victory';
           this.endBeatTimer = 0.85;
+          this.deleteActiveRunSave();
           if (!this.isDevRun) {
             this.records = recordRunResult(
               this.runStats.roomsCleared,
@@ -641,6 +655,8 @@ export class GameEngine {
     this.audio.playGameStart();
     const seed = customSeed ?? Math.floor(Math.random() * 9_000_000) + 100_000;
     this.isDevRun = false;
+    this.activeRunId = `run-${Date.now()}-${Math.floor(Math.random() * 9999)}`;
+    this.activeRunStartedAt = new Date().toISOString();
     this.floorNumber = 1;
     this.musicRoomRotation = 0;
     this.pendingFloorAdvance = false;
@@ -674,8 +690,151 @@ export class GameEngine {
     this.lastStepTimestamp = startTs;
     this.fpsAccumSeconds = 0;
     this.showBanner(getLocalizedFloor(1, this.settings.language).banner, 'gold', 2.4);
+    this.persistActiveRun();
     this.syncBodyState();
     this.emitHud();
+  }
+
+  public async hydratePersistentSave(): Promise<void> {
+    const save = await initializeSaveFile();
+    this.cosmetics = save.cosmetics;
+    this.emitHud();
+  }
+
+  public persistActiveRun(): void {
+    if (
+      this.isDevRun ||
+      !this.activeRunId ||
+      this.pendingEndPhase !== null ||
+      this.phase === 'title' ||
+      this.phase === 'gameover' ||
+      this.phase === 'victory'
+    ) {
+      return;
+    }
+    const clearedRoomKeys: string[] = [];
+    const visitedRoomKeys: string[] = [];
+    const discoveredRoomKeys: string[] = [];
+    const collectedPedestalIds: string[] = [];
+    for (const room of this.floor.rooms.values()) {
+      if (room.cleared) clearedRoomKeys.push(room.key);
+      if (room.visited) visitedRoomKeys.push(room.key);
+      if (room.discovered) discoveredRoomKeys.push(room.key);
+      for (let i = 0; i < room.pedestals.length; i++) {
+        if (room.pedestals[i].collected) collectedPedestalIds.push(room.pedestals[i].id);
+      }
+    }
+
+    const slot: SavedRunSlot = {
+      id: this.activeRunId,
+      seed: this.floor.seed,
+      startedAt: this.activeRunStartedAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      elapsedSeconds: this.runStats.elapsedSeconds,
+      floorNumber: this.floorNumber,
+      floorTheme: this.floor.theme ?? 'crypt',
+      currentRoomKey: this.currentRoom.key,
+      roomsCleared: this.runStats.roomsCleared,
+      totalRooms: this.runStats.totalCombatRooms,
+      enemiesDefeated: this.runStats.enemiesDefeated,
+      combatRoomsClearedCount: this.interactionState.combatRoomsClearedCount,
+      clearedRoomKeys,
+      visitedRoomKeys,
+      discoveredRoomKeys,
+      collectedPedestalIds,
+      player: {
+        hp: this.player.stats.hp,
+        maxHp: this.player.stats.maxHp,
+        shield: this.player.shield,
+        maxShield: this.player.maxShield,
+        shards: this.player.shards,
+        weapons: this.player.weapons.map((w) => ({ ...w })),
+        activeWeaponIndex: this.player.activeWeaponIndex,
+        offhandRelic: this.player.offhandRelic,
+        stats: { ...this.player.stats },
+        upgradeStacks: Array.from(this.upgradeStacks.entries()),
+      },
+      runStats: { ...this.runStats },
+    };
+    upsertSavedRunSlot(slot);
+  }
+
+  private deleteActiveRunSave(): void {
+    if (!this.activeRunId) return;
+    deleteSavedRunSlot(this.activeRunId);
+    this.activeRunId = null;
+    this.activeRunStartedAt = null;
+  }
+
+  public resumeSavedRun(slotId: string): boolean {
+    const save = loadSaveFile();
+    const slot = save.savedRuns.find((r) => r.id === slotId);
+    if (!slot) return false;
+
+    clearRenderCaches();
+    this.audio.unlock();
+    this.audio.playGameStart();
+    this.isDevRun = false;
+    this.activeRunId = slot.id;
+    this.activeRunStartedAt = slot.startedAt;
+    this.floorNumber = slot.floorNumber;
+    this.pendingFloorAdvance = false;
+    this.floor = generateDungeonFloor(slot.seed, slot.floorNumber);
+
+    const clearedSet = new Set(slot.clearedRoomKeys);
+    const visitedSet = new Set(slot.visitedRoomKeys);
+    const discoveredSet = new Set(slot.discoveredRoomKeys);
+    const collectedSet = new Set(slot.collectedPedestalIds);
+
+    for (const room of this.floor.rooms.values()) {
+      if (clearedSet.has(room.key)) room.cleared = true;
+      if (visitedSet.has(room.key)) room.visited = true;
+      if (discoveredSet.has(room.key)) room.discovered = true;
+      for (let i = 0; i < room.pedestals.length; i++) {
+        if (collectedSet.has(room.pedestals[i].id)) {
+          room.pedestals[i].collected = true;
+        }
+      }
+    }
+
+    const targetRoom =
+      this.floor.rooms.get(slot.currentRoomKey) ?? this.floor.rooms.get(this.floor.startKey)!;
+    // Resume safely inside a cleared room or at floor start if the saved room still had living enemies
+    this.currentRoom = targetRoom.cleared
+      ? targetRoom
+      : this.floor.rooms.get(this.floor.startKey)!;
+
+    this.player = createPlayer();
+    this.player.stats = { ...slot.player.stats, hp: slot.player.hp, maxHp: slot.player.maxHp };
+    this.player.shield = slot.player.shield;
+    this.player.maxShield = slot.player.maxShield;
+    this.player.shards = slot.player.shards;
+    this.player.weapons = slot.player.weapons.map((w) => ({ ...w }));
+    this.player.activeWeaponIndex = Math.max(
+      0,
+      Math.min(this.player.weapons.length - 1, slot.player.activeWeaponIndex)
+    );
+    this.player.offhandRelic = slot.player.offhandRelic;
+
+    this.runStats = { ...slot.runStats };
+    this.resetSimulationState();
+    this.upgradeStacks = new Map<UpgradeId, number>(slot.player.upgradeStacks);
+    this.interactionState.floorSeed = slot.seed;
+    this.interactionState.floorNumber = slot.floorNumber;
+    this.interactionState.combatRoomsClearedCount = slot.combatRoomsClearedCount;
+    this.cosmetics = loadCosmetics();
+    this.syncSharedContexts();
+    this.resetRoomEntities(WORLD.ROOM_WIDTH / 2, WORLD.ROOM_HEIGHT / 2, 1.0, 0.55);
+
+    this.phase = 'playing';
+    const startTs = performance.now();
+    this.lastTimestamp = startTs;
+    this.lastStepTimestamp = startTs;
+    this.fpsAccumSeconds = 0;
+    this.showBanner(getLocalizedFloor(slot.floorNumber, this.settings.language).banner, 'gold', 2.2);
+    this.syncBodyState();
+    this.emitHud();
+    return true;
   }
 
   protected isDevEnvironment(): boolean {
@@ -784,7 +943,12 @@ export class GameEngine {
   }
 
   public returnToTitle(): void {
+    if (this.phase === 'playing' || this.phase === 'paused') {
+      this.persistActiveRun();
+    }
     this.isDevRun = false;
+    this.activeRunId = null;
+    this.activeRunStartedAt = null;
     this.floorNumber = 1;
     this.interactionState.floorNumber = 1;
     this.player.frostSlowTimer = 0;
@@ -812,6 +976,7 @@ export class GameEngine {
     if (this.pendingEndPhase !== null || this.pendingFloorAdvance || this.floorTransitionState) return;
     if (this.phase === 'playing') {
       this.clearInputs();
+      this.persistActiveRun();
       this.phase = 'paused';
       this.audio.playPauseToggle(true);
     } else if (this.phase === 'paused') {
@@ -1035,6 +1200,11 @@ export class GameEngine {
       this.pendingVictoryAfterUpgrade = false;
       const reachedEnd = this.floorNumber >= WORLD.TOTAL_FLOORS;
       this.phase = reachedEnd ? 'victory' : 'playing';
+      if (reachedEnd) {
+        this.deleteActiveRunSave();
+      } else {
+        this.persistActiveRun();
+      }
       if (reachedEnd && !this.isDevRun) {
         this.records = recordRunResult(
           this.runStats.roomsCleared,
@@ -1046,6 +1216,7 @@ export class GameEngine {
       }
     } else {
       this.phase = 'playing';
+      this.persistActiveRun();
     }
     this.syncBodyState();
     this.emitHud();
@@ -1695,6 +1866,7 @@ export class GameEngine {
       this.audio.playDoorOpen();
     }
     if (typeof this.syncMusic === 'function') this.syncMusic();
+    if (typeof this.persistActiveRun === 'function') this.persistActiveRun();
     this.showBanner(
       getLocalizedFloor(this.floorNumber, this.settings.language).banner,
       'gold',
@@ -1777,6 +1949,9 @@ export class GameEngine {
 
     this.musicRoomRotation++;
     this.syncMusic();
+    if (nextRoom.cleared) {
+      this.persistActiveRun();
+    }
     this.emitHud();
   }
 
@@ -1795,6 +1970,7 @@ export class GameEngine {
     updateEnemies(this.enemies, this.player, this.currentRoom.obstacles, dt, this.enemyCallbacks);
     if (wasLocked && !this.isDoorsLocked()) {
       this.syncMusic();
+      this.persistActiveRun();
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];

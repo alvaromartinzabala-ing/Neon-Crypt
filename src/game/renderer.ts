@@ -75,6 +75,7 @@ import {
   clearSpriteCache,
   drawSpriteAsset,
   getAnimationFrameIndex,
+  getFilteredSpriteFrameAsset,
   getSpriteFrameAsset,
   getSpriteSpec,
   shouldFlipSpriteX,
@@ -124,10 +125,74 @@ export interface ViewportTransform {
 
 const DIRECTIONS: readonly Direction[] = ['north', 'south', 'east', 'west'];
 
-// Module-level cached CanvasGradients to avoid per-frame allocations
+// Module-level cached CanvasGradients & offscreen stamps to avoid per-frame allocations
 let cachedLowHpGrad: CanvasGradient | null = null;
 let cachedLowHpW = 0;
 let cachedLowHpH = 0;
+let cachedScorchStamp: HTMLCanvasElement | null = null;
+let cachedShopLanternStamp: HTMLCanvasElement | null = null;
+const TEXT_WIDTH_CACHE = new Map<string, number>();
+
+function getCachedTextWidth(ctx: CanvasRenderingContext2D, text: string, font: string): number {
+  const key = `${font}|${text}`;
+  const hit = TEXT_WIDTH_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  const w = ctx.measureText(text).width;
+  if (TEXT_WIDTH_CACHE.size >= 256) {
+    const firstKey = TEXT_WIDTH_CACHE.keys().next().value;
+    if (firstKey !== undefined) TEXT_WIDTH_CACHE.delete(firstKey);
+  }
+  TEXT_WIDTH_CACHE.set(key, w);
+  return w;
+}
+
+function getScorchStamp(): HTMLCanvasElement | null {
+  if (cachedScorchStamp) return cachedScorchStamp;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const sctx = c.getContext('2d');
+  if (!sctx) return null;
+  const grad = sctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(6, 8, 12, 0.82)');
+  grad.addColorStop(0.55, 'rgba(30, 16, 12, 0.45)');
+  grad.addColorStop(1, 'rgba(18, 18, 22, 0)');
+  sctx.fillStyle = grad;
+  sctx.beginPath();
+  sctx.arc(64, 64, 64, 0, Math.PI * 2);
+  sctx.fill();
+  cachedScorchStamp = c;
+  return c;
+}
+
+function getShopLanternStamp(): HTMLCanvasElement | null {
+  if (cachedShopLanternStamp) return cachedShopLanternStamp;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 96;
+  const sctx = c.getContext('2d');
+  if (!sctx) return null;
+  const grad = sctx.createRadialGradient(48, 48, 2, 48, 48, 46);
+  grad.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
+  grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  sctx.fillStyle = grad;
+  sctx.beginPath();
+  sctx.arc(48, 48, 46, 0, Math.PI * 2);
+  sctx.fill();
+  cachedShopLanternStamp = c;
+  return c;
+}
+
+function getSortedGapsFast(gaps: number[]): number[] {
+  for (let i = 1; i < gaps.length; i++) {
+    if (gaps[i] < gaps[i - 1]) {
+      return gaps.slice().sort((a, b) => a - b);
+    }
+  }
+  return gaps;
+}
 
 // Reusable offscreen mask for void darkness (1080x660, no per-frame allocation).
 let voidMaskCanvas: HTMLCanvasElement | null = null;
@@ -148,6 +213,9 @@ export function clearAllRenderResources(): void {
   cachedLowHpGrad = null;
   cachedLowHpW = 0;
   cachedLowHpH = 0;
+  cachedScorchStamp = null;
+  cachedShopLanternStamp = null;
+  TEXT_WIDTH_CACHE.clear();
   voidMaskCanvas = null;
   voidMaskContext = null;
 }
@@ -730,20 +798,19 @@ function drawAmbientShopkeeper(
   ctx.fillRect(cx + 96, cy + 16, 6, 4);
   ctx.fillRect(cx - 3, cy + 16, 6, 4);
 
-  // Warm hanging lantern glow either side of merchant stall
+  // Warm hanging lantern glow either side of merchant stall (cached offscreen stamp)
   const flick = 0.8 + Math.sin(time * 6.5) * 0.2;
+  const lanternStamp = getShopLanternStamp();
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const side of [-1, 1]) {
     const lx = cx + side * 96;
     const ly = cy - 28;
-    const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 38);
-    lg.addColorStop(0, `rgba(251, 191, 36, ${0.42 * flick})`);
-    lg.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    ctx.fillStyle = lg;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 38, 0, Math.PI * 2);
-    ctx.fill();
+    if (lanternStamp) {
+      ctx.globalAlpha = flick;
+      ctx.drawImage(lanternStamp, lx - 38, ly - 38, 76, 76);
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = '#fde68a';
     ctx.fillRect(lx - 4, ly - 5, 8, 10);
   }
@@ -787,8 +854,9 @@ function drawAmbientShopkeeper(
 
   // Giant neon-crimson TIENDA / SHOP marquee signboard mounted on top-left of stall (Board 1!)
   const signText = getStrings(language).feedback.shopSign;
-  ctx.font = '700 13px "Pixelify Sans", monospace';
-  const signW = Math.max(92, ctx.measureText(signText).width + 24);
+  const signFont = '700 13px "Pixelify Sans", monospace';
+  ctx.font = signFont;
+  const signW = Math.max(92, getCachedTextWidth(ctx, signText, signFont) + 24);
   const sx = cx - 114;
   const sy = cy - 72;
   ctx.fillStyle = '#0a0514';
@@ -805,8 +873,9 @@ function drawAmbientShopkeeper(
 
   // Cream pixel speech bubble on right side of merchant
   const msg = getStrings(language).feedback.shopGreeting;
-  ctx.font = '700 11px "Pixelify Sans", monospace';
-  const tw = Math.max(128, ctx.measureText(msg).width + 22);
+  const msgFont = '700 11px "Pixelify Sans", monospace';
+  ctx.font = msgFont;
+  const tw = Math.max(128, getCachedTextWidth(ctx, msg, msgFont) + 22);
   const bx = cx + 18;
   const by = cy - 58;
   ctx.fillStyle = '#0a0514';
@@ -913,14 +982,15 @@ function drawDecals(ctx: CanvasRenderingContext2D, decals: RoomDecal[]): void {
       ctx.fillRect(-d.size / 2, -d.size / 2, d.size, d.size);
       ctx.strokeRect(-d.size / 2, -d.size / 2, d.size, d.size);
     } else if (d.kind === 'scorch') {
-      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, d.size);
-      grad.addColorStop(0, 'rgba(6, 8, 12, 0.82)');
-      grad.addColorStop(0.55, 'rgba(30, 16, 12, 0.45)');
-      grad.addColorStop(1, 'rgba(18, 18, 22, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, d.size, 0, Math.PI * 2);
-      ctx.fill();
+      const stamp = getScorchStamp();
+      if (stamp) {
+        ctx.drawImage(stamp, -d.size, -d.size, d.size * 2, d.size * 2);
+      } else {
+        ctx.fillStyle = 'rgba(12, 10, 14, 0.65)';
+        ctx.beginPath();
+        ctx.arc(0, 0, d.size * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       ctx.fillStyle = d.color || '#941c28';
       ctx.globalAlpha = a * 0.55;
@@ -1768,25 +1838,21 @@ function drawPlayer(
     }
     if (playerSprite) {
       const pSkin = getPlayerSkinDef(playerSkin);
-      const applyFilter = playerSkin !== 'classic' && player.hitFlash <= 0 && 'filter' in ctx;
-      if (applyFilter) {
-        ctx.save();
-        ctx.filter = pSkin.bodyFilter;
-      }
-      drawSpriteAsset(ctx, playerSprite, 0, idleBob - 3, playerDrawSize, playerDrawSize, {
+      const renderedSprite =
+        playerSkin !== 'classic' && player.hitFlash <= 0
+          ? getFilteredSpriteFrameAsset('player', walkFrame, pSkin.bodyFilter) ?? playerSprite
+          : playerSprite;
+      drawSpriteAsset(ctx, renderedSprite, 0, idleBob - 3, playerDrawSize, playerDrawSize, {
         flipX: flipPlayerX,
         flash: player.hitFlash > 0,
       });
-      if (applyFilter) {
-        ctx.restore();
-      }
       if (player.hitFlash <= 0) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = activeW.empoweredShots > 0 ? 0.44 : 0.24;
         const eSize = playerDrawSize * 1.06;
         if (flipPlayerX) ctx.scale(-1, 1);
-        ctx.drawImage(playerSprite.emissive, -eSize * 0.5, idleBob - 3 - eSize * 0.5, eSize, eSize);
+        ctx.drawImage(renderedSprite.emissive, -eSize * 0.5, idleBob - 3 - eSize * 0.5, eSize, eSize);
         ctx.restore();
       }
     } else {
@@ -1920,7 +1986,7 @@ function drawCombatZones(
       const segments: Array<{ x: number; y: number; w: number; h: number }> = [];
 
       if (z.orientation === 'vertical') {
-        const sortedGaps = [...gaps].sort((a, b) => a - b);
+        const sortedGaps = getSortedGapsFast(gaps);
         let cursor = z.y;
         const end = z.y + h;
         for (let g = 0; g < sortedGaps.length; g++) {
@@ -1935,7 +2001,7 @@ function drawCombatZones(
           segments.push({ x: z.x, y: cursor, w, h: end - cursor });
         }
       } else {
-        const sortedGaps = [...gaps].sort((a, b) => a - b);
+        const sortedGaps = getSortedGapsFast(gaps);
         let cursor = z.x;
         const end = z.x + w;
         for (let g = 0; g < sortedGaps.length; g++) {
@@ -2383,13 +2449,14 @@ function drawFloorExitPortal(
   const near = dist(player.x, player.y, x, y) <= radius + player.radius + 22;
   const keyLabel = formatKeyCode(interactCode, lang);
   ctx.textAlign = 'center';
-  ctx.font = '700 11px "Pixelify Sans", monospace';
+  const portalFont = '700 11px "Pixelify Sans", monospace';
+  ctx.font = portalFont;
   const label = near
     ? strings.feedback.floorPortalPrompt
         .replace('{key}', keyLabel)
         .replace('{floor}', String(targetFloor))
     : `[${keyLabel}]`;
-  const tw = ctx.measureText(label).width;
+  const tw = getCachedTextWidth(ctx, label, portalFont);
   ctx.fillStyle = 'rgba(9, 11, 16, 0.88)';
   ctx.fillRect(-tw / 2 - 8, radius + 12, tw + 16, 20);
   ctx.strokeStyle = near ? '#fbbf24' : '#38bdf8';
@@ -2909,9 +2976,10 @@ function drawEnemies(
       ctx.stroke();
 
       const modLabel = strings.elites[e.eliteModifier];
-      ctx.font = '700 10px "Pixelify Sans", monospace';
+      const modFont = '700 10px "Pixelify Sans", monospace';
+      ctx.font = modFont;
       ctx.textAlign = 'center';
-      const tw = ctx.measureText(modLabel).width;
+      const tw = getCachedTextWidth(ctx, modLabel, modFont);
       const ly = e.y - e.radius - 20;
       ctx.globalAlpha = 0.92;
       ctx.fillStyle = 'rgba(9, 11, 16, 0.9)';
@@ -3053,40 +3121,37 @@ function drawEnemyBody(
         ctx.fill();
         ctx.restore();
       }
-      const applyEnemyFilter = monsterSkin !== 'classic' && !flash && 'filter' in ctx;
-      if (applyEnemyFilter) {
-        ctx.save();
-        ctx.filter = mSkin.bodyFilter;
-      }
+      const renderedEnemy =
+        monsterSkin !== 'classic' && !flash
+          ? getFilteredSpriteFrameAsset(e.kind, frame, mSkin.bodyFilter) ?? asset
+          : asset;
       if (directionalDrone) {
         ctx.rotate(e.angle);
-        drawSpriteAsset(ctx, asset, 0, 0, drawSize, drawSize, {
+        drawSpriteAsset(ctx, renderedEnemy, 0, 0, drawSize, drawSize, {
           flipY: flipX,
           flash,
         });
-        if (applyEnemyFilter) ctx.restore();
         if (!flash) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = e.telegraphTimer > 0 ? 0.46 : 0.2;
           const bSize = drawSize * 1.06;
           ctx.scale(1, flipX ? -1 : 1);
-          ctx.drawImage(asset.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
+          ctx.drawImage(renderedEnemy.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
           ctx.restore();
         }
       } else {
-        drawSpriteAsset(ctx, asset, 0, hoverBob, drawSize, drawSize, {
+        drawSpriteAsset(ctx, renderedEnemy, 0, hoverBob, drawSize, drawSize, {
           flipX,
           flash,
         });
-        if (applyEnemyFilter) ctx.restore();
         if (!flash) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = e.telegraphTimer > 0 ? 0.46 : e.eliteModifier ? 0.34 : 0.18;
           const bSize = drawSize * 1.06;
           ctx.scale(flipX ? -1 : 1, 1);
-          ctx.drawImage(asset.emissive, -bSize * 0.5, hoverBob - bSize * 0.5, bSize, bSize);
+          ctx.drawImage(renderedEnemy.emissive, -bSize * 0.5, hoverBob - bSize * 0.5, bSize, bSize);
           ctx.restore();
         }
       }
