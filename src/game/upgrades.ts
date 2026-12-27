@@ -20,9 +20,26 @@ export const SYNERGY_CATALOG: Record<SynergyId, SynergyDefinition> = {
     accent: '#fb923c',
     secondaryAccent: '#facc15',
   },
+  storm_bounce_synergy: {
+    id: 'storm_bounce_synergy',
+    requires: ['ricochet', 'chain_lightning'],
+    accent: '#38bdf8',
+    secondaryAccent: '#fef08a',
+  },
+  cluster_nova_synergy: {
+    id: 'cluster_nova_synergy',
+    requires: ['multishot', 'explosive_rounds'],
+    accent: '#f43f5e',
+    secondaryAccent: '#fbbf24',
+  },
 };
 
-export const SYNERGY_IDS: SynergyId[] = ['prism_beam_synergy', 'plasma_cannon_synergy'];
+export const SYNERGY_IDS: SynergyId[] = [
+  'prism_beam_synergy',
+  'plasma_cannon_synergy',
+  'storm_bounce_synergy',
+  'cluster_nova_synergy',
+];
 
 export function getActiveSynergies(stacks: ReadonlyMap<UpgradeId, number>): SynergyId[] {
   const active: SynergyId[] = [];

@@ -37,6 +37,8 @@ import { getLocalizedRelic, getLocalizedUpgrade, getStrings } from './i18n';
 import { dist, getDoorRect } from './physics';
 import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { WEAPON_CATALOG } from './weapons';
+import { drawExplosions, ExplosionEffect, getExplosionLightMeta } from './explosions';
+import { getMonsterSkinDef, getPlayerSkinDef, MonsterSkinId, PlayerSkinId } from './cosmetics';
 import { clearLightSpriteCache, getLightQualityConfig, LightBuffer } from './lighting';
 import {
   clearTilesetCache,
@@ -47,6 +49,28 @@ import {
   getOrBakeRoomTileset,
   getRoomWallLights,
 } from './tilesets';
+import {
+  clearPowerFxCaches,
+  computeShieldGlowIntensity,
+  drawAegisCoreShader,
+  drawCarriedRelicOrbit,
+  drawDashSlipstreamShader,
+  drawElectricBeamShader,
+  drawEmpWaveShader,
+  drawEnergyShieldShader,
+  drawProjectilePowerShader,
+  drawTotemReviveShader,
+  getProjectileLightMeta,
+} from './powerFx';
+import {
+  clearRetroFxCaches,
+  computeLightPulse,
+  computePopBounceScale,
+  computePolychromeHue,
+  computeTextTilt,
+  drawBalatroTitleBackdrop,
+  drawRetroScreenOverlay,
+} from './retroFx';
 import {
   clearSpriteCache,
   drawSpriteAsset,
@@ -63,8 +87,11 @@ export interface RenderState {
   enemies: EnemyEntity[];
   projectiles: ProjectileEntity[];
   beams: BeamEffect[];
+  explosions?: ExplosionEffect[];
   particles: Particle[];
   floatingTexts: FloatingText[];
+  playerSkin?: PlayerSkinId;
+  monsterSkin?: MonsterSkinId;
   mouseWorldX: number;
   mouseWorldY: number;
   showReticle: boolean;
@@ -83,6 +110,8 @@ export interface RenderState {
   keybinds?: KeyBinds;
   visualQuality?: VisualQuality;
   particleIntensity?: ParticleIntensity;
+  retroEffects?: boolean;
+  trauma?: number;
 }
 
 export interface ViewportTransform {
@@ -95,41 +124,10 @@ export interface ViewportTransform {
 
 const DIRECTIONS: readonly Direction[] = ['north', 'south', 'east', 'west'];
 
-const TITLE_SATELLITES = [
-  { offset: 0, dist: 196, color: COLORS.ORBITER, sides: 8, r: 9 },
-  { offset: 2.1, dist: 196, color: COLORS.SNIPER, sides: 3, r: 9 },
-  { offset: 4.2, dist: 196, color: COLORS.SHOTGUNNER, sides: 6, r: 9 },
-] as const;
-
-interface TitleParticleSpec {
-  xFrac: number;
-  yFrac: number;
-  vx: number;
-  vy: number;
-  size: number;
-  phase: number;
-  color: string;
-}
-
-const TITLE_PARTICLE_PALETTE = ['#38bdf8', '#2dd4bf', '#a855f7', '#fbbf24', '#f43f5e'] as const;
-
-const TITLE_PARTICLES: readonly TitleParticleSpec[] = Array.from({ length: 42 }, (_, i) => ({
-  xFrac: ((i * 73 + 19) % 100) / 100,
-  yFrac: ((i * 41 + 7) % 100) / 100,
-  vx: (((i % 5) - 2) * 7) + (i % 2 === 0 ? 4 : -4),
-  vy: -14 - (i % 6) * 5,
-  size: 1.4 + (i % 4) * 0.75,
-  phase: i * 0.65,
-  color: TITLE_PARTICLE_PALETTE[i % TITLE_PARTICLE_PALETTE.length],
-}));
-
 // Module-level cached CanvasGradients to avoid per-frame allocations
 let cachedLowHpGrad: CanvasGradient | null = null;
 let cachedLowHpW = 0;
 let cachedLowHpH = 0;
-let cachedTitleScrim: CanvasGradient | null = null;
-let cachedTitleScrimW = 0;
-let cachedTitleScrimH = 0;
 
 // Reusable offscreen mask for void darkness (1080x660, no per-frame allocation).
 let voidMaskCanvas: HTMLCanvasElement | null = null;
@@ -145,12 +143,11 @@ export function clearAllRenderResources(): void {
   clearTilesetCache();
   clearLightSpriteCache();
   clearSpriteCache();
+  clearRetroFxCaches();
+  clearPowerFxCaches();
   cachedLowHpGrad = null;
   cachedLowHpW = 0;
   cachedLowHpH = 0;
-  cachedTitleScrim = null;
-  cachedTitleScrimW = 0;
-  cachedTitleScrimH = 0;
   voidMaskCanvas = null;
   voidMaskContext = null;
 }
@@ -471,11 +468,15 @@ export function computeViewportTransform(
   const padTop =
     safeH < 460
       ? Math.max(32, Math.round(safeH * 0.14))
-      : Math.min(118, Math.max(92, Math.round(safeH * 0.135)));
+      : safeH <= 640
+        ? Math.max(66, Math.round(safeH * 0.125))
+        : Math.min(114, Math.max(88, Math.round(safeH * 0.13)));
   const padBottom =
     safeH < 460
       ? Math.max(20, Math.round(safeH * 0.09))
-      : Math.min(72, Math.max(58, Math.round(safeH * 0.085)));
+      : safeH <= 640
+        ? Math.max(38, Math.round(safeH * 0.072))
+        : Math.min(68, Math.max(52, Math.round(safeH * 0.08)));
   const availW = Math.max(1, safeW - padX * 2);
   const availH = Math.max(1, safeH - padTop - padBottom);
   const scale = Math.max(0.05, Math.min(availW / WORLD.ROOM_WIDTH, availH / WORLD.ROOM_HEIGHT));
@@ -532,16 +533,20 @@ function drawFloorAndWalls(
     ctx.drawImage(cached, 0, 0);
   }
 
-  // Animated flickering wall sconces (torches / reactor conduits / void crystals)
-  drawWallLightFixturesGlow(ctx, room, theme, time);
+  // Animated flickering wall sconces (torches / reactor conduits / void crystals) + wall wash & embers
+  drawWallLightFixturesGlow(ctx, room, theme, time, visualQuality);
 
   // Biome ambient atmosphere scaled by visualQuality & particleIntensity
   drawAmbientBiomeAtmosphere(ctx, theme, time, visualQuality, particleIntensity);
 
   if (room.type === 'boss') {
     drawBossFloorEmblem(ctx, time);
+  } else if (room.type === 'challenge') {
+    drawChallengeFloorEmblem(ctx, time);
   } else if (room.type === 'treasure') {
     drawTreasureFloorEmblem(ctx, time);
+  } else if (room.type === 'shop') {
+    drawAmbientShopkeeper(ctx, time, language);
   }
 
   for (let i = 0; i < DIRECTIONS.length; i++) {
@@ -644,7 +649,7 @@ function drawKeycap(
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = 'rgba(203, 213, 225, 0.48)';
-  ctx.font = '600 11px "JetBrains Mono", monospace';
+  ctx.font = '700 11px "Pixelify Sans", monospace';
   ctx.fillText(label, x, y + 1);
 }
 
@@ -674,7 +679,7 @@ function drawStartRoomFloorGuide(
   drawKeycap(ctx, wx, wy + 16, formatKeyCode(keybinds.moveDown, lang).slice(0, 4));
   drawKeycap(ctx, wx + 34, wy + 16, formatKeyCode(keybinds.moveRight, lang).slice(0, 4));
   ctx.fillStyle = 'rgba(148, 163, 184, 0.34)';
-  ctx.font = '600 10px "JetBrains Mono", monospace';
+  ctx.font = '600 10px "Pixelify Sans", monospace';
   ctx.fillText(lang === 'es' ? 'MOVER' : 'MOVE', wx, wy + 46);
 
   const rx = cx + 220;
@@ -688,6 +693,149 @@ function drawStartRoomFloorGuide(
   ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
   ctx.fillText('DASH', rx, ry + 59);
 
+  ctx.restore();
+}
+
+function drawAmbientShopkeeper(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  language: Language
+): void {
+  // Full pixel-art TIENDA stall backdrop matching Board 1 middle panel (100% decorative, zero hitbox/balance change)
+  const cx = WORLD.ROOM_WIDTH * 0.5;
+  const cy = WORLD.WALL_THICKNESS + 66;
+  const bob = Math.sin(time * 2.6) * 2;
+  ctx.save();
+
+  // Wide royal crimson merchant carpet anchoring the shop pedestals
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(cx - 210, cy + 28, 420, 26);
+  ctx.fillStyle = '#5c142a';
+  ctx.fillRect(cx - 206, cy + 32, 412, 18);
+  ctx.fillStyle = '#e11d48';
+  ctx.fillRect(cx - 202, cy + 34, 404, 3);
+  ctx.fillRect(cx - 202, cy + 45, 404, 3);
+
+  // Carved timber & plum stall counter behind merchant
+  drawContactShadow(ctx, cx, cy + 22, 118, 12, 0.55);
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(cx - 114, cy - 8, 228, 36);
+  ctx.fillStyle = '#3d243b';
+  ctx.fillRect(cx - 110, cy - 4, 220, 28);
+  ctx.fillStyle = '#5b3954';
+  ctx.fillRect(cx - 110, cy - 4, 220, 6);
+  // Gold rivet trim
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(cx - 102, cy + 16, 6, 4);
+  ctx.fillRect(cx + 96, cy + 16, 6, 4);
+  ctx.fillRect(cx - 3, cy + 16, 6, 4);
+
+  // Warm hanging lantern glow either side of merchant stall
+  const flick = 0.8 + Math.sin(time * 6.5) * 0.2;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const side of [-1, 1]) {
+    const lx = cx + side * 96;
+    const ly = cy - 28;
+    const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 38);
+    lg.addColorStop(0, `rgba(251, 191, 36, ${0.42 * flick})`);
+    lg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(lx - 4, ly - 5, 8, 10);
+  }
+  ctx.restore();
+
+  // Big chunky hooded pixel-art merchant holding a glowing relic chest
+  ctx.save();
+  ctx.translate(cx - 18, cy - 24 + bob);
+  // Outer ink silhouette
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(-26, -28, 52, 46);
+  // Deep indigo cloak body & shoulders
+  ctx.fillStyle = '#242b47';
+  ctx.fillRect(-22, -16, 44, 30);
+  ctx.fillStyle = '#384369';
+  ctx.fillRect(-20, -24, 40, 14);
+  ctx.fillRect(-16, -28, 32, 6);
+  // Cyan-rimmed hood opening
+  ctx.fillStyle = '#5c729c';
+  ctx.fillRect(-18, -22, 36, 4);
+  // Deep dark shadow face
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(-13, -15, 26, 16);
+  // Glowing amber merchant eyes
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(-9, -10, 6, 5);
+  ctx.fillRect(3, -10, 6, 5);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(-7, -9, 3, 3);
+  ctx.fillRect(5, -9, 3, 3);
+  // Carved glowing wooden chest held on counter
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(-16, 4, 32, 20);
+  ctx.fillStyle = '#785a4c';
+  ctx.fillRect(-13, 7, 26, 14);
+  ctx.fillStyle = '#e11d48';
+  ctx.fillRect(-4, 11, 8, 6);
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(-2, 13, 4, 2);
+  ctx.restore();
+
+  // Giant neon-crimson TIENDA / SHOP marquee signboard mounted on top-left of stall (Board 1!)
+  const signText = getStrings(language).feedback.shopSign;
+  ctx.font = '700 13px "Pixelify Sans", monospace';
+  const signW = Math.max(92, ctx.measureText(signText).width + 24);
+  const sx = cx - 114;
+  const sy = cy - 72;
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(sx + 3, sy + 3, signW, 24);
+  ctx.fillStyle = '#2d0c1a';
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 3;
+  ctx.fillRect(sx, sy, signW, 24);
+  ctx.strokeRect(sx, sy, signW, 24);
+  ctx.fillStyle = '#ffe4e6';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(signText, sx + signW / 2, sy + 12);
+
+  // Cream pixel speech bubble on right side of merchant
+  const msg = getStrings(language).feedback.shopGreeting;
+  ctx.font = '700 11px "Pixelify Sans", monospace';
+  const tw = Math.max(128, ctx.measureText(msg).width + 22);
+  const bx = cx + 18;
+  const by = cy - 58;
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(bx + 3, by + 3, tw, 26);
+  ctx.fillStyle = '#ede5d8';
+  ctx.strokeStyle = '#0a0514';
+  ctx.lineWidth = 2.5;
+  ctx.fillRect(bx, by, tw, 26);
+  ctx.strokeRect(bx, by, tw, 26);
+  ctx.fillStyle = '#1a1228';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(msg, bx + tw / 2, by + 13);
+  ctx.restore();
+}
+
+function drawChallengeFloorEmblem(ctx: CanvasRenderingContext2D, time: number): void {
+  const cx = WORLD.ROOM_WIDTH * 0.5;
+  const cy = WORLD.ROOM_HEIGHT * 0.5;
+  const pulse = 0.24 + Math.sin(time * 4.5) * 0.08;
+  ctx.save();
+  ctx.strokeStyle = `rgba(251, 191, 36, ${pulse})`;
+  ctx.lineWidth = 3;
+  drawPolygon(ctx, cx, cy, 86, 8, time * 0.25);
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(244, 63, 94, ${pulse * 1.1})`;
+  ctx.lineWidth = 2.5;
+  drawPolygon(ctx, cx, cy, 62, 4, -time * 0.3);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -726,7 +874,7 @@ function drawShopFloorEmblem(
   ctx.save();
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(16, 185, 129, 0.26)';
-  ctx.font = '700 11px "JetBrains Mono", monospace';
+  ctx.font = '700 11px "Pixelify Sans", monospace';
   ctx.fillText(lang === 'es' ? `MERCADO · [${interactKey}]` : `MARKET · [${interactKey}]`, cx, top - 14);
 
   ctx.strokeStyle = 'rgba(16, 185, 129, 0.18)';
@@ -1008,6 +1156,8 @@ function getPedestalAccent(ped: Pedestal): string {
     case 'relic_free':
     case 'shop_relic':
       return ped.relicId ? OFFHAND_RELIC_CATALOG[ped.relicId].accent : '#fbbf24';
+    case 'weapon_drop':
+      return ped.weaponId ? WEAPON_CATALOG[ped.weaponId].accent : '#fbbf24';
     default:
       return COLORS.TREASURE;
   }
@@ -1022,6 +1172,10 @@ interface WeaponDrawMetric {
 
 const WEAPON_DRAW_METRICS: Record<WeaponId, WeaponDrawMetric> = {
   pulse: { scale: 0.62, gripX: 18, tipCanvasX: 52 },
+  smg: { scale: 0.62, gripX: 17, tipCanvasX: 50 },
+  shotgun: { scale: 0.66, gripX: 20, tipCanvasX: 58 },
+  rail: { scale: 0.68, gripX: 20, tipCanvasX: 62 },
+  plasma_blaster: { scale: 0.66, gripX: 20, tipCanvasX: 56 },
 };
 
 function drawPlayerHeldWeapon(
@@ -1210,6 +1364,14 @@ function drawPedestals(
           ctx.fill();
           ctx.stroke();
         }
+      } else if (ped.kind === 'weapon_drop' && ped.weaponId) {
+        const wSprite = getSpriteFrameAsset(`weapon:${ped.weaponId}`, 0);
+        if (wSprite) {
+          drawSpriteAsset(ctx, wSprite, 0, 0, 44, 24);
+        } else {
+          ctx.fillStyle = accent;
+          ctx.fillRect(-12, -5, 24, 10);
+        }
       } else {
         ctx.fillStyle = '#fef08a';
         drawPolygon(ctx, 0, 0, 12, 4, time * 1.5);
@@ -1246,33 +1408,33 @@ function drawPedestals(
       }
 
       ctx.textAlign = 'center';
-      ctx.font = '700 11px "JetBrains Mono", monospace';
+      ctx.font = '700 11px "Pixelify Sans", monospace';
       ctx.fillStyle = '#f1f5f9';
       ctx.fillText(resolvedLabel, x, y + 43);
 
       if (ped.cost > 0) {
-        ctx.font = '700 12px "JetBrains Mono", monospace';
+      ctx.font = '700 12px "Pixelify Sans", monospace';
         ctx.fillStyle = canAfford ? COLORS.SHARD : '#fb7185';
         ctx.fillText(`${ped.cost} ◆`, x, y + 58);
 
         if (near && canAfford) {
-          ctx.font = '700 10px "JetBrains Mono", monospace';
+          ctx.font = '700 10px "Pixelify Sans", monospace';
           ctx.fillStyle = '#cbd5e1';
           ctx.fillText(`[${formatKeyCode(interactCode, lang)}]`, x, y - 38);
         }
       } else if (resolvedSub && near) {
-        ctx.font = '600 10px "DM Sans", sans-serif';
+      ctx.font = '600 11px "Pixelify Sans", monospace';
         ctx.fillStyle = '#cbd5e1';
         ctx.fillText(resolvedSub, x, y + 58);
         if (ped.kind === 'relic_free' && player.offhandRelic !== null) {
-          ctx.font = '700 10px "JetBrains Mono", monospace';
+          ctx.font = '700 10px "Pixelify Sans", monospace';
           ctx.fillStyle = player.offhandRelic === 'immortality_totem' ? '#fde047' : '#cbd5e1';
           ctx.fillText(`[${formatKeyCode(interactCode, lang)}]`, x, y - 38);
         }
       }
     } else {
       ctx.textAlign = 'center';
-      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.font = '600 10px "Pixelify Sans", monospace';
       ctx.fillStyle = '#475569';
       ctx.fillText('—', x, y + 42);
     }
@@ -1338,7 +1500,7 @@ function drawPickups(
         dist(player.x, player.y, item.x, item.y) <= player.radius + 20
       ) {
         ctx.textAlign = 'center';
-        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.font = '700 10px "Pixelify Sans", monospace';
         ctx.fillStyle = player.offhandRelic === 'immortality_totem' ? '#fde047' : '#cbd5e1';
         ctx.fillText(`[${formatKeyCode(interactCode, lang)}]`, px, py - 22);
       }
@@ -1378,33 +1540,29 @@ function traceBeamPath(ctx: CanvasRenderingContext2D, b: BeamEffect): void {
   ctx.stroke();
 }
 
-function drawBeams(ctx: CanvasRenderingContext2D, beams: BeamEffect[]): void {
+function drawBeams(ctx: CanvasRenderingContext2D, beams: BeamEffect[], time: number): void {
   if (beams.length === 0) return;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Additive glow pass for neon beams and electric arcs
-  ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < beams.length; i++) {
     const b = beams[i];
     const alpha = Math.max(0, b.life / b.maxLife);
+    if (!b.points || b.points.length < 2) {
+      drawElectricBeamShader(ctx, b, time, alpha);
+      continue;
+    }
+
+    // Multi-point beam fallback with additive glow
+    ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = b.color;
     ctx.globalAlpha = alpha * 0.34;
     ctx.lineWidth = b.width * 3.4 * alpha;
     traceBeamPath(ctx, b);
-  }
 
-  ctx.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < beams.length; i++) {
-    const b = beams[i];
-    const alpha = Math.max(0, b.life / b.maxLife);
-
+    ctx.globalCompositeOperation = 'source-over';
     ctx.strokeStyle = b.color;
-    ctx.globalAlpha = alpha * 0.38;
-    ctx.lineWidth = b.width * 2.6 * alpha;
-    traceBeamPath(ctx, b);
-
     ctx.globalAlpha = alpha * 0.88;
     ctx.lineWidth = b.width * alpha;
     traceBeamPath(ctx, b);
@@ -1424,7 +1582,9 @@ function drawPlayer(
   mouseWorldY: number,
   showReticle: boolean,
   time: number,
-  language: Language = 'es'
+  language: Language = 'es',
+  visualQuality: VisualQuality = 'high',
+  playerSkin: PlayerSkinId = 'classic'
 ): void {
   const playerSpec = getSpriteSpec('player');
   const isMoving = Math.hypot(player.vx, player.vy) > 12;
@@ -1441,6 +1601,20 @@ function drawPlayer(
     ctx.save();
     ctx.globalAlpha = img.alpha * 0.45;
     if (ghostAsset) {
+      if (player.dashTimer > 0 && visualQuality !== 'low') {
+        // Chromatic RGB split echo on dash afterimages
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = img.alpha * 0.28;
+        ctx.drawImage(
+          ghostAsset.emissive,
+          img.x - playerDrawSize * 0.5 - 3,
+          img.y - playerDrawSize * 0.5 - 2,
+          playerDrawSize,
+          playerDrawSize
+        );
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.globalAlpha = img.alpha * 0.45;
       ctx.drawImage(
         ghostAsset.emissive,
         img.x - playerDrawSize * 0.5,
@@ -1512,7 +1686,6 @@ function drawPlayer(
   }
 
   const blinkSkip = !isDashing && player.invulnTimer > 0 && Math.floor(time * 18) % 2 === 0;
-  if (blinkSkip) return;
 
   ctx.save();
   ctx.translate(player.x, player.y);
@@ -1539,134 +1712,123 @@ function drawPlayer(
     ctx.stroke();
   }
 
-  // Empowered weapon halo behind hunter
+  // Empowered weapon golden Balatro-foil halo & orbiting diamond sparkles behind hunter
   if (activeW.empoweredShots > 0) {
-    const glow = 0.26 + Math.sin(time * 11) * 0.14;
+    const glow = 0.28 + Math.sin(time * 11) * 0.14;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = '#fbbf24';
     ctx.globalAlpha = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, player.radius + 12 + Math.sin(time * 7) * 2, 0, Math.PI * 2);
+    ctx.arc(0, 0, player.radius + 14 + Math.sin(time * 7) * 2.5, 0, Math.PI * 2);
     ctx.fill();
+    for (let s = 0; s < 4; s++) {
+      const ang = time * 4.2 + (s * Math.PI) / 2;
+      const sx = Math.cos(ang) * (player.radius + 16);
+      const sy = Math.sin(ang) * (player.radius + 12);
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = s % 2 === 0 ? '#fef08a' : computePolychromeHue(time, s);
+      drawPolygon(ctx, sx, sy, 4.2, 4, ang * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  const weaponBehind = Math.sin(player.aimAngle) < -0.55;
-  if (weaponBehind) {
-    drawPlayerHeldWeapon(
-      ctx,
-      player,
-      activeW.id,
-      weaponAccent,
-      activeW.empoweredShots,
-      flipPlayerX,
-      time
-    );
-  }
+  if (!blinkSkip) {
+    const weaponBehind = Math.sin(player.aimAngle) < -0.55;
+    if (weaponBehind) {
+      drawPlayerHeldWeapon(
+        ctx,
+        player,
+        activeW.id,
+        weaponAccent,
+        activeW.empoweredShots,
+        flipPlayerX,
+        time
+      );
+    }
 
-  // Upright animated Hunter sprite with flipX and subtle dash lean
-  const idleBob = isMoving ? 0 : Math.sin(time * 4.5) * 1.1;
-  ctx.save();
-  if (isDashing) {
-    const lean = player.dashDirX >= 0 ? 0.22 : -0.22;
-    ctx.rotate(lean);
-    ctx.scale(1.16, 0.88);
-  }
-  if (playerSprite) {
-    drawSpriteAsset(ctx, playerSprite, 0, idleBob - 2, playerDrawSize, playerDrawSize, {
-      flipX: flipPlayerX,
-      flash: player.hitFlash > 0,
-    });
-  } else {
-    ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#0c4a6e';
-    ctx.strokeStyle = player.hitFlash > 0 ? '#ffffff' : COLORS.PLAYER;
-    ctx.lineWidth = 2.4;
-    drawPolygon(ctx, 0, 0, player.radius, 6, 0);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  if (!weaponBehind) {
-    drawPlayerHeldWeapon(
-      ctx,
-      player,
-      activeW.id,
-      weaponAccent,
-      activeW.empoweredShots,
-      flipPlayerX,
-      time
-    );
-  }
-
-  // Energy shield hexagonal barrier wrapping the hunter silhouette
-  if (player.shield > 0) {
-    ctx.strokeStyle = COLORS.PLAYER_SHIELD;
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.08)';
-    ctx.lineWidth = player.shield >= 2 ? 2.4 : 1.7;
-    drawPolygon(ctx, 0, 0, player.radius + 14, 6, time * 1.1);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Active Aegis Core dome (2.5s damage immunity barrier)
-  if (player.aegisTimer > 0) {
-    const pulse = 1 + Math.sin(time * 14) * 0.05;
+    // Upright pixel-crisp Hunter sprite with lively Isaac-style squash & stretch
+    const idleBob = isMoving
+      ? -Math.abs(Math.sin(player.walkPhase * 1.15)) * 3.8
+      : Math.sin(time * 4.5) * 1.6;
+    const walkSquash = isMoving ? Math.sin(player.walkPhase * 2.3) * 0.08 : Math.sin(time * 4.5) * 0.035;
+    const recoilSquash = player.muzzleFlash > 0 ? 0.09 : 0;
+    const hitJolt = player.hitFlash > 0 ? 0.14 : 0;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-    ctx.lineWidth = 3.2;
-    ctx.globalAlpha = Math.min(1, 0.45 + player.aegisTimer * 0.3);
-    ctx.beginPath();
-    ctx.arc(0, 0, (player.radius + 20) * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 1.6;
-    drawPolygon(ctx, 0, 0, (player.radius + 23) * pulse, 6, -time * 2.2);
-    ctx.stroke();
+    if (isDashing) {
+      const lean = player.dashDirX >= 0 ? 0.24 : -0.24;
+      ctx.rotate(lean);
+      ctx.scale(1.22, 0.82);
+    } else {
+      ctx.scale(
+        1 + walkSquash + recoilSquash + hitJolt,
+        1 - walkSquash - recoilSquash * 0.85 - hitJolt * 0.7
+      );
+    }
+    if (playerSprite) {
+      const pSkin = getPlayerSkinDef(playerSkin);
+      const applyFilter = playerSkin !== 'classic' && player.hitFlash <= 0 && 'filter' in ctx;
+      if (applyFilter) {
+        ctx.save();
+        ctx.filter = pSkin.bodyFilter;
+      }
+      drawSpriteAsset(ctx, playerSprite, 0, idleBob - 3, playerDrawSize, playerDrawSize, {
+        flipX: flipPlayerX,
+        flash: player.hitFlash > 0,
+      });
+      if (applyFilter) {
+        ctx.restore();
+      }
+      if (player.hitFlash <= 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = activeW.empoweredShots > 0 ? 0.44 : 0.24;
+        const eSize = playerDrawSize * 1.06;
+        if (flipPlayerX) ctx.scale(-1, 1);
+        ctx.drawImage(playerSprite.emissive, -eSize * 0.5, idleBob - 3 - eSize * 0.5, eSize, eSize);
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#0c4a6e';
+      ctx.strokeStyle = player.hitFlash > 0 ? '#ffffff' : COLORS.PLAYER;
+      ctx.lineWidth = 2.4;
+      drawPolygon(ctx, 0, 0, player.radius, 6, 0);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
+
+    if (!weaponBehind) {
+      drawPlayerHeldWeapon(
+        ctx,
+        player,
+        activeW.id,
+        weaponAccent,
+        activeW.empoweredShots,
+        flipPlayerX,
+        time
+      );
+    }
   }
 
-  // Golden Immortality Totem revive shockwave
-  if (player.totemFlashTimer > 0) {
-    const progress = 1 - player.totemFlashTimer / 0.75;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = '#fbbf24';
-    ctx.globalAlpha = Math.max(0, 1 - progress) * 0.9;
-    ctx.lineWidth = 6 * (1 - progress * 0.6);
-    ctx.beginPath();
-    ctx.arc(0, 0, player.radius + progress * 300, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, player.radius + progress * 190, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
+  // Subtle orbiting diegetic relic sigil carried by the hunter
+  drawCarriedRelicOrbit(ctx, player.offhandRelic, player.radius, time);
 
-  // Violet room-wide EMP pulse shockwave
-  if (player.empWaveTimer > 0) {
-    const progress = 1 - player.empWaveTimer / 0.55;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = '#e879f9';
-    ctx.globalAlpha = Math.max(0, 1 - progress) * 0.85;
-    ctx.lineWidth = 7 * (1 - progress * 0.55);
-    ctx.beginPath();
-    ctx.arc(0, 0, player.radius + progress * 760, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#a855f7';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, player.radius + progress * 520, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
+  // Dash kinetic bow-shock & slipstream chevrons
+  drawDashSlipstreamShader(ctx, player);
+
+  // Upgraded holographic hexagonal Fresnel energy shield shader
+  drawEnergyShieldShader(ctx, player, time, visualQuality);
+
+  // Upgraded Aegis Core active invulnerability dome shader
+  drawAegisCoreShader(ctx, player, time, visualQuality);
+
+  // Golden Immortality Totem solar pillar & octagonal seal shader
+  drawTotemReviveShader(ctx, player, time);
+
+  // Violet room-wide jagged electromagnetic EMP pulse shader
+  drawEmpWaveShader(ctx, player, time);
 
   ctx.restore();
 
@@ -1704,7 +1866,7 @@ function drawPlayer(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = player.activeReloadLocked ? '#fb7185' : '#fde68a';
-    ctx.font = '700 9px "JetBrains Mono", monospace';
+    ctx.font = '700 10px "Pixelify Sans", monospace';
     ctx.fillText(
       player.activeReloadLocked ? getStrings(language).hud.reloadLabel : '[R]',
       player.x,
@@ -2221,7 +2383,7 @@ function drawFloorExitPortal(
   const near = dist(player.x, player.y, x, y) <= radius + player.radius + 22;
   const keyLabel = formatKeyCode(interactCode, lang);
   ctx.textAlign = 'center';
-  ctx.font = '700 11px "JetBrains Mono", monospace';
+  ctx.font = '700 11px "Pixelify Sans", monospace';
   const label = near
     ? strings.feedback.floorPortalPrompt
         .replace('{key}', keyLabel)
@@ -2243,7 +2405,8 @@ function drawEnemies(
   ctx: CanvasRenderingContext2D,
   enemies: EnemyEntity[],
   time: number,
-  lang: Language = 'es'
+  lang: Language = 'es',
+  monsterSkin: MonsterSkinId = 'classic'
 ): void {
   const strings = getStrings(lang);
   for (let i = 0; i < enemies.length; i++) {
@@ -2715,7 +2878,7 @@ function drawEnemies(
         e.kind === 'boss' ? 0.54 : 0.42
       );
     }
-    drawEnemyBody(ctx, e, time, flash);
+    drawEnemyBody(ctx, e, time, flash, monsterSkin);
     ctx.restore();
 
     if (!e.dying && e.kind !== 'boss' && (e.cryoSlowTimer ?? 0) > 0) {
@@ -2746,7 +2909,7 @@ function drawEnemies(
       ctx.stroke();
 
       const modLabel = strings.elites[e.eliteModifier];
-      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.font = '700 10px "Pixelify Sans", monospace';
       ctx.textAlign = 'center';
       const tw = ctx.measureText(modLabel).width;
       const ly = e.y - e.radius - 20;
@@ -2777,8 +2940,10 @@ function drawEnemyBody(
   ctx: CanvasRenderingContext2D,
   e: EnemyEntity,
   time: number,
-  flash: boolean
+  flash: boolean,
+  monsterSkin: MonsterSkinId = 'classic'
 ): void {
+  const mSkin = getMonsterSkinDef(monsterSkin);
   if (e.kind !== 'boss') {
     const spec = getSpriteSpec(e.kind);
     const frame = getAnimationFrameIndex(time + e.id * 0.19, spec.fps, spec.frameCount);
@@ -2874,18 +3039,56 @@ function drawEnemyBody(
     }
 
     if (asset) {
+      // Lively Isaac-style breathing, telegraph puff-up, and hit-squash animation
+      const breatheSq = Math.sin(time * (4.2 + (e.id % 3) * 0.6) + e.id) * 0.055;
+      const puffSq = e.telegraphTimer > 0 ? 0.11 + Math.sin(time * 24) * 0.05 : 0;
+      const hitSq = flash ? 0.14 : 0;
       ctx.save();
+      ctx.scale(1 + breatheSq + puffSq + hitSq, 1 - breatheSq + puffSq * 0.8 - hitSq * 0.8);
+      if (monsterSkin !== 'classic' && !flash) {
+        ctx.save();
+        ctx.fillStyle = mSkin.auraColor;
+        ctx.beginPath();
+        ctx.arc(0, hoverBob, e.radius + 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      const applyEnemyFilter = monsterSkin !== 'classic' && !flash && 'filter' in ctx;
+      if (applyEnemyFilter) {
+        ctx.save();
+        ctx.filter = mSkin.bodyFilter;
+      }
       if (directionalDrone) {
         ctx.rotate(e.angle);
         drawSpriteAsset(ctx, asset, 0, 0, drawSize, drawSize, {
           flipY: flipX,
           flash,
         });
+        if (applyEnemyFilter) ctx.restore();
+        if (!flash) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = e.telegraphTimer > 0 ? 0.46 : 0.2;
+          const bSize = drawSize * 1.06;
+          ctx.scale(1, flipX ? -1 : 1);
+          ctx.drawImage(asset.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
+          ctx.restore();
+        }
       } else {
         drawSpriteAsset(ctx, asset, 0, hoverBob, drawSize, drawSize, {
           flipX,
           flash,
         });
+        if (applyEnemyFilter) ctx.restore();
+        if (!flash) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = e.telegraphTimer > 0 ? 0.46 : e.eliteModifier ? 0.34 : 0.18;
+          const bSize = drawSize * 1.06;
+          ctx.scale(flipX ? -1 : 1, 1);
+          ctx.drawImage(asset.emissive, -bSize * 0.5, hoverBob - bSize * 0.5, bSize, bSize);
+          ctx.restore();
+        }
       }
       ctx.restore();
     } else {
@@ -2983,6 +3186,15 @@ function drawEnemyBody(
         flipX: bossFlipX,
         flash,
       });
+      if (!flash) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.28 + Math.sin(time * (4 + phase)) * 0.08;
+        const bSize = drawSize * 1.06;
+        if (bossFlipX) ctx.scale(-1, 1);
+        ctx.drawImage(bossSprite.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = flash ? '#ffffff' : '#042c38';
       ctx.strokeStyle = flash ? '#ffffff' : primary;
@@ -3035,6 +3247,15 @@ function drawEnemyBody(
         flipX: bossFlipX,
         flash,
       });
+      if (!flash) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.28 + Math.sin(time * (4 + phase)) * 0.08;
+        const bSize = drawSize * 1.06;
+        if (bossFlipX) ctx.scale(-1, 1);
+        ctx.drawImage(bossSprite.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = flash ? '#ffffff' : '#18052e';
       ctx.strokeStyle = flash ? '#ffffff' : primary;
@@ -3092,6 +3313,15 @@ function drawEnemyBody(
         flipX: bossFlipX,
         flash,
       });
+      if (!flash) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.28 + Math.sin(time * (4 + phase)) * 0.08;
+        const bSize = drawSize * 1.06;
+        if (bossFlipX) ctx.scale(-1, 1);
+        ctx.drawImage(bossSprite.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = flash ? '#ffffff' : '#3b1d14';
       ctx.strokeStyle = flash ? '#ffffff' : primary;
@@ -3151,6 +3381,15 @@ function drawEnemyBody(
         flipX: bossFlipX,
         flash,
       });
+      if (!flash) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.28 + Math.sin(time * (4 + phase)) * 0.08;
+        const bSize = drawSize * 1.06;
+        if (bossFlipX) ctx.scale(-1, 1);
+        ctx.drawImage(bossSprite.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = flash ? '#ffffff' : '#0c4a6e';
       ctx.strokeStyle = flash ? '#ffffff' : primary;
@@ -3220,6 +3459,15 @@ function drawEnemyBody(
         flipX: bossFlipX,
         flash,
       });
+      if (!flash) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.28 + Math.sin(time * (4 + phase)) * 0.08;
+        const bSize = drawSize * 1.06;
+        if (bossFlipX) ctx.scale(-1, 1);
+        ctx.drawImage(bossSprite.emissive, -bSize * 0.5, -bSize * 0.5, bSize, bSize);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = flash ? '#ffffff' : '#260814';
       ctx.strokeStyle = flash ? '#ffffff' : primary;
@@ -3279,15 +3527,16 @@ export function renderEnemyPreview(
 function drawProjectiles(
   ctx: CanvasRenderingContext2D,
   projectiles: ProjectileEntity[],
-  time: number
+  time: number,
+  visualQuality: VisualQuality = 'high'
 ): void {
   if (projectiles.length === 0) return;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Subtle ground shadow beneath airborne projectiles for 2.5D separation
-  ctx.fillStyle = 'rgba(2, 4, 10, 0.24)';
+  // Subtle ground shadow beneath airborne projectiles
+  ctx.fillStyle = 'rgba(2, 4, 10, 0.26)';
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i];
     ctx.beginPath();
@@ -3295,26 +3544,26 @@ function drawProjectiles(
     ctx.fill();
   }
 
-  // Additive glow pass for neon projectiles and trails
+  // Per-shot / per-upgrade custom shader halo, floor-bounce illumination & animated overlays
+  for (let i = 0; i < projectiles.length; i++) {
+    drawProjectilePowerShader(ctx, projectiles[i], time, visualQuality);
+  }
+
+  // Additive wake trails
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i];
     const speed = Math.hypot(p.vx, p.vy) || 1;
-    const reach = Math.max(6, Math.min(44, speed * 0.05));
+    const reach = Math.max(6, Math.min(54, speed * 0.062));
     const tx = p.x - (p.vx / speed) * reach;
     const ty = p.y - (p.vy / speed) * reach;
-    ctx.strokeStyle = p.color;
-    ctx.globalAlpha = 0.22;
-    ctx.lineWidth = Math.max(1.5, p.radius * 1.4);
+    ctx.strokeStyle = p.isPrismSynergy ? computePolychromeHue(time, p.id * 0.4) : p.color;
+    ctx.globalAlpha = 0.32;
+    ctx.lineWidth = Math.max(1.5, p.radius * 1.65);
     ctx.beginPath();
     ctx.moveTo(tx, ty);
     ctx.lineTo(p.x, p.y);
     ctx.stroke();
-    ctx.globalAlpha = 0.16;
-    ctx.fillStyle = p.color;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius * 2.2, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   ctx.globalCompositeOperation = 'source-over';
@@ -3375,27 +3624,45 @@ function drawProjectiles(
     ctx.stroke();
 
     if (p.isPrismSynergy) {
-      ctx.strokeStyle = '#e879f9';
-      ctx.globalAlpha = 0.62;
-      ctx.lineWidth = Math.max(1.5, p.radius * 0.65);
+      const polyHue = computePolychromeHue(time, p.x * 0.02 + p.y * 0.02);
+      ctx.strokeStyle = polyHue;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = Math.max(2.2, p.radius * 0.9);
       ctx.beginPath();
       ctx.moveTo(p.trailX, p.trailY);
       ctx.lineTo(p.x, p.y);
       ctx.stroke();
+      ctx.fillStyle = computePolychromeHue(time, p.x * 0.02 + 2.1);
+      ctx.globalAlpha = 0.65;
+      drawPolygon(ctx, p.x, p.y, p.radius + 3.6, 4, time * 9);
+      ctx.fill();
     }
 
-    ctx.globalAlpha = 0.32;
+    ctx.globalAlpha = 0.34;
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius * 1.8, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, p.radius * 1.95, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.globalAlpha = 1;
     if (p.isPlasmaSynergy) {
-      ctx.strokeStyle = '#facc15';
+      const plasmaHue = Math.sin(time * 22 + p.x * 0.05) > 0 ? '#fde047' : '#fb923c';
+      ctx.strokeStyle = plasmaHue;
+      ctx.lineWidth = 2.8;
+      drawPolygon(ctx, p.x, p.y, p.radius + 4.2, 4, time * 7.5);
+      ctx.stroke();
+    }
+    if (p.isStormSynergy && (p.bounceBonus ?? 0) > 0) {
+      ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = 2.4;
+      drawPolygon(ctx, p.x, p.y, p.radius + 5.2, 6, -time * 12);
+      ctx.stroke();
+    }
+    if (p.isClusterSynergy && !p.clusterShard) {
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius + 2.4, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.radius + 3.5, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (
@@ -3409,9 +3676,14 @@ function drawProjectiles(
       ctx.arc(p.x, p.y, p.radius + 1.5, 0, Math.PI * 2);
       ctx.stroke();
     }
-    ctx.fillStyle = p.fromPlayer ? '#e0f2fe' : '#fff1f2';
-    ctx.strokeStyle = p.color;
-    ctx.lineWidth = 2;
+    // Crisp dark ink outer rim + bright core for maximum retro bullet-hell readability
+    ctx.fillStyle = '#0a0514';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius + 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = p.fromPlayer ? '#f0f9ff' : '#fff1f2';
+    ctx.strokeStyle = p.isPrismSynergy ? computePolychromeHue(time, p.y * 0.03) : p.color;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
     ctx.fill();
@@ -3488,16 +3760,26 @@ function drawFloatingTexts(ctx: CanvasRenderingContext2D, texts: FloatingText[])
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#090b10';
+  ctx.lineJoin = 'round';
   for (let i = 0; i < texts.length; i++) {
     const t = texts[i];
-    ctx.globalAlpha = Math.min(1, (t.life / t.maxLife) * 1.6);
-    const fontSize = Math.round(14 * t.scale);
-    ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
-    ctx.strokeText(t.text, t.x, t.y);
+    const popScale = computePopBounceScale(t.life, t.maxLife);
+    const tilt = computeTextTilt(t.maxLife * 100 + t.text.length * 17 + i * 3.7);
+    const fontSize = Math.round(14 * t.scale * popScale);
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.rotate(tilt);
+    ctx.globalAlpha = Math.min(1, (t.life / t.maxLife) * 1.85);
+    ctx.font = `700 ${fontSize}px "Pixelify Sans", monospace`;
+    // Hard chunky retro offset shadow
+    ctx.fillStyle = '#070312';
+    ctx.fillText(t.text, 2, 3);
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#0a0514';
+    ctx.strokeText(t.text, 0, 0);
     ctx.fillStyle = t.color;
-    ctx.fillText(t.text, t.x, t.y);
+    ctx.fillText(t.text, 0, 0);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -3635,7 +3917,7 @@ export function renderGameFrame(
     drawPickups(ctx, state.room.pickups, state.time, state.player, keybinds.interact, lang);
   }
   drawParticles(ctx, state.particles);
-  drawEnemies(ctx, state.enemies, state.time, state.language ?? 'es');
+  drawEnemies(ctx, state.enemies, state.time, state.language ?? 'es', state.monsterSkin ?? 'classic');
   drawPlayer(
     ctx,
     state.player,
@@ -3643,65 +3925,200 @@ export function renderGameFrame(
     state.mouseWorldY,
     state.showReticle,
     state.time,
-    state.language ?? 'es'
+    state.language ?? 'es',
+    visualQuality,
+    state.playerSkin ?? 'classic'
   );
 
-  // Dynamic 2D offscreen lightmap (applied before unshaded projectiles, beams & reticle for 100% readability)
+  // Dynamic 2D offscreen lightmap + volumetric light shafts + room illumination flashes
+  // (applied before unshaded projectiles, beams & reticle so gameplay legibility stays 100%)
   const lightCfg = getLightQualityConfig(visualQuality, theme);
   if (lightCfg.enabled) {
     lightBuffer.clear();
     const aimAngle = state.player.aimAngle;
-    lightBuffer.addLight(state.player.x, state.player.y, 220, '#7dd3fc', 0.72, lightCfg);
+    const activeW = state.player.weapons[state.player.activeWeaponIndex] ?? state.player.weapons[0];
+
+    // 1) Player lantern, shield/Aegis barrier radiance, dash wake, directional flashlight & muzzle flare
+    const shieldPower = computeShieldGlowIntensity(state.player.shield, state.player.aegisTimer, state.time);
+    const playerCol =
+      state.player.aegisTimer > 0
+        ? state.player.aegisHitCooldown > 0.08 ? '#e0f2fe' : '#38bdf8'
+        : activeW.empoweredShots > 0
+          ? '#fbbf24'
+          : state.player.shield > 0
+            ? '#22d3ee'
+            : '#7dd3fc';
+    lightBuffer.addLight(
+      state.player.x,
+      state.player.y,
+      state.player.aegisTimer > 0 ? 310 : activeW.empoweredShots > 0 ? 265 : state.player.shield > 0 ? 255 : 230,
+      playerCol,
+      Math.max(0.76, shieldPower > 0 ? Math.min(1, 0.56 + shieldPower * 0.44) : 0.76),
+      lightCfg
+    );
+    if (state.player.aegisTimer > 0 && lightCfg.maxShafts > 0) {
+      // Rotating sapphire god rays emanating from the Aegis Core dome
+      for (let r = 0; r < 2; r++) {
+        lightBuffer.addShaft(
+          state.player.x,
+          state.player.y,
+          state.time * 2.2 + r * Math.PI,
+          190,
+          18,
+          92,
+          '#38bdf8',
+          0.55,
+          lightCfg
+        );
+      }
+      if (state.player.aegisHitCooldown > 0.08) {
+        lightBuffer.setAmbientFlash('#7dd3fc', 0.22);
+      }
+    }
+    if (state.player.dashTimer > 0) {
+      const dashBack = Math.atan2(-state.player.dashDirY, -state.player.dashDirX);
+      lightBuffer.addDirectionalLight(
+        state.player.x,
+        state.player.y,
+        215,
+        dashBack,
+        0.92,
+        '#22d3ee',
+        0.72,
+        lightCfg
+      );
+    }
+    if (state.player.offhandRelic) {
+      const rCol = OFFHAND_RELIC_CATALOG[state.player.offhandRelic].accent;
+      const rAng = state.time * 1.9 - Math.PI * 0.6;
+      lightBuffer.addLight(
+        state.player.x + Math.cos(rAng) * (state.player.radius + 20),
+        state.player.y + Math.sin(rAng) * (state.player.radius + 14),
+        64,
+        rCol,
+        0.38,
+        lightCfg
+      );
+    }
     lightBuffer.addDirectionalLight(
       state.player.x,
       state.player.y,
-      310,
+      365,
       aimAngle,
-      0.74,
-      '#bae6fd',
-      0.62,
+      0.78,
+      activeW.empoweredShots > 0 ? '#fde68a' : '#bae6fd',
+      activeW.empoweredShots > 0 ? 0.85 : 0.72,
       lightCfg
     );
     if (state.player.muzzleFlash > 0) {
       const fx = state.player.x + Math.cos(aimAngle) * (state.player.radius + 14);
       const fy = state.player.y + Math.sin(aimAngle) * (state.player.radius + 14);
-      lightBuffer.addLight(fx, fy, 118, '#fef08a', 0.88, lightCfg);
+      lightBuffer.addLight(fx, fy, 165, activeW.empoweredShots > 0 ? '#fde047' : '#fef08a', 0.96, lightCfg);
+      lightBuffer.addDirectionalLight(fx, fy, 230, aimAngle, 0.95, '#fde68a', 0.62, lightCfg);
     }
 
+    // Room-wide illumination washes + rotating shafts for EMP pulse & Totem revive
+    if (state.player.empWaveTimer > 0) {
+      const empRatio = state.player.empWaveTimer / 0.55;
+      lightBuffer.setAmbientFlash('#e879f9', empRatio * 0.44);
+      lightBuffer.addLight(
+        state.player.x,
+        state.player.y,
+        Math.min(520, 120 + (1 - empRatio) * 440),
+        '#e879f9',
+        empRatio * 0.85,
+        lightCfg
+      );
+    }
+    if (state.player.totemFlashTimer > 0) {
+      const tRatio = state.player.totemFlashTimer / 0.75;
+      lightBuffer.setAmbientFlash('#fde047', tRatio * 0.52);
+      lightBuffer.addLight(state.player.x, state.player.y, 420, '#fde047', tRatio * 0.95, lightCfg);
+      if (lightCfg.maxShafts > 0) {
+        for (let r = 0; r < 2; r++) {
+          lightBuffer.addShaft(
+            state.player.x,
+            state.player.y,
+            -Math.PI * 0.5 + (r === 0 ? -0.3 : 0.3),
+            340,
+            28,
+            150,
+            '#fef08a',
+            tRatio * 0.85,
+            lightCfg
+          );
+        }
+      }
+    }
+
+    // 2) Wall sconces with multi-harmonic organic flicker + downward volumetric shafts
     const wallLights = getRoomWallLights(state.room, theme);
     for (let i = 0; i < wallLights.length; i++) {
       const wl = wallLights[i];
-      const flicker = 0.84 + Math.sin(state.time * 7.5 + wl.phase) * 0.14;
-      lightBuffer.addLight(wl.x, wl.y, wl.radius, wl.color, wl.intensity * flicker, lightCfg);
+      const flicker = computeLightPulse(state.time, wl.phase, 7.5);
+      lightBuffer.addLight(wl.x, wl.y, wl.radius * 1.12, wl.color, Math.min(1, wl.intensity * 1.18 * flicker), lightCfg);
+      if (wl.y < WORLD.WALL_THICKNESS + 6 && lightCfg.maxShafts > 0) {
+        const sway = Math.sin(state.time * 0.55 + wl.phase) * 0.06;
+        lightBuffer.addShaft(
+          wl.x,
+          wl.y + 4,
+          Math.PI * 0.5 + sway,
+          175,
+          16,
+          104,
+          wl.color,
+          0.55 * flicker,
+          lightCfg
+        );
+      }
     }
 
+    // Shop hanging lantern lights matching drawAmbientShopkeeper coordinates
+    if (state.room.type === 'shop') {
+      const scx = WORLD.ROOM_WIDTH * 0.5;
+      const scy = WORLD.WALL_THICKNESS + 38;
+      const sf = computeLightPulse(state.time, 1.3, 6.2);
+      lightBuffer.addLight(scx - 96, scy, 138, '#fbbf24', 0.72 * sf, lightCfg);
+      lightBuffer.addLight(scx + 96, scy, 138, '#fbbf24', 0.72 * sf, lightCfg);
+      lightBuffer.addLight(scx - 68, scy - 26, 92, '#f43f5e', 0.48, lightCfg);
+    }
+
+    // 3) Bosses, elites, charging telegraphs & special room landmarks
     if (state.room.floorExitPortal) {
       const fp = state.room.floorExitPortal;
       lightBuffer.addLight(
         fp.x,
         fp.y,
-        fp.active ? 185 : 110,
+        fp.active ? 225 : 125,
         '#38bdf8',
-        fp.active ? 0.8 : 0.45,
+        fp.active ? 0.92 : 0.48,
         lightCfg
       );
+      if (fp.active) {
+        lightBuffer.addShaft(fp.x, fp.y, -Math.PI * 0.5, 220, 26, 130, '#38bdf8', 0.65, lightCfg);
+      }
     }
 
     for (let i = 0; i < state.room.pedestals.length; i++) {
       const ped = state.room.pedestals[i];
       if (!ped.collected) {
-        lightBuffer.addLight(ped.x, ped.y, 108, getPedestalAccent(ped), 0.45, lightCfg);
+        const pCol = getPedestalAccent(ped);
+        lightBuffer.addLight(ped.x, ped.y, 128, pCol, 0.58, lightCfg);
+        if (ped.kind === 'relic_free' || ped.kind === 'upgrade_choice') {
+          lightBuffer.addShaft(ped.x, ped.y, -Math.PI * 0.5, 165, 18, 96, pCol, 0.52, lightCfg);
+        }
       }
     }
 
     for (let i = 0; i < state.room.portals.length; i++) {
       const portal = state.room.portals[i];
-      lightBuffer.addLight(portal.x, portal.y, 108, portal.color, 0.5, lightCfg);
+      lightBuffer.addLight(portal.x, portal.y, 128, portal.color, 0.6, lightCfg);
     }
 
     for (let i = 0; i < state.enemies.length; i++) {
       const e = state.enemies[i];
-      if (!e.dying && e.kind === 'boss') {
+      if (e.dying) continue;
+      if (e.kind === 'boss') {
         const bCol =
           e.bossId === 'ibera_lord'
             ? '#22d3ee'
@@ -3712,48 +4129,158 @@ export function renderGameFrame(
                 : e.bossId === 'cryo_seraph'
                   ? '#bae6fd'
                   : '#fb7185';
+        const bp = computeLightPulse(state.time, e.id, e.bossEnraged ? 9 : 4.5);
         lightBuffer.addLight(
           e.x,
           e.y,
-          e.bossId === 'crucible' || e.bossId === 'cryo_seraph' ? 180 : 160,
+          e.bossId === 'crucible' || e.bossId === 'cryo_seraph' ? 230 : 210,
           bCol,
-          0.55,
+          Math.min(1, 0.72 * bp),
+          lightCfg
+        );
+        if (e.bossEnraged) {
+          lightBuffer.addShaft(e.x, e.y, state.time * 0.9, 260, 22, 120, bCol, 0.45, lightCfg);
+        }
+      } else if (e.telegraphTimer > 0 || e.eliteModifier) {
+        const eCol = e.eliteModifier === 'swift'
+          ? '#22d3ee'
+          : e.eliteModifier === 'armored'
+            ? '#94a3b8'
+            : e.kind === 'sniper' || e.kind === 'hex_caster'
+              ? '#e879f9'
+              : '#fbbf24';
+        lightBuffer.addLight(e.x, e.y, 76, eCol, e.telegraphTimer > 0 ? 0.52 : 0.34, lightCfg);
+      }
+    }
+
+    // 4) Dynamic hazards & combat zones casting real colored pools onto walls and floor
+    for (let i = 0; i < state.room.hazards.length; i++) {
+      const hz = state.room.hazards[i];
+      if (hz.kind === 'laser_emitter' && (hz.phase === 'active' || hz.phase === 'warning')) {
+        lightBuffer.addLight(
+          hz.x + hz.w / 2,
+          hz.y + hz.h / 2,
+          hz.phase === 'active' ? 155 : 95,
+          hz.phase === 'active' ? '#fb7185' : '#fbbf24',
+          hz.phase === 'active' ? 0.68 : 0.34,
+          lightCfg
+        );
+      } else if (hz.kind === 'electric_floor' && (hz.phase === 'active' || hz.phase === 'warning')) {
+        lightBuffer.addLight(
+          hz.x + hz.w / 2,
+          hz.y + hz.h / 2,
+          hz.phase === 'active' ? 140 : 96,
+          hz.phase === 'active' ? '#22d3ee' : '#fbbf24',
+          hz.phase === 'active' ? 0.62 : 0.32,
           lightCfg
         );
       }
     }
 
-    for (let i = 0; i < state.room.hazards.length; i++) {
-      const hz = state.room.hazards[i];
-      if (hz.kind === 'laser_emitter' && hz.phase === 'active') {
-        lightBuffer.addLight(hz.x + hz.w / 2, hz.y + hz.h / 2, 130, '#fb7185', 0.55, lightCfg);
+    const zones = state.room.combatZones ?? [];
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (z.kind === 'magma_pool' || z.kind === 'ember_nova' || z.kind === 'mortar_strike' || z.kind === 'seismic_ring') {
+        lightBuffer.addLight(
+          z.x,
+          z.y,
+          Math.max(85, z.radius * 1.6),
+          z.armDelay > 0 ? '#fbbf24' : '#f97316',
+          z.armDelay > 0 ? 0.34 : 0.68,
+          lightCfg
+        );
+      } else if (z.kind === 'frost_zone' || z.kind === 'star_fall' || z.kind === 'prism_beam') {
+        lightBuffer.addLight(
+          z.x,
+          z.y,
+          Math.max(85, z.radius * 1.5),
+          z.kind === 'star_fall' ? '#fde68a' : '#7dd3fc',
+          z.armDelay > 0 ? 0.32 : 0.56,
+          lightCfg
+        );
+      } else if (z.kind === 'boss_portal_rift' || z.kind === 'vortex_pull') {
+        lightBuffer.addLight(z.x, z.y, Math.max(90, z.radius * 1.5), '#d946ef', 0.52, lightCfg);
       }
     }
 
     for (let i = 0; i < state.room.obstacles.length; i++) {
       const o = state.room.obstacles[i];
       if (o.kind === 'barrel') {
-        lightBuffer.addLight(o.x + o.w / 2, o.y + o.h / 2, 68, '#fb923c', 0.3, lightCfg);
+        lightBuffer.addLight(o.x + o.w / 2, o.y + o.h / 2, 76, '#fb923c', 0.36, lightCfg);
+      } else if (o.kind === 'brazier') {
+        const bf = computeLightPulse(state.time, o.x * 0.05 + o.y * 0.03, 9.2);
+        const bCol = theme === 'cryo' ? '#7dd3fc' : theme === 'void' ? '#d946ef' : '#fb923c';
+        lightBuffer.addLight(o.x + o.w / 2, o.y + o.h / 2, 148, bCol, Math.min(1, 0.72 * bf), lightCfg);
+      } else if (o.kind === 'chest') {
+        const cg = computeLightPulse(state.time, o.x * 0.07, 4.8);
+        lightBuffer.addLight(o.x + o.w / 2, o.y + o.h / 2, 108, '#fbbf24', Math.min(1, 0.56 * cg), lightCfg);
+      } else if (o.kind === 'table') {
+        const tf = computeLightPulse(state.time, o.x * 0.04, 8.2);
+        lightBuffer.addLight(o.x + 14, o.y + 8, 72, '#fde047', Math.min(1, 0.34 * tf), lightCfg);
       }
+    }
+
+    // 5) Glowing pickups on the floor (shards, hearts, dropped relics)
+    for (let i = 0; i < state.room.pickups.length; i++) {
+      const item = state.room.pickups[i];
+      const pCol =
+        item.kind === 'shard'
+          ? '#34d399'
+          : item.kind === 'relic' && item.relicId
+            ? OFFHAND_RELIC_CATALOG[item.relicId].accent
+            : '#ff2a5f';
+      lightBuffer.addLight(item.x, item.y, item.kind === 'relic' ? 76 : 52, pCol, 0.36, lightCfg);
     }
 
     for (let i = 0; i < state.beams.length; i++) {
       const b = state.beams[i];
-      lightBuffer.addLight((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2, 140, b.color, 0.52, lightCfg);
+      const alpha = Math.max(0, b.life / Math.max(0.01, b.maxLife));
+      lightBuffer.addLight(b.x1, b.y1, 110, b.color, 0.55 * alpha, lightCfg);
+      lightBuffer.addLight((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2, 165, b.color, 0.72 * alpha, lightCfg);
+      lightBuffer.addLight(b.x2, b.y2, 120, b.color, 0.65 * alpha, lightCfg);
     }
 
+    // Prioritize player, empowered, and synergy projectiles so boss barrages never starve shot lights
     for (let i = 0; i < state.projectiles.length; i++) {
       const p = state.projectiles[i];
+      if (!p.fromPlayer) continue;
+      const meta = getProjectileLightMeta(p, state.time);
       const added = lightBuffer.addLight(
         p.x,
         p.y,
-        p.explosiveRadius ? 95 : 46,
-        p.color,
-        p.fromPlayer ? 0.34 : 0.28,
+        meta.radius,
+        meta.color,
+        meta.intensity,
         lightCfg,
         true
       );
       if (!added) break;
+    }
+    for (let i = 0; i < state.projectiles.length; i++) {
+      const p = state.projectiles[i];
+      if (p.fromPlayer) continue;
+      const meta = getProjectileLightMeta(p, state.time);
+      const added = lightBuffer.addLight(
+        p.x,
+        p.y,
+        meta.radius,
+        meta.color,
+        meta.intensity,
+        lightCfg,
+        true
+      );
+      if (!added) break;
+    }
+
+    // Inject blazing comic/arcade explosion lights + ambient illumination spikes
+    const activeExplosions = state.explosions ?? [];
+    for (let i = 0; i < activeExplosions.length; i++) {
+      const ex = activeExplosions[i];
+      const em = getExplosionLightMeta(ex);
+      lightBuffer.addLight(ex.x, ex.y, em.radius, em.color, em.intensity, lightCfg);
+      if (em.flash > 0.01) {
+        lightBuffer.setAmbientFlash(em.color, em.flash);
+      }
     }
 
     lightBuffer.renderTo(ctx, visualQuality, theme);
@@ -3762,8 +4289,11 @@ export function renderGameFrame(
   if (theme === 'void') {
     drawVoidDarkness(ctx, state.room, state.player, state.enemies, state.time);
   }
-  drawBeams(ctx, state.beams);
-  drawProjectiles(ctx, state.projectiles, state.time);
+  drawBeams(ctx, state.beams, state.time);
+  drawProjectiles(ctx, state.projectiles, state.time, visualQuality);
+  if (state.explosions && state.explosions.length > 0) {
+    drawExplosions(ctx, state.explosions);
+  }
   drawFloatingTexts(ctx, state.floatingTexts);
 
   if (state.showReticle) {
@@ -3806,6 +4336,29 @@ export function renderGameFrame(
     ctx.fillRect(0, 0, vp.width, vp.height);
     ctx.restore();
   }
+
+  // Balatro-inspired CRT scanlines, analog micro-grain, glass sheen, halation & dynamic chromatic aberration
+  const empBoost = state.player.empWaveTimer > 0 ? state.player.empWaveTimer / 0.55 : 0;
+  const totemBoost = state.player.totemFlashTimer > 0 ? state.player.totemFlashTimer / 0.75 : 0;
+  const burstBoost = Math.max(empBoost, totemBoost);
+  const flashColor =
+    totemBoost >= empBoost && totemBoost > 0
+      ? '#fde047'
+      : empBoost > 0
+        ? '#e879f9'
+        : undefined;
+  drawRetroScreenOverlay(ctx, {
+    width: vp.width,
+    height: vp.height,
+    time: state.time,
+    theme,
+    trauma: state.trauma ?? 0,
+    lowHpPulse: state.lowHpPulse,
+    burstBoost,
+    flashColor,
+    enabled: state.retroEffects ?? true,
+    visualQuality,
+  });
 }
 
 export function renderTitleBackdrop(
@@ -3814,150 +4367,8 @@ export function renderTitleBackdrop(
   height: number,
   time: number,
   pointerNormX: number,
-  pointerNormY: number
+  pointerNormY: number,
+  retroEffects = true
 ): void {
-  ctx.save();
-  ctx.fillStyle = COLORS.BG;
-  ctx.fillRect(0, 0, width, height);
-
-  const panX = ((time * 12) % 64) + (pointerNormX - 0.5) * -14;
-  const panY = ((time * 8) % 64) + (pointerNormY - 0.5) * -10;
-
-  ctx.strokeStyle = COLORS.GRID;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = -64 + panX; x < width + 64; x += 64) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-  }
-  for (let y = -64 + panY; y < height + 64; y += 64) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-  }
-  ctx.stroke();
-
-  const cx = width * 0.5 + (pointerNormX - 0.5) * 18;
-  const cy = height * 0.5 + (pointerNormY - 0.5) * 12;
-  const scale = Math.min(width, height) / 760;
-
-  // Subtle volumetric light beams converging toward centered crypt sanctum
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  const beamSweep = Math.sin(time * 0.35) * 0.06;
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
-  ctx.beginPath();
-  ctx.moveTo(width * (0.18 + beamSweep), 0);
-  ctx.lineTo(width * (0.34 + beamSweep), 0);
-  ctx.lineTo(cx + 120 * scale, height);
-  ctx.lineTo(cx - 190 * scale, height);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = 'rgba(45, 212, 191, 0.035)';
-  ctx.beginPath();
-  ctx.moveTo(width * (0.68 - beamSweep), 0);
-  ctx.lineTo(width * (0.84 - beamSweep), 0);
-  ctx.lineTo(cx + 210 * scale, height);
-  ctx.lineTo(cx - 110 * scale, height);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // Centered pulsing crypt sanctum rune assembly
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-
-  const pulse = 0.85 + 0.15 * Math.sin(time * 1.9);
-  ctx.fillStyle = 'rgba(45, 212, 191, 0.04)';
-  ctx.beginPath();
-  ctx.arc(0, 0, 275 * pulse, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.035)';
-  ctx.beginPath();
-  ctx.arc(0, 0, 215, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = `rgba(45, 212, 191, ${0.14 + 0.08 * pulse})`;
-  ctx.lineWidth = 1.5;
-  drawPolygon(ctx, 0, 0, 248, 8, time * 0.12);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
-  ctx.lineWidth = 1.2;
-  drawPolygon(ctx, 0, 0, 212, 8, -time * 0.16 + Math.PI / 8);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(244, 63, 94, 0.16)';
-  ctx.lineWidth = 1.4;
-  ctx.setLineDash([12, 12]);
-  ctx.beginPath();
-  ctx.arc(0, 0, 174, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  for (let i = 0; i < TITLE_SATELLITES.length; i++) {
-    const sat = TITLE_SATELLITES[i];
-    const ang = time * 0.45 + sat.offset;
-    const sx = Math.cos(ang) * sat.dist;
-    const sy = Math.sin(ang) * sat.dist;
-    ctx.fillStyle = 'rgba(13, 17, 26, 0.85)';
-    ctx.strokeStyle = sat.color;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 1.6;
-    drawPolygon(ctx, sx, sy, sat.r, sat.sides, ang * 1.8);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
-  ctx.lineWidth = 1.5;
-  drawPolygon(ctx, 0, 0, 128, 6, time * 0.24);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(251, 191, 36, 0.12)';
-  ctx.lineWidth = 1.2;
-  drawPolygon(ctx, 0, 0, 96, 4, -time * 0.35);
-  ctx.stroke();
-  ctx.restore();
-
-  // Floating ambient crypt embers/sparks at 60 FPS (zero allocations)
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  const safeW = Math.max(1, width);
-  const safeH = Math.max(1, height);
-  for (let i = 0; i < TITLE_PARTICLES.length; i++) {
-    const p = TITLE_PARTICLES[i];
-    const px = (((p.xFrac * safeW + time * p.vx + (pointerNormX - 0.5) * 16) % safeW) + safeW) % safeW;
-    const py = (((p.yFrac * safeH + time * p.vy + (pointerNormY - 0.5) * 12) % safeH) + safeH) % safeH;
-    ctx.globalAlpha = 0.16 + 0.2 * (0.5 + 0.5 * Math.sin(time * 2.4 + p.phase));
-    ctx.fillStyle = p.color;
-    ctx.beginPath();
-    ctx.arc(px, py, p.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Radial darkening vignette for clean contrast behind central UI & corner badges
-  if (!cachedTitleScrim || cachedTitleScrimW !== width || cachedTitleScrimH !== height) {
-    cachedTitleScrimW = width;
-    cachedTitleScrimH = height;
-    cachedTitleScrim = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.5,
-      Math.min(width, height) * 0.16,
-      width * 0.5,
-      height * 0.5,
-      Math.max(width, height) * 0.72
-    );
-    cachedTitleScrim.addColorStop(0, 'rgba(9, 11, 16, 0.58)');
-    cachedTitleScrim.addColorStop(0.55, 'rgba(9, 11, 16, 0.72)');
-    cachedTitleScrim.addColorStop(1, 'rgba(5, 7, 11, 0.94)');
-  }
-  ctx.fillStyle = cachedTitleScrim;
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.restore();
+  drawBalatroTitleBackdrop(ctx, width, height, time, pointerNormX, pointerNormY, retroEffects);
 }

@@ -83,12 +83,14 @@ export interface GameSettings {
   masterVolume: number; // 0..1
   sfxVolume: number; // 0..1
   uiVolume: number; // 0..1
+  musicVolume: number; // 0..1
   muted: boolean;
   showFps: boolean;
   fpsLimit: FpsLimit;
   brightness: number; // 0.7..1.3
   particleIntensity: ParticleIntensity;
   visualQuality: VisualQuality;
+  retroEffects: boolean;
   resolution: ResolutionPreset;
   fullscreen: boolean;
   screenShakeScale: ScreenShakePreset;
@@ -142,12 +144,14 @@ export const DEFAULT_SETTINGS: GameSettings = {
   masterVolume: 0.85,
   sfxVolume: 0.85,
   uiVolume: 0.85,
+  musicVolume: 0.55,
   muted: false,
   showFps: false,
   fpsLimit: 0,
   brightness: 1,
   particleIntensity: 'high',
   visualQuality: 'high',
+  retroEffects: true,
   resolution: 'auto',
   fullscreen: false,
   screenShakeScale: 1,
@@ -390,6 +394,9 @@ export function loadSettings(storage?: Storage): GameSettings {
     if (typeof parsed.uiVolume === 'number') {
       settings.uiVolume = clampUnit(parsed.uiVolume);
     }
+    if (typeof parsed.musicVolume === 'number') {
+      settings.musicVolume = clampUnit(parsed.musicVolume);
+    }
     if (typeof parsed.muted === 'boolean') {
       settings.muted = parsed.muted;
     }
@@ -418,6 +425,9 @@ export function loadSettings(storage?: Storage): GameSettings {
       settings.visualQuality = parsed.visualQuality;
     } else {
       settings.visualQuality = getDefaultVisualQuality();
+    }
+    if (typeof parsed.retroEffects === 'boolean') {
+      settings.retroEffects = parsed.retroEffects;
     }
     if (
       parsed.resolution === 'auto' ||
@@ -479,6 +489,7 @@ export function saveSettings(settings: GameSettings, storage?: Storage): GameSet
     masterVolume: clampUnit(settings.masterVolume),
     sfxVolume: clampUnit(settings.sfxVolume),
     uiVolume: clampUnit(settings.uiVolume),
+    musicVolume: clampUnit(settings.musicVolume),
     brightness: clampBrightness(settings.brightness),
     minimapOpacity: clampMinimapOpacity(settings.minimapOpacity),
     keybinds: sanitizeKeyBinds(settings.keybinds),

@@ -1,4 +1,6 @@
+import { unlockAchievement } from './achievements';
 import { ProceduralAudio } from './audio';
+import { selectTrackForContext } from './music';
 import { CombatContext, computeScaledShake, damageEnemy, damagePlayer, firePlayerWeapon, updateCombatEffects, updateProjectiles, useOffhandRelic } from './combat';
 import { findClearFloorPoint, generateDungeonFloor, getNeighborRoom, isFloorPointClear, markRoomAndNeighborsDiscovered } from './dungeon';
 import { createEnemy, createPlayer, EnemyUpdateCallbacks, findClearMinionSpot, ParticlePool, PlayerInputState, PlayerUpdateCallbacks, triggerPlayerReloadInput, updateEnemies, updatePlayer } from './entities';
@@ -10,10 +12,13 @@ import { clamp, dist, getEntryPositionForDoor, swapRemove } from './physics';
 import { clearAllRenderResources, clearRenderCaches, renderGameFrame, renderTitleBackdrop } from './renderer';
 import { FpsLimit, FpsTracker, GameSettings, getParticleIntensityMultiplier, Language, loadPlayerRecords, loadSettings, PlayerRecords, recordRunResult, resetSettings, saveSettings } from './settings';
 import { projectTouchAimToWorld } from './touch';
-import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, OffhandRelicId, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WORLD } from './types';
+import { BeamEffect, BossId, COLORS, CombatZoneEffect, CombatZoneKind, Direction, DungeonFloor, EnemyEntity, EnemyKind, FloatingText, FloorNumber, GamePhase, HudSnapshot, ItemRevealInfo, OffhandRelicId, PickupEntity, PlayerEntity, ProjectileEntity, RoomData, RunStats, UpgradeDefinition, UpgradeId, WORLD } from './types';
 import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { applyUpgradeToStats, getActiveSynergies, rollUpgradeChoices, SYNERGY_CATALOG, UPGRADE_CATALOG } from './upgrades';
-import { WEAPON_CATALOG } from './weapons';
+import { awardMetaCoins, CosmeticsSaveData, loadCosmetics } from './cosmetics';
+import { createExplosion, ExplosionEffect, pushExplosion, updateExplosions } from './explosions';
+import { WEAPON_CATALOG, createWeaponInstance, getWeaponScaledStats, getWeaponUpgradeCost } from './weapons';
+import type { WeaponId } from './types';
 
 export function advanceFpsBudget(
   phaseAccumSeconds: number,
@@ -72,7 +77,9 @@ export class GameEngine {
   private enemies: EnemyEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
   private beams: BeamEffect[] = [];
+  private explosions: ExplosionEffect[] = [];
   private floatingTexts: FloatingText[] = [];
+  private cosmetics: CosmeticsSaveData = loadCosmetics();
   private nextEntityId = 1;
 
   private upgradeStacks = new Map<UpgradeId, number>();
@@ -93,6 +100,9 @@ export class GameEngine {
     alpha: number;
   } | null = null;
   private bossIntroState: { bossId: BossId; timer: number; duration: number } | null = null;
+  private itemRevealState: { info: Omit<ItemRevealInfo, 'alpha'>; timer: number; duration: number } | null = null;
+  private musicRoomRotation = 0;
+  private lastStepCycle = -1;
   private isDevRun = false;
   private touchFallbackAngle = 0;
   private hasTouchFallbackAngle = false;
@@ -143,7 +153,12 @@ export class GameEngine {
     this.onHudChange = onHudChange;
     this.onPointerKindChange = onPointerKindChange;
 
-    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
+    this.audio.setVolumes(
+      this.settings.masterVolume,
+      this.settings.sfxVolume,
+      this.settings.uiVolume,
+      this.settings.musicVolume
+    );
     this.audio.setMuted(this.settings.muted);
 
     this.floor = generateDungeonFloor(undefined, 1);
@@ -151,6 +166,7 @@ export class GameEngine {
     this.player = createPlayer();
     this.runStats = this.createFreshRunStats(this.floor.seed);
     this.interactionState.floorSeed = this.floor.seed;
+    this.syncMusic();
 
     const self = this;
     this.combatCtx = {
@@ -198,6 +214,13 @@ export class GameEngine {
         this.currentRoom.combatZones = this.currentRoom.combatZones.filter((z) => z.kind !== kind);
       },
       nextZoneId: () => `zone-${this.nextZoneSeq++}`,
+      spawnExplosion: (x, y, radius, variant = 'fire', duration = 0.68) => {
+        pushExplosion(this.explosions, createExplosion(x, y, radius, variant, duration));
+      },
+      awardCoins: (baseAmount) => {
+        if (this.isDevRun || baseAmount <= 0) return;
+        this.cosmetics = awardMetaCoins(baseAmount);
+      },
       isEndPending: () => this.pendingEndPhase !== null,
       nextId: () => this.nextEntityId++,
       addTrauma: (amount, dirX = 0, dirY = 0) => {
@@ -251,6 +274,7 @@ export class GameEngine {
         this.currentRoom.combatZones = [];
         this.currentRoom.hazards = this.currentRoom.hazards.filter((h) => !h.id.startsWith('boss-hz-'));
         this.bossIntroState = null;
+        this.syncMusic();
 
         if (this.floorNumber < WORLD.TOTAL_FLOORS) {
           for (let i = 0; i < this.currentRoom.pickups.length; i++) {
@@ -333,6 +357,14 @@ export class GameEngine {
       },
       openUpgradeModal: (victoryAfter) => this.openUpgradeModal(victoryAfter),
       equipOffhandRelic: (relicId) => this.equipOffhandRelic(relicId),
+      equipLootWeapon: (weaponId) => this.equipLootWeapon(weaponId),
+      awardCoins: (baseAmount) => {
+        if (this.isDevRun || baseAmount <= 0) return;
+        this.cosmetics = awardMetaCoins(baseAmount);
+      },
+      spawnExplosion: (x, y, radius, variant = 'fire', duration = 0.68) => {
+        pushExplosion(this.explosions, createExplosion(x, y, radius, variant, duration));
+      },
       applyNamedUpgrade: (id) => this.applyNamedUpgrade(id),
       spawnFloatingText: this.combatCtx.spawnFloatingText,
       showBanner: (text, tone, duration) => this.showBanner(text, tone, duration),
@@ -344,7 +376,7 @@ export class GameEngine {
       particles: this.particles,
       onDash: () => {
         this.audio.playDash();
-        this.combatCtx.addTrauma(0.14);
+        this.combatCtx.addTrauma(0.22, -this.player.dashDirX, -this.player.dashDirY);
         this.emitHud();
       },
       onDoorExit: (dir) => this.transitionToRoom(dir),
@@ -492,6 +524,9 @@ export class GameEngine {
       onToggleMinimap: () => {
         this.toggleMinimapExpanded();
       },
+      onSelectWeaponIndex: (idx) => this.selectWeaponIndex(idx),
+      onCycleWeapon: (delta) => this.cycleWeapon(delta),
+      onUpgradeWeapon: () => this.upgradeActiveWeapon(),
       onPointerKindChange: (kind) => {
         this.onPointerKindChange?.(kind);
       },
@@ -506,7 +541,7 @@ export class GameEngine {
   private createFreshRunStats(seed: number): RunStats {
     let totalCombatRooms = 0;
     for (const r of this.floor.rooms.values()) {
-      if (r.type === 'combat' || r.type === 'boss') totalCombatRooms++;
+      if (r.type === 'combat' || r.type === 'challenge' || r.type === 'boss') totalCombatRooms++;
     }
     return {
       enemiesDefeated: 0,
@@ -533,6 +568,7 @@ export class GameEngine {
     this.enemies.length = 0;
     this.projectiles.length = 0;
     this.beams.length = 0;
+    if (this.explosions) this.explosions.length = 0;
     this.floatingTexts.length = 0;
     this.particles.clear();
     this.upgradeStacks.clear();
@@ -547,6 +583,7 @@ export class GameEngine {
     this.pendingFloorAdvance = false;
     this.floorTransitionState = null;
     this.bossIntroState = null;
+    this.itemRevealState = null;
     this.bossGhostHp = 0;
     this.hudEmitAccum = 0;
     this.bannerText = null;
@@ -601,13 +638,29 @@ export class GameEngine {
   public startNewRun(customSeed?: number): void {
     clearRenderCaches();
     this.audio.unlock();
+    this.audio.playGameStart();
     const seed = customSeed ?? Math.floor(Math.random() * 9_000_000) + 100_000;
     this.isDevRun = false;
     this.floorNumber = 1;
+    this.musicRoomRotation = 0;
     this.pendingFloorAdvance = false;
     this.floor = generateDungeonFloor(seed, 1);
     this.currentRoom = this.floor.rooms.get(this.floor.startKey)!;
     this.player = createPlayer();
+    this.cosmetics = loadCosmetics();
+    // Apply purchased starter meta-perks only when explicitly unlocked (>0) so base Floor 1 stays untouched
+    const perks = this.cosmetics.perkLevels;
+    if (perks.starter_shards > 0) {
+      this.player.shards += perks.starter_shards * 4;
+    }
+    if (perks.starter_heart > 0) {
+      this.player.stats.maxHp += perks.starter_heart * 2;
+      this.player.stats.hp += perks.starter_heart * 2;
+    }
+    if (perks.starter_shield > 0) {
+      this.player.maxShield += perks.starter_shield;
+      this.player.shield = Math.min(this.player.maxShield, this.player.shield + perks.starter_shield);
+    }
     this.runStats = this.createFreshRunStats(seed);
     this.resetSimulationState();
     this.interactionState.floorSeed = seed;
@@ -760,6 +813,7 @@ export class GameEngine {
     if (this.phase === 'playing') {
       this.clearInputs();
       this.phase = 'paused';
+      this.audio.playPauseToggle(true);
     } else if (this.phase === 'paused') {
       this.clearInputs();
       const resumeTs = performance.now();
@@ -767,6 +821,7 @@ export class GameEngine {
       this.lastStepTimestamp = resumeTs;
       this.fpsAccumSeconds = 0;
       this.phase = 'playing';
+      this.audio.playPauseToggle(false);
     } else {
       return;
     }
@@ -835,8 +890,32 @@ export class GameEngine {
     return this.settings;
   }
 
+  private syncMusic(): void {
+    if (!this.currentRoom || typeof this.audio?.setMusicTrack !== 'function') return;
+    const isBossRoom =
+      this.currentRoom.type === 'boss' &&
+      !this.currentRoom.cleared &&
+      this.enemies.some((e) => !e.dying && e.kind === 'boss');
+    const track = selectTrackForContext(
+      this.phase,
+      this.floorNumber,
+      isBossRoom,
+      this.musicRoomRotation
+    );
+    this.audio.setMusicTrack(track);
+    this.audio.setCombatIntensity(
+      this.phase === 'playing' && (isBossRoom || this.isDoorsLocked())
+    );
+    this.audio.setMusicDucked(this.phase === 'paused' || this.phase === 'upgrade');
+  }
+
   private applySettingsRuntime(prevResolution?: GameSettings['resolution']): void {
-    this.audio.setVolumes(this.settings.masterVolume, this.settings.sfxVolume, this.settings.uiVolume);
+    this.audio.setVolumes(
+      this.settings.masterVolume,
+      this.settings.sfxVolume,
+      this.settings.uiVolume,
+      this.settings.musicVolume
+    );
     this.audio.setMuted(this.settings.muted);
     this.particles.setIntensityScale(getParticleIntensityMultiplier(this.settings.particleIntensity));
     this.input.setKeybinds(this.settings.keybinds);
@@ -921,6 +1000,8 @@ export class GameEngine {
     this.audio.unlock();
     this.audio.playTeleport();
     this.currentRoom = target;
+    this.musicRoomRotation++;
+    this.syncMusic();
     this.syncSharedContexts();
     markRoomAndNeighborsDiscovered(this.floor, target);
 
@@ -987,9 +1068,27 @@ export class GameEngine {
       const synDef = SYNERGY_CATALOG[unlocked];
       const strings = getStrings(this.settings.language);
       const synLoc = strings.synergies[unlocked];
-      this.audio.playRelicPickup();
+      this.audio.playSynergyUnlocked();
+      if (!this.isDevRun) {
+        if (unlockAchievement('first_synergy').isNew) {
+          this.audio.playAchievementUnlock();
+        }
+      }
+      this.audio.playItemReveal();
       this.particles.ring(this.player.x, this.player.y, synDef.accent, 28, 0.55);
       this.particles.ring(this.player.x, this.player.y, synDef.secondaryAccent, 20, 0.45);
+      this.itemRevealState = {
+        info: {
+          title: strings.feedback.itemObtainedTitle,
+          name: synLoc.name,
+          subtitle: synLoc.effect,
+          accent: synDef.accent,
+          kind: 'synergy',
+          upgradeId: id,
+        },
+        timer: 2.8,
+        duration: 2.8,
+      };
       this.showBanner(
         strings.feedback.synergyUnlockedFmt.replace('{name}', synLoc.name.toUpperCase()),
         'gold',
@@ -1004,11 +1103,135 @@ export class GameEngine {
     const def = OFFHAND_RELIC_CATALOG[relicId];
     this.player.offhandRelic = relicId;
     this.audio.playRelicPickup();
+    this.audio.playItemReveal();
+    if (!this.isDevRun) {
+      if (unlockAchievement('relic_master').isNew) {
+        this.audio.playAchievementUnlock();
+      }
+    }
     this.particles.ring(this.player.x, this.player.y, def.accent, 20, 0.45);
     this.particles.burst(this.player.x, this.player.y, def.glowColor, 14, 60, 190, 2.5, 5, 0.2, 0.42, 'diamond');
+    const strings = getStrings(this.settings.language);
     const locRelic = getLocalizedRelic(relicId, this.settings.language);
+    this.itemRevealState = {
+      info: {
+        title: strings.feedback.itemObtainedTitle,
+        name: locRelic.name,
+        subtitle: locRelic.shortRole,
+        accent: def.accent,
+        kind: 'relic',
+        relicId,
+      },
+      timer: 2.6,
+      duration: 2.6,
+    };
     this.showBanner(locRelic.name.toUpperCase(), 'gold', 1.8);
     this.emitHud();
+  }
+
+  public dismissItemReveal(): void {
+    if (!this.itemRevealState) return;
+    this.itemRevealState = null;
+    this.emitHud();
+  }
+
+  public refreshCosmetics(): void {
+    this.cosmetics = loadCosmetics();
+    this.emitHud();
+  }
+
+  public selectWeaponIndex(idx: number): boolean {
+    if (idx < 0 || idx >= this.player.weapons.length) return false;
+    if (this.player.activeWeaponIndex === idx) return true;
+    this.player.activeWeaponIndex = idx;
+    this.player.reloadTimer = 0;
+    this.player.reloadDuration = 0;
+    this.player.activeReloadLocked = false;
+    this.audio.playUiClick();
+    this.emitHud();
+    return true;
+  }
+
+  public cycleWeapon(delta: number): void {
+    if (this.player.weapons.length <= 1) return;
+    const len = this.player.weapons.length;
+    const next = (this.player.activeWeaponIndex + (delta >= 0 ? 1 : -1) + len) % len;
+    this.selectWeaponIndex(next);
+  }
+
+  public equipLootWeapon(weaponId: WeaponId): void {
+    const existingIdx = this.player.weapons.findIndex((w) => w.id === weaponId);
+    const def = WEAPON_CATALOG[weaponId];
+    const loc = getStrings(this.settings.language).weapons[weaponId] ?? {
+      name: def.name,
+      shortRole: def.shortRole,
+    };
+    if (existingIdx >= 0) {
+      this.selectWeaponIndex(existingIdx);
+      return;
+    }
+    this.player.weapons.push(createWeaponInstance(weaponId, 1));
+    this.player.activeWeaponIndex = this.player.weapons.length - 1;
+    this.player.reloadTimer = 0;
+    this.player.reloadDuration = 0;
+    this.audio.playWeaponPickup?.();
+    this.audio.playItemReveal();
+    this.particles.ring(this.player.x, this.player.y, def.accent, 26, 0.52);
+    this.particles.burst(this.player.x, this.player.y, def.accent, 18, 70, 220, 3, 5.5, 0.2, 0.45, 'diamond');
+    this.itemRevealState = {
+      info: {
+        title: getStrings(this.settings.language).feedback.itemObtainedTitle,
+        name: loc.name,
+        subtitle: loc.shortRole,
+        accent: def.accent,
+        kind: 'weapon',
+        weaponId,
+      },
+      timer: 2.8,
+      duration: 2.8,
+    };
+    this.showBanner(`${loc.name.toUpperCase()}!`, 'gold', 2.0);
+    this.emitHud();
+  }
+
+  public upgradeActiveWeapon(): boolean {
+    if (this.phase !== 'playing') return false;
+    const w = this.player.weapons[this.player.activeWeaponIndex] ?? this.player.weapons[0];
+    if (!w) return false;
+    const cost = getWeaponUpgradeCost(w.level ?? 1);
+    const strings = getStrings(this.settings.language);
+    if (cost === null) {
+      this.combatCtx.spawnFloatingText(this.player.x, this.player.y - 22, strings.feedback.weaponMaxLevel, '#fde047', 0.9);
+      return false;
+    }
+    if (this.player.shards < cost) {
+      this.combatCtx.spawnFloatingText(
+        this.player.x,
+        this.player.y - 22,
+        strings.feedback.missingShardsFmt.replace('{count}', String(cost - this.player.shards)),
+        '#fb7185',
+        0.9
+      );
+      return false;
+    }
+    this.player.shards -= cost;
+    w.level = (w.level ?? 1) + 1;
+    const def = WEAPON_CATALOG[w.id];
+    const scaled = getWeaponScaledStats(def, w.level);
+    w.magSize = scaled.magSize;
+    w.magAmmo = scaled.magSize;
+    this.audio.playWeaponUpgrade?.();
+    this.particles.ring(this.player.x, this.player.y, '#fde047', 24, 0.48);
+    this.particles.burst(this.player.x, this.player.y, def.accent, 14, 60, 190, 2.5, 5, 0.18, 0.4, 'diamond');
+    this.combatCtx.spawnFloatingText(
+      this.player.x,
+      this.player.y - 26,
+      `${def.name} LV.${w.level}!`,
+      '#fde047',
+      1.12
+    );
+    this.emitHud();
+    return true;
   }
 
   public getPhase(): GamePhase {
@@ -1112,6 +1335,7 @@ export class GameEngine {
   }
 
   private syncBodyState(): void {
+    this.syncMusic();
     if (typeof document === 'undefined') return;
     document.body.dataset.state = this.phase === 'victory' ? 'gameover' : this.phase;
     document.body.dataset.phase = this.phase;
@@ -1167,6 +1391,7 @@ export class GameEngine {
 
     this.projectiles.length = 0;
     this.beams.length = 0;
+    if (this.explosions) this.explosions.length = 0;
     this.floatingTexts.length = 0;
     this.particles.clear();
     this.enemies.length = 0;
@@ -1196,6 +1421,7 @@ export class GameEngine {
     this.traumaBiasY *= biasDecay;
 
     this.particles.update(dt);
+    updateExplosions(this.explosions, dt);
     updateRoomDecals(this.currentRoom.decals, dt);
     updateCombatEffects(this.beams, this.floatingTexts, dt);
 
@@ -1207,6 +1433,14 @@ export class GameEngine {
       this.hudEmitAccum += dt;
       if (this.hudEmitAccum >= 0.05) {
         this.hudEmitAccum = 0;
+        this.emitHud();
+      }
+    }
+
+    if (this.itemRevealState) {
+      this.itemRevealState.timer -= dt;
+      if (this.itemRevealState.timer <= 0) {
+        this.itemRevealState = null;
         this.emitHud();
       }
     }
@@ -1232,6 +1466,11 @@ export class GameEngine {
         const finalPhase = this.pendingEndPhase;
         this.pendingEndPhase = null;
         this.phase = finalPhase;
+        if (finalPhase === 'victory') {
+          this.audio.playVictoryFanfare();
+        } else {
+          this.audio.playGameOver();
+        }
         this.clearInputs();
         this.syncBodyState();
         this.emitHud();
@@ -1283,6 +1522,16 @@ export class GameEngine {
       dt,
       this.playerCallbacks
     );
+
+    if (this.player.dashTimer <= 0 && Math.hypot(this.player.vx, this.player.vy) > 95) {
+      const stepCycle = Math.floor(this.player.walkPhase / Math.PI);
+      if (stepCycle !== this.lastStepCycle) {
+        this.lastStepCycle = stepCycle;
+        this.audio.playFootstep();
+      }
+    } else {
+      this.lastStepCycle = -1;
+    }
 
     updateRoomInteractions(this.interactionCtx, dt);
     updateRoomPortals(this.interactionCtx, dt);
@@ -1426,7 +1675,7 @@ export class GameEngine {
 
     let newCombatRooms = 0;
     for (const room of this.floor.rooms.values()) {
-      if (room.type === 'combat' || room.type === 'boss') newCombatRooms++;
+      if (room.type === 'combat' || room.type === 'challenge' || room.type === 'boss') newCombatRooms++;
     }
     this.runStats.totalCombatRooms += newCombatRooms;
     this.interactionState.floorSeed = nextSeed;
@@ -1439,7 +1688,13 @@ export class GameEngine {
 
     this.syncSharedContexts();
     this.resetRoomEntities(WORLD.ROOM_WIDTH / 2, WORLD.ROOM_HEIGHT / 2, 1.1, 0.45);
-    this.audio.playDoorOpen();
+    this.musicRoomRotation = (this.musicRoomRotation ?? 0) + 1;
+    if (typeof this.audio.playFloorAdvance === 'function') {
+      this.audio.playFloorAdvance();
+    } else {
+      this.audio.playDoorOpen();
+    }
+    if (typeof this.syncMusic === 'function') this.syncMusic();
     this.showBanner(
       getLocalizedFloor(this.floorNumber, this.settings.language).banner,
       'gold',
@@ -1505,15 +1760,23 @@ export class GameEngine {
         const bId: BossId = this.getBossIdForFloor(this.floorNumber);
         const bossBanner =
           bId === 'warden' ? strings.feedback.bannerWarden : strings.bosses[bId].name;
+        this.audio.playBossIntro();
         this.showBanner(bossBanner, 'danger', 2.2);
         this.combatCtx.addTrauma(0.35);
+      } else if (nextRoom.type === 'challenge') {
+        this.audio.playSpecialRoomEnter();
+        this.showBanner(strings.feedback.bannerRoomChallenge, 'danger', 1.8);
+        this.combatCtx.addTrauma(0.2);
       }
     } else if (nextRoom.type === 'treasure') {
+      this.audio.playSpecialRoomEnter();
       this.showBanner(strings.feedback.bannerRoomTreasure, 'gold', 1.3);
     } else if (nextRoom.type === 'shop') {
       this.showBanner(strings.feedback.bannerRoomShop, 'info', 1.2);
     }
 
+    this.musicRoomRotation++;
+    this.syncMusic();
     this.emitHud();
   }
 
@@ -1528,7 +1791,11 @@ export class GameEngine {
   }
 
   private updateEnemiesStep(dt: number): void {
+    const wasLocked = this.isDoorsLocked();
     updateEnemies(this.enemies, this.player, this.currentRoom.obstacles, dt, this.enemyCallbacks);
+    if (wasLocked && !this.isDoorsLocked()) {
+      this.syncMusic();
+    }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.dying) {
@@ -1549,7 +1816,8 @@ export class GameEngine {
         this.input.viewport.height,
         this.elapsedTime,
         this.input.pointerNormX,
-        this.input.pointerNormY
+        this.input.pointerNormY,
+        this.settings.retroEffects
       );
       return;
     }
@@ -1574,8 +1842,11 @@ export class GameEngine {
       enemies: this.enemies,
       projectiles: this.projectiles,
       beams: this.beams,
+      explosions: this.explosions,
       particles: this.particles.items,
       floatingTexts: this.floatingTexts,
+      playerSkin: this.cosmetics.equippedPlayerSkin,
+      monsterSkin: this.cosmetics.equippedMonsterSkin,
       mouseWorldX: this.input.mouseWorldX,
       mouseWorldY: this.input.mouseWorldY,
       showReticle: this.phase === 'playing',
@@ -1593,6 +1864,8 @@ export class GameEngine {
       keybinds: this.settings.keybinds,
       visualQuality: this.settings.visualQuality,
       particleIntensity: this.settings.particleIntensity,
+      retroEffects: this.settings.retroEffects,
+      trauma: this.trauma,
     });
   }
 
@@ -1618,6 +1891,18 @@ export class GameEngine {
         records: this.records,
         minimapExpanded: this.minimapExpanded,
         bossIntro: this.bossIntroState,
+        itemReveal: this.itemRevealState
+          ? {
+              ...this.itemRevealState.info,
+              alpha: Math.min(
+                1,
+                Math.min(
+                  (this.itemRevealState.duration - this.itemRevealState.timer) / 0.2,
+                  this.itemRevealState.timer / 0.35
+                )
+              ),
+            }
+          : null,
         floorTransition: this.floorTransitionState
           ? {
               stage: this.floorTransitionState.stage,
@@ -1625,6 +1910,7 @@ export class GameEngine {
               alpha: this.floorTransitionState.alpha,
             }
           : null,
+        metaCoins: this.cosmetics.coins,
       })
     );
   }

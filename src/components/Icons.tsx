@@ -225,7 +225,7 @@ export function TitleEmblemSvg() {
         x="108"
         y="68"
         fill="#f8fafc"
-        fontFamily="'Barlow Condensed', system-ui, sans-serif"
+        fontFamily="'Pixelify Sans', monospace"
         fontWeight="800"
         fontSize="68"
         letterSpacing="4"
@@ -241,7 +241,7 @@ export function TitleEmblemSvg() {
         x="108"
         y="106"
         fill="#94a3b8"
-        fontFamily="'JetBrains Mono', monospace"
+        fontFamily="'Pixelify Sans', monospace"
         fontWeight="600"
         fontSize="13"
         letterSpacing="3.5"
@@ -287,7 +287,7 @@ export function ShieldSocketIcon({
 }
 
 export function WeaponIcon({
-  id: _id,
+  id,
   color,
   className = 'w-5 h-5',
 }: {
@@ -295,6 +295,39 @@ export function WeaponIcon({
   color: string;
   className?: string;
 }) {
+  if (id === 'smg') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <rect x="4" y="8" width="12" height="5" stroke={color} strokeWidth="2" />
+        <path d="M16 10h4M9 13v6M12 13v4" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'shotgun') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <path d="M2 15l4-3h15v4H8l-3 2H2v-3z" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+        <path d="M13 11V9h5" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'rail') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <path d="M2 10h8v4H2z" stroke={color} strokeWidth="2" />
+        <path d="M10 8.5h12M10 15.5h12M11 12h10" stroke={color} strokeWidth="1.9" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'plasma_blaster') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <rect x="3" y="7" width="14" height="9" rx="2" stroke={color} strokeWidth="2" />
+        <circle cx="10" cy="11.5" r="2.5" fill={color} />
+        <path d="M17 8h4v7h-4z" stroke={color} strokeWidth="2" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
       <rect x="3" y="9" width="16" height="5" rx="1" stroke={color} strokeWidth="2" />

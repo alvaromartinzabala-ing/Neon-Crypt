@@ -11,6 +11,7 @@ import { ALL_UPGRADE_IDS, SYNERGY_CATALOG, SYNERGY_IDS, UPGRADE_CATALOG } from '
 
 interface ArmoryModalProps {
   open: boolean;
+  initialTab?: ArmoryTab;
   language: Language;
   keybinds?: KeyBinds;
   onClose: () => void;
@@ -53,13 +54,18 @@ const BOSS_ACCENT_COLORS: Record<BossId, string> = {
 
 export function ArmoryModal({
   open,
+  initialTab = 'relics',
   language,
   keybinds = DEFAULT_KEYBINDS,
   onClose,
   onPlayHover,
   onPlayClick,
 }: ArmoryModalProps) {
-  const [activeTab, setActiveTab] = useState<ArmoryTab>('relics');
+  const [activeTab, setActiveTab] = useState<ArmoryTab>(initialTab);
+
+  useEffect(() => {
+    if (open) setActiveTab(initialTab);
+  }, [open, initialTab]);
 
   const t = getStrings(language).armory;
 
@@ -211,13 +217,13 @@ export function ArmoryModal({
   const pulseLoc = getStrings(language).weapons.pulse;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-      <div className="cyber-panel w-full max-w-4xl max-h-[calc(100dvh-1.5rem)] flex flex-col rounded-lg overflow-hidden border border-sky-500/30 text-slate-100 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 retro-modal-backdrop">
+      <div className="cyber-panel w-full max-w-4xl max-h-[calc(100dvh-1.5rem)] flex flex-col rounded-md overflow-hidden text-[#f5eedc]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-sky-500/20 bg-slate-950/60">
+        <div className="retro-header-bar flex items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
-            <h2 className="text-xl font-bold tracking-wider font-display uppercase text-cyan-400">
+            <span className="w-2.5 h-2.5 bg-[#f43f5e] border border-[#0a0514]" aria-hidden="true" />
+            <h2 className="text-2xl font-bold tracking-wider uppercase text-[#f5eedc] hud-text-shadow">
               {t.title}
             </h2>
           </div>
@@ -228,17 +234,17 @@ export function ArmoryModal({
               onPlayClick();
               onClose();
             }}
-            className="p-1.5 rounded-md text-slate-400 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors"
+            className="retro-btn retro-btn-stone w-9 h-9 rounded flex items-center justify-center cursor-pointer"
             title={t.close}
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
-              <path d="M6 6l12 12M6 18L18 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path d="M6 6l12 12M6 18L18 6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square" />
             </svg>
           </button>
         </div>
 
         {/* Tabs Bar */}
-        <div className="flex border-b border-sky-500/20 bg-slate-950/80 px-6 gap-2 pt-2">
+        <div className="flex border-b-[3px] border-[#0a0514] bg-[#120c21] px-6 gap-2 pt-2.5">
           {[
             { id: 'relics' as ArmoryTab, label: t.relicsTab },
             { id: 'enemies' as ArmoryTab, label: t.enemiesTab },
@@ -254,13 +260,13 @@ export function ArmoryModal({
                   onPlayClick();
                   setActiveTab(tab.id);
                 }}
-                className={`py-2.5 px-6 font-semibold text-xs tracking-wider uppercase transition-all border-b-2 ${
+                className={`py-2 px-5 font-bold text-xs tracking-wider uppercase transition-colors border-2 border-b-0 rounded-t cursor-pointer ${
                   isActive
-                    ? 'border-cyan-400 text-cyan-300 bg-cyan-500/10 shadow-sm'
-                    : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/40'
+                    ? 'bg-[#e11d48] border-[#fda4af] text-[#fff8eb]'
+                    : 'bg-[#1d1532] border-[#443860] text-[#c4b8d9] hover:text-[#f5eedc] hover:bg-[#2a1f45]'
                 }`}
               >
-                {tab.label}
+                {isActive ? `► ${tab.label}` : tab.label}
               </button>
             );
           })}
@@ -272,13 +278,13 @@ export function ArmoryModal({
           {activeTab === 'relics' && (
             <div className="space-y-4">
               <div
-                className="p-3.5 rounded-lg bg-slate-950/75 border flex flex-wrap items-center justify-between gap-3"
-                style={{ borderColor: `${pulseDef.accent}45` }}
+                className="retro-subcard p-3.5 rounded flex flex-wrap items-center justify-between gap-3"
+                style={{ borderColor: pulseDef.accent }}
               >
                 <div className="flex items-center gap-3">
                   <div
-                    className="p-2 rounded bg-slate-900/90 border"
-                    style={{ borderColor: `${pulseDef.accent}60` }}
+                    className="p-2 rounded bg-[#0c0716] border-2"
+                    style={{ borderColor: pulseDef.accent }}
                   >
                     <WeaponIcon id="pulse" color={pulseDef.accent} className="w-5 h-5" />
                   </div>
@@ -312,15 +318,15 @@ export function ArmoryModal({
                     <div
                       key={id}
                       data-relic-card={id}
-                      className="p-4 rounded-lg bg-slate-950/70 border transition-all hover:bg-slate-900/80 flex flex-col justify-between"
-                      style={{ borderColor: `${accent}4a` }}
+                      className="retro-subcard p-4 rounded flex flex-col justify-between"
+                      style={{ borderColor: accent }}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2 mb-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div
-                              className="p-2 rounded bg-slate-900/90 border shrink-0"
-                              style={{ borderColor: `${accent}66`, boxShadow: `0 0 14px ${accent}22` }}
+                              className="p-2 rounded bg-[#0c0716] border-2 shrink-0"
+                              style={{ borderColor: accent }}
                             >
                               <RelicIcon id={id} color={accent} className="w-6 h-6" />
                             </div>
@@ -347,7 +353,7 @@ export function ArmoryModal({
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-800/80 font-mono text-xs text-slate-400">
+                      <div className="flex items-center justify-between pt-3 mt-3 border-t-2 border-[#3a2f52] font-mono text-xs text-slate-400">
                         <span>
                           {t.relicCostLabel}: <strong className="text-emerald-300">{def.baseCost} ◆</strong>
                         </span>
@@ -372,7 +378,7 @@ export function ArmoryModal({
                       <div
                         key={synId}
                         data-synergy-card={synId}
-                        className="p-4 rounded-lg bg-slate-950/75 border flex flex-col gap-2"
+                        className="p-4 rounded bg-[#140e26] border-2 flex flex-col gap-2 retro-foil-sheen shadow-[3px_3px_0_#05020d]"
                         style={{
                           borderColor: `${synDef.accent}55`,
                           boxShadow: `inset 0 0 18px ${synDef.secondaryAccent}14`,
@@ -404,7 +410,7 @@ export function ArmoryModal({
               </div>
 
               <div className="pt-2">
-                <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-amber-300 mb-3">
+                <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-[#fbbf24] mb-3">
                   {t.tier2UpgradesSection}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -415,14 +421,14 @@ export function ArmoryModal({
                       <div
                         key={uid}
                         data-tier2-card={uid}
-                        className="p-4 rounded-lg bg-slate-950/70 border flex flex-col justify-between gap-2"
+                        className="p-4 rounded bg-[#140e26] border-2 flex flex-col justify-between gap-2 retro-foil-sheen shadow-[3px_3px_0_#05020d]"
                         style={{ borderColor: `${upg.accent}4a` }}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div
-                              className="p-2 rounded bg-slate-900/90 border shrink-0"
-                              style={{ borderColor: `${upg.accent}66` }}
+                              className="p-2 rounded bg-[#0c0716] border-2 shrink-0"
+                              style={{ borderColor: upg.accent }}
                             >
                               <UpgradeIcon id={uid} color={upg.accent} className="w-5 h-5" />
                             </div>
@@ -444,7 +450,7 @@ export function ArmoryModal({
                             {t.floorLabel} 3+
                           </span>
                         </div>
-                        <div className="pt-2 border-t border-slate-800/80 font-mono text-[11px]" style={{ color: upg.accent }}>
+                        <div className="pt-2 border-t-2 border-[#3a2f52] font-mono text-[11px]" style={{ color: upg.accent }}>
                           {loc.effectText}
                         </div>
                       </div>
@@ -465,16 +471,15 @@ export function ArmoryModal({
                   <div
                     key={entry.key}
                     data-bestiary-card={entry.key}
-                    className="p-3.5 rounded-lg bg-slate-950/70 border transition-all hover:bg-slate-900/80 flex items-center gap-3.5"
-                    style={{ borderColor: `${accent}45` }}
+                    className="retro-subcard p-3.5 rounded flex items-center gap-3.5"
+                    style={{ borderColor: accent }}
                   >
                     <div
-                      className="w-[72px] h-[72px] shrink-0 rounded-md bg-slate-900/85 border border-slate-800/90 flex items-center justify-center overflow-hidden"
-                      style={{ boxShadow: `inset 0 0 18px ${accent}1a` }}
+                      className="w-[72px] h-[72px] shrink-0 rounded bg-[#0c0716] border-2 border-[#3a2f52] flex items-center justify-center overflow-hidden"
                     >
                       <canvas
                         ref={registerCanvas(entry.key)}
-                        className="w-[72px] h-[72px] block"
+                        className="w-[72px] h-[72px] block pixel-crisp"
                         aria-hidden="true"
                       />
                     </div>
@@ -483,7 +488,7 @@ export function ArmoryModal({
                         <div className="font-bold text-sm tracking-wide text-slate-100 font-display uppercase truncate">
                           {enemyInfo?.name || entry.kind}
                         </div>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/80 text-slate-300 shrink-0">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#241b38] border border-[#554873] text-[#f5eedc] shrink-0">
                           {t.floorLabel} {entry.floor}
                         </span>
                       </div>
@@ -526,16 +531,15 @@ export function ArmoryModal({
                   <div
                     key={entry.key}
                     data-bestiary-card={entry.key}
-                    className="p-4 rounded-lg bg-slate-950/85 border transition-all hover:bg-slate-900/90 flex items-center gap-4 md:col-span-2"
-                    style={{ borderColor: `${accent}60` }}
+                    className="retro-subcard p-4 rounded flex items-center gap-4 md:col-span-2"
+                    style={{ borderColor: accent }}
                   >
                     <div
-                      className="w-[88px] h-[88px] shrink-0 rounded-md bg-slate-900/90 border border-slate-800 flex items-center justify-center overflow-hidden"
-                      style={{ boxShadow: `inset 0 0 22px ${accent}24` }}
+                      className="w-[88px] h-[88px] shrink-0 rounded bg-[#0c0716] border-2 border-[#3a2f52] flex items-center justify-center overflow-hidden"
                     >
                       <canvas
                         ref={registerCanvas(entry.key)}
-                        className="w-[88px] h-[88px] block"
+                        className="w-[88px] h-[88px] block pixel-crisp"
                         aria-hidden="true"
                       />
                     </div>
@@ -550,8 +554,8 @@ export function ArmoryModal({
                           </span>
                         </div>
                         <span
-                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border uppercase"
-                          style={{ borderColor: `${accent}66`, color: accent }}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#0e091a] border-2 uppercase"
+                          style={{ borderColor: accent, color: accent }}
                         >
                           {t.bossTag} · {t.floorLabel} {entry.floor}
                         </span>
@@ -580,10 +584,10 @@ export function ArmoryModal({
               {controlRows.map((ctrl, index) => (
                 <div
                   key={index}
-                  className="flex items-center justify-between p-3.5 rounded-lg bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-colors"
+                  className="retro-subcard flex items-center justify-between p-3.5 rounded"
                 >
-                  <span className="text-sm text-slate-300 font-medium">{ctrl.action}</span>
-                  <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-xs text-cyan-300 shadow-sm">
+                  <span className="text-sm text-[#f5eedc] font-semibold">{ctrl.action}</span>
+                  <span className="px-2.5 py-1 rounded bg-[#241b38] border-2 border-[#635584] text-xs font-bold text-[#fde68a]">
                     {ctrl.keys}
                   </span>
                 </div>
@@ -593,7 +597,7 @@ export function ArmoryModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end px-6 py-4 border-t border-sky-500/20 bg-slate-950/80">
+        <div className="retro-footer-bar flex items-center justify-end px-6 py-4">
           <button
             type="button"
             onMouseEnter={onPlayHover}
@@ -601,7 +605,7 @@ export function ArmoryModal({
               onPlayClick();
               onClose();
             }}
-            className="py-2 px-6 rounded text-xs font-bold uppercase tracking-wider text-slate-950 bg-cyan-400 hover:bg-cyan-300 transition-all shadow-lg shadow-cyan-400/20"
+            className="retro-btn retro-btn-primary py-2 px-6 rounded text-xs font-bold uppercase tracking-wider cursor-pointer"
           >
             {t.close}
           </button>

@@ -58,6 +58,33 @@ import {
 } from './offhand';
 import { getLightQualityConfig, LightBuffer } from './lighting';
 import {
+  ACHIEVEMENT_IDS,
+  ACHIEVEMENTS_STORAGE_KEY,
+  loadUnlockedAchievements,
+  syncAchievementsFromRecords,
+  unlockAchievement,
+} from './achievements';
+import {
+  ALL_MUSIC_TRACK_IDS,
+  getMusicTrackMeta,
+  midiToHz,
+  selectTrackForContext,
+} from './music';
+import {
+  clearPowerFxCaches,
+  computeShieldGlowIntensity,
+  getProjectileLightMeta,
+} from './powerFx';
+import {
+  clearRetroFxCaches,
+  computeChromaticShift,
+  computeLightPulse,
+  computePolychromeHue,
+  computePopBounceScale,
+  computeTextTilt,
+  getBiomeRetroPalette,
+} from './retroFx';
+import {
   ALL_SPRITE_BOSS_IDS,
   ALL_SPRITE_ENEMY_KINDS,
   ALL_SPRITE_RELIC_IDS,
@@ -139,8 +166,33 @@ import {
 } from './upgrades';
 import {
   WEAPON_CATALOG,
+  LOOTABLE_WEAPON_IDS,
+  MAX_WEAPON_LEVEL,
   createWeaponInstance,
+  getWeaponScaledStats,
+  getWeaponUpgradeCost,
+  rollLootableWeaponId,
 } from './weapons';
+import {
+  MAX_ACTIVE_EXPLOSIONS,
+  createExplosion,
+  getExplosionLightMeta,
+  pushExplosion,
+  updateExplosions,
+} from './explosions';
+import {
+  COSMETICS_STORAGE_KEY,
+  MONSTER_SKINS,
+  PLAYER_SKINS,
+  awardMetaCoins,
+  buyMetaPerk,
+  buyOrEquipMonsterSkin,
+  buyOrEquipPlayerSkin,
+  createDefaultCosmetics,
+  loadCosmetics,
+  sanitizeCosmetics,
+  saveCosmetics,
+} from './cosmetics';
 import {
   DEFAULT_KEYBINDS,
   DEFAULT_SETTINGS,
@@ -484,9 +536,9 @@ test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 5 fl
             assert.ok(p.cost > 0, 'All shop pedestals must cost shards');
           }
         }
-        if (room.type === 'combat') {
+        if (room.type === 'combat' || room.type === 'challenge') {
           combatCount++;
-          assert.ok(room.spawns.length >= 2, 'Combat room must have enemies');
+          assert.ok(room.spawns.length >= 2, 'Combat/challenge room must have enemies');
         }
 
         for (const dir of dirs) {
@@ -515,10 +567,10 @@ test('procedural 9x9 dungeon invariants hold across 25 random seeds and all 5 fl
       assert.equal(bossRoom.distance, maxDist, 'Boss room must be at maximum BFS distance from start');
 
       for (const room of floor.rooms.values()) {
-        if (room.type !== 'combat') continue;
+        if (room.type !== 'combat' && room.type !== 'challenge') continue;
         for (const dir of dirs) {
           const neighbor = getNeighborRoom(floor, room, dir);
-          if (neighbor && neighbor.type === 'combat') {
+          if (neighbor && (neighbor.type === 'combat' || neighbor.type === 'challenge')) {
             assert.notEqual(
               room.layoutId,
               neighbor.layoutId,
@@ -884,7 +936,7 @@ test('getLocalizedFloor covers floors 1-5 in ES and EN and minimap i18n keys exi
 
 test('offhand relic catalog supports weighted rolling, floor pricing, and infinite pulse weapon', () => {
   assert.equal(WEAPON_CATALOG.pulse.maxAmmo, null);
-  assert.equal(Object.keys(WEAPON_CATALOG).length, 1);
+  assert.equal(Object.keys(WEAPON_CATALOG).length, 5);
   assert.equal(OFFHAND_RELIC_IDS.length, 4);
   for (const id of OFFHAND_RELIC_IDS) {
     assert.ok(getOffhandRelicCost(id, 2) > getOffhandRelicCost(id, 1));
@@ -4674,7 +4726,7 @@ test('v2.0-B animated sprites: full catalog coverage, animation helpers, flippin
   const allKeys = new Set(getAllSpriteKeys());
   assert.equal(ALL_SPRITE_ENEMY_KINDS.length, 19);
   assert.equal(ALL_SPRITE_BOSS_IDS.length, 5);
-  assert.equal(ALL_SPRITE_WEAPON_IDS.length, 1);
+  assert.equal(ALL_SPRITE_WEAPON_IDS.length, 5);
   assert.equal(ALL_SPRITE_RELIC_IDS.length, 4);
   assert.equal(PLAYER_SPRITE_FRAME_COUNT, 4);
   assert.ok(allKeys.has('player'), 'player sprite spec missing');
@@ -5862,5 +5914,565 @@ test('Beta rebalance & midgame variety: Tier 2 minFloor:3 gating, 4 Tier 2 effec
     assert.ok(es.synergies[sid].name && en.synergies[sid].name);
   }
 });
+
+test('Retro CRT overhaul: retroEffects setting persistence, pure retroFx helpers, DOM-less safety, and ES/EN parity', () => {
+  // 1) Setting default, migration, invalid fallback, save & reset
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => mem.get(k) ?? null,
+    key: (i: number) => Array.from(mem.keys())[i] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+
+  assert.equal(DEFAULT_SETTINGS.retroEffects, true);
+  mockStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ brightness: 1.0 }));
+  assert.equal(loadSettings(mockStorage).retroEffects, true, 'Legacy save defaults retroEffects to true');
+
+  mockStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ retroEffects: 'yes' }));
+  assert.equal(loadSettings(mockStorage).retroEffects, true, 'Invalid type falls back to true');
+
+  saveSettings({ ...DEFAULT_SETTINGS, retroEffects: false }, mockStorage);
+  assert.equal(loadSettings(mockStorage).retroEffects, false);
+  assert.equal(resetSettings(mockStorage).retroEffects, true);
+
+  // 2) Pure retroFx math helpers: clamping, NaN safety, biome palettes, polychrome foil, bounce pop
+  assert.equal(computeChromaticShift(1, 1, 1, false), 0, 'Disabled retroEffects yields zero chromatic shift');
+  assert.equal(computeChromaticShift(Number.NaN, -5, Number.POSITIVE_INFINITY, true), 0);
+  const heavyShift = computeChromaticShift(1, 1, 1, true);
+  assert.ok(heavyShift > 0 && heavyShift <= 6.5, `Shift must stay clamped: ${heavyShift}`);
+
+  for (const theme of ['crypt', 'reactor', 'void', 'foundry', 'cryo'] as const) {
+    const pal = getBiomeRetroPalette(theme);
+    assert.ok(pal.glowA.startsWith('#') && pal.glowB.startsWith('#') && pal.foilA.startsWith('#'));
+  }
+
+  const hueA = computePolychromeHue(0.25, 0);
+  const hueB = computePolychromeHue(1.25, 2);
+  assert.match(hueA, /^hsl\(\d+, 95%, 68%\)$/);
+  assert.notEqual(hueA, hueB);
+
+  const popStart = computePopBounceScale(0.95, 1);
+  const popPeak = computePopBounceScale(0.82, 1);
+  const popEnd = computePopBounceScale(0.05, 1);
+  assert.ok(popPeak > popStart && popPeak > popEnd, 'Damage numbers must overshoot on pop-in');
+
+  const tilt = computeTextTilt(42);
+  assert.ok(tilt >= -0.14 && tilt <= 0.14);
+  assert.equal(computeTextTilt(Number.NaN), 0);
+
+  const pulseA = computeLightPulse(0, 0, 7.5);
+  const pulseB = computeLightPulse(0.45, 1.2, 7.5);
+  assert.ok(pulseA >= 0.65 && pulseA <= 1.22, `Light pulse out of bounds: ${pulseA}`);
+  assert.ok(pulseB >= 0.65 && pulseB <= 1.22, `Light pulse out of bounds: ${pulseB}`);
+  assert.ok(computeLightPulse(Number.NaN, Number.POSITIVE_INFINITY, Number.NaN) >= 0.65);
+
+  const highLight = getLightQualityConfig('high', 'crypt');
+  const medLight = getLightQualityConfig('medium', 'crypt');
+  const lowLight = getLightQualityConfig('low', 'crypt');
+  assert.ok(highLight.maxShafts > medLight.maxShafts && medLight.maxShafts > 0);
+  assert.equal(lowLight.maxShafts, 0);
+  assert.equal(lowLight.shaftAlpha, 0);
+
+  const lbShaft = new LightBuffer();
+  assert.equal(lbShaft.addShaft(100, 100, Number.NaN, 120, 10, 60, '#fbbf24', 0.5, highLight), false);
+  assert.equal(lbShaft.addShaft(100, 100, Math.PI / 2, 120, 10, 60, '#fbbf24', 0.5, lowLight), false);
+  for (let i = 0; i < highLight.maxShafts + 5; i++) {
+    lbShaft.addShaft(100 + i * 20, 40, Math.PI / 2, 9999, 12, 90, '#fff', 5, highLight);
+  }
+  assert.equal(lbShaft.getShafts().length, highLight.maxShafts, 'Volumetric shaft cap must hold');
+  assert.equal(lbShaft.getShafts()[0].length, 520, 'Shaft length must clamp to max 520');
+  assert.equal(lbShaft.getShafts()[0].intensity, 1, 'Shaft intensity must clamp to max 1');
+  lbShaft.setAmbientFlash('#e879f9', 0.4);
+  lbShaft.clear();
+  assert.equal(lbShaft.getShafts().length, 0);
+
+  // Power FX lighting metadata & shield glow scaling
+  assert.equal(computeShieldGlowIntensity(0, 0, 1.0), 0);
+  const s1 = computeShieldGlowIntensity(1, 0, 1.0);
+  const s3 = computeShieldGlowIntensity(3, 0, 1.0);
+  const aegisGlow = computeShieldGlowIntensity(1, 2.0, 1.0);
+  assert.ok(s1 > 0 && s3 > s1 && aegisGlow > s3, 'Shield & Aegis light intensity must scale properly');
+  assert.equal(computeShieldGlowIntensity(Number.NaN, -1, Number.NaN), 0);
+
+  const baseProj = {
+    id: 1,
+    fromPlayer: true,
+    x: 0,
+    y: 0,
+    vx: 100,
+    vy: 0,
+    radius: 5,
+    damage: 16,
+    color: '#38bdf8',
+    bouncesLeft: 0,
+    pierceLeft: 0,
+    homingStrength: 0,
+    life: 1,
+    maxLife: 1,
+    trailX: 0,
+    trailY: 0,
+    hitIds: null,
+  };
+  const normalMeta = getProjectileLightMeta(baseProj, 1.0);
+  const prismMeta = getProjectileLightMeta({ ...baseProj, isPrismSynergy: true }, 1.0);
+  const plasmaMeta = getProjectileLightMeta({ ...baseProj, isPlasmaSynergy: true }, 1.0);
+  const stormMeta = getProjectileLightMeta({ ...baseProj, isStormSynergy: true, bounceBonus: 1 }, 0.01);
+  const cryoMeta = getProjectileLightMeta({ ...baseProj, cryoLevel: 1 }, 1.0);
+  assert.ok(prismMeta.radius > normalMeta.radius && plasmaMeta.radius > normalMeta.radius);
+  assert.ok(stormMeta.radius > normalMeta.radius && cryoMeta.radius > normalMeta.radius);
+  clearPowerFxCaches();
+  clearRetroFxCaches();
+
+  // 3) ES/EN parity for retro CRT setting & Phase 3/4 art-board strings
+  const esAll = getStrings('es');
+  const enAll = getStrings('en');
+  const es = esAll.settings;
+  const en = enAll.settings;
+  assert.ok(es.retroEffects.length > 0 && en.retroEffects.length > 0);
+  assert.ok(es.retroEffectsHint.length > 0 && en.retroEffectsHint.length > 0);
+  assert.notEqual(es.retroEffects, en.retroEffects);
+  assert.ok(esAll.title.bestiary.length > 0 && enAll.title.bestiary.length > 0);
+  assert.ok(esAll.title.loreLine.length > 0 && enAll.title.loreLine.length > 0);
+  assert.ok(esAll.upgrade.commonBadge.length > 0 && enAll.upgrade.commonBadge.length > 0);
+  assert.ok(esAll.upgrade.rareBadge.length > 0 && enAll.upgrade.rareBadge.length > 0);
+  assert.ok(esAll.feedback.shopGreeting.length > 0 && enAll.feedback.shopGreeting.length > 0);
+});
+
+test('Phase 5 & 6: Challenge rooms on Floors 2-5 only, storm_bounce & cluster_nova synergies, and ES/EN parity', () => {
+  // 1) Floor 1 NEVER spawns a challenge room (strict Floor 1 protection)
+  const f1 = generateDungeonFloor(777, 1);
+  const f1Challenges = Array.from(f1.rooms.values()).filter((r) => r.type === 'challenge');
+  assert.equal(f1Challenges.length, 0, 'Floor 1 must remain free of challenge rooms');
+
+  // 2) Floors 2-5 spawn 1 challenge room with valid spawns and at least 1 elite
+  for (const floorNum of [2, 3, 4, 5] as const) {
+    const floor = generateDungeonFloor(1234 + floorNum, floorNum);
+    const chRooms = Array.from(floor.rooms.values()).filter((r) => r.type === 'challenge');
+    assert.equal(chRooms.length, 1, `Floor ${floorNum} must include 1 challenge room`);
+    const ch = chRooms[0];
+    assert.ok(ch.spawns.length > 0, `Floor ${floorNum} challenge room must have spawns`);
+    assert.ok(
+      ch.spawns.some((s) => s.eliteModifier !== undefined),
+      `Floor ${floorNum} challenge room must guarantee at least 1 elite`
+    );
+  }
+
+  // 3) Storm Ricochet & Cluster Nova synergies activate accurately and behave mechanically
+  assert.ok(SYNERGY_IDS.includes('storm_bounce_synergy'));
+  assert.ok(SYNERGY_IDS.includes('cluster_nova_synergy'));
+
+  const stormStacks = new Map([['ricochet', 1], ['chain_lightning', 1]] as const);
+  assert.deepEqual(getActiveSynergies(stormStacks), ['storm_bounce_synergy']);
+
+  const clusterStacks = new Map([['multishot', 1], ['explosive_rounds', 1]] as const);
+  assert.deepEqual(getActiveSynergies(clusterStacks), ['cluster_nova_synergy']);
+
+  const hCluster = createCombatHarness();
+  hCluster.ctx.upgradeStacks = clusterStacks;
+  hCluster.player.stats = applyUpgradeToStats(
+    applyUpgradeToStats(hCluster.player.stats, 'multishot', 0, 3),
+    'explosive_rounds',
+    0,
+    3
+  );
+  const target = createEnemy(901, 'rusher', 400, 300, 3);
+  hCluster.enemies.push(target);
+  hCluster.player.x = 300;
+  hCluster.player.y = 300;
+  hCluster.player.aimAngle = 0;
+  firePlayerWeapon(hCluster.ctx);
+  assert.equal(hCluster.projectiles[0].isClusterSynergy, true);
+  // Advance projectile into enemy so explosive splash triggers 2 non-recursive cluster shards
+  hCluster.projectiles.length = 1;
+  hCluster.projectiles[0].x = 365;
+  hCluster.projectiles[0].y = 300;
+  hCluster.projectiles[0].trailX = 365;
+  hCluster.projectiles[0].trailY = 300;
+  hCluster.projectiles[0].vx = 900;
+  hCluster.projectiles[0].vy = 0;
+  updateProjectiles(hCluster.ctx, 0.05);
+  const shards = hCluster.projectiles.filter((p) => p.clusterShard);
+  assert.equal(shards.length, 2, 'cluster_nova_synergy must burst 2 non-recursive shrapnel bolts');
+
+  // 4) ES/EN parity for Challenge rooms, shop sign, and new synergies
+  const es = getStrings('es');
+  const en = getStrings('en');
+  assert.ok(es.rooms.challenge && en.rooms.challenge);
+  assert.ok(es.feedback.bannerRoomChallenge && en.feedback.bannerRoomChallenge);
+  assert.ok(es.feedback.challengeReward && en.feedback.challengeReward);
+  assert.ok(es.feedback.shopSign && en.feedback.shopSign);
+  assert.ok(es.hud.minimapLegendChallenge && en.hud.minimapLegendChallenge);
+  assert.ok(es.synergies.storm_bounce_synergy.name && en.synergies.storm_bounce_synergy.name);
+  assert.ok(es.synergies.cluster_nova_synergy.name && en.synergies.cluster_nova_synergy.name);
+});
+
+test('Achievements system: persistence, record sync, corruption safety, and ES/EN parity', () => {
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => mem.get(k) ?? null,
+    key: (i: number) => Array.from(mem.keys())[i] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+
+  assert.equal(loadUnlockedAchievements(mockStorage).size, 0);
+  mockStorage.setItem(ACHIEVEMENTS_STORAGE_KEY, 'not-json');
+  assert.equal(loadUnlockedAchievements(mockStorage).size, 0);
+
+  const first = unlockAchievement('first_synergy', mockStorage);
+  assert.equal(first.isNew, true);
+  assert.equal(unlockAchievement('first_synergy', mockStorage).isNew, false);
+
+  const synced = syncAchievementsFromRecords(
+    {
+      bestFloor: 5,
+      bestRoomsCleared: 14,
+      bestEnemiesDefeated: 120,
+      victories: 1,
+      completed: true,
+      completedFloors: 5,
+    },
+    mockStorage
+  );
+  assert.ok(synced.has('first_blood'));
+  assert.ok(synced.has('floor_2') && synced.has('floor_5'));
+  assert.ok(synced.has('campaign_clear'));
+  assert.ok(synced.has('room_sweeper'));
+  assert.ok(synced.has('slayer_100'));
+  assert.ok(synced.has('first_synergy'));
+
+  const es = getStrings('es');
+  const en = getStrings('en');
+  assert.ok(es.title.achievements && en.title.achievements);
+  assert.ok(es.feedback.itemObtainedTitle && en.feedback.itemObtainedTitle);
+  assert.ok(es.feedback.continueBtn && en.feedback.continueBtn);
+  for (const id of ACHIEVEMENT_IDS) {
+    assert.ok(es.achievements.items[id].name && en.achievements.items[id].name);
+    assert.ok(es.achievements.items[id].desc && en.achievements.items[id].desc);
+  }
+});
+
+test('Audio overhaul & adaptive soundtrack: musicVolume persistence, 8 multi-section tracks, DOM-less SFX safety, and ES/EN parity', () => {
+  // 1) musicVolume default, legacy migration, clamping, reset
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => mem.get(k) ?? null,
+    key: (i: number) => Array.from(mem.keys())[i] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+
+  assert.equal(DEFAULT_SETTINGS.musicVolume, 0.55);
+  mockStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ masterVolume: 0.9 }));
+  assert.equal(loadSettings(mockStorage).musicVolume, 0.55, 'Legacy save defaults musicVolume to 0.55');
+  saveSettings({ ...DEFAULT_SETTINGS, musicVolume: 1.8 }, mockStorage);
+  assert.equal(loadSettings(mockStorage).musicVolume, 1);
+  assert.equal(resetSettings(mockStorage).musicVolume, 0.55);
+
+  // 2) Music track catalog & anti-repetition multi-section integrity
+  assert.equal(ALL_MUSIC_TRACK_IDS.length, 8);
+  for (const id of ALL_MUSIC_TRACK_IDS) {
+    const meta = getMusicTrackMeta(id);
+    assert.ok(meta.bpm >= 80 && meta.bpm <= 160, `${id} BPM out of range: ${meta.bpm}`);
+    assert.equal(meta.sectionCount, 4, `${id} must define 4 distinct sections`);
+  }
+  assert.equal(midiToHz(69), 440);
+  assert.equal(midiToHz(Number.NaN), 440);
+  assert.equal(selectTrackForContext('title', 1, false, 0), 'title');
+  assert.equal(selectTrackForContext('playing', 1, false, 0), 'crypt_a');
+  assert.equal(selectTrackForContext('playing', 1, false, 1), 'crypt_b');
+  assert.equal(selectTrackForContext('playing', 2, false, 0), 'reactor');
+  assert.equal(selectTrackForContext('playing', 3, false, 0), 'void');
+  assert.equal(selectTrackForContext('playing', 4, false, 0), 'foundry');
+  assert.equal(selectTrackForContext('playing', 5, false, 0), 'cryo');
+  assert.equal(selectTrackForContext('playing', 3, true, 0), 'boss');
+  assert.equal(selectTrackForContext('gameover', 1, false, 0), null);
+  assert.equal(selectTrackForContext('victory', 5, false, 0), null);
+
+  // 3) ProceduralAudio music channel separation + all new Foley/SFX methods safe without DOM
+  const audio = new ProceduralAudio();
+  audio.setMuted(false);
+  audio.setVolumes(0.8, 0.5, 0.4, 0.25);
+  assert.ok(Math.abs(audio.getEffectiveMusicGain() - 0.2) < 1e-6);
+  audio.setMusicTrack('title');
+  assert.equal(audio.getCurrentMusicTrack(), 'title');
+  audio.setMusicDucked(true);
+  audio.playShoot(false, 'prism');
+  audio.playShoot(true, 'plasma');
+  audio.playShoot(false, 'storm');
+  audio.playShoot(false, 'cryo');
+  audio.playShoot(false, 'cluster');
+  audio.playShoot(false, 'empowered');
+  audio.playShellCasing();
+  audio.playDryFire();
+  audio.playHitmarker('normal');
+  audio.playHitmarker('crit');
+  audio.playHitmarker('shield');
+  audio.playHitmarker('kill');
+  audio.playHitmarker('invuln');
+  audio.playChainLightning();
+  audio.playCryoHit();
+  audio.playFootstep();
+  audio.playSiphonShield();
+  audio.playHeartPickup();
+  audio.playRoomCleared();
+  audio.playBossIntro();
+  audio.playFloorAdvance();
+  audio.playAchievementUnlock();
+  audio.playItemReveal();
+  audio.playGameStart();
+  audio.playPauseToggle(true);
+  audio.playPauseToggle(false);
+  audio.playGameOver();
+  audio.playVictoryFanfare();
+  audio.playEnemyTelegraph('mystic');
+  audio.playEnemyTelegraph('mortar');
+  audio.playEnemyTelegraph('blink');
+  audio.dispose();
+
+  // 4) ES/EN parity for Music Volume label & Settings tabs + 7/4 meter metadata
+  const esSettings = getStrings('es').settings;
+  const enSettings = getStrings('en').settings;
+  assert.ok(esSettings.musicVolume && enSettings.musicVolume);
+  assert.notEqual(esSettings.musicVolume, enSettings.musicVolume);
+  assert.equal(getMusicTrackMeta('title').stepsPerBar, 14, 'Title track uses hypnotic 7/4 meter');
+  assert.equal(getMusicTrackMeta('boss').stepsPerBar, 14, 'Boss track uses urgent 7/4 meter');
+  assert.equal(getMusicTrackMeta('crypt_b').stepsPerBar, 16, 'Alternate crypt track uses swung 4/4');
+  for (const key of ['audio', 'display', 'gameplay', 'minimap', 'controls', 'updates'] as const) {
+    assert.ok(esSettings.tabs[key] && enSettings.tabs[key]);
+  }
+  const tabbedHtml = renderToStaticMarkup(
+    createElement(SettingsModal, {
+      open: true,
+      settings: DEFAULT_SETTINGS,
+      appVersion: '2.1.0',
+      onUpdate: () => {},
+      onReset: () => {},
+      onClose: () => {},
+      onPlayHover: () => {},
+      onPlayClick: () => {},
+      onPlaySample: () => {},
+    })
+  );
+  assert.match(tabbedHtml, /data-testid="settings-tabs"/);
+  assert.match(tabbedHtml, /data-settings-tab="audio"/);
+  assert.match(tabbedHtml, /data-settings-tab="display"/);
+  assert.match(tabbedHtml, /data-settings-tab="controls"/);
+});
+
+test('Castle interiors, loot chests, epic combat music intensity, and expanded HUD/minimap', () => {
+  // 1) All 5 new castle interior destructibles break cleanly & chests yield loot
+  const castleKinds: Array<Obstacle['kind']> = ['bookshelf', 'table', 'bench', 'brazier', 'chest'];
+  for (const kind of castleKinds) {
+    const h = createCombatHarness();
+    h.room.obstacles = [createTestObstacle(`castle-${kind}`, kind, 400, 300, 48, 36, 10)];
+    h.player.x = 300;
+    h.player.y = 318;
+    h.player.aimAngle = 0;
+    h.player.stats.projectileDamage = 40;
+    firePlayerWeapon(h.ctx);
+    for (let step = 0; step < 12; step++) {
+      updateProjectiles(h.ctx, 0.04);
+    }
+    assert.equal(h.room.obstacles.length, 0, `${kind} must break cleanly via projectiles`);
+    if (kind === 'chest') {
+      assert.ok(h.room.pickups.length >= 3, 'Loot chest must burst multiple pickups');
+    }
+  }
+
+  // 2) Generated Floor 1 start & combat rooms contain castle furniture without breaking invariants
+  const f1 = generateDungeonFloor(4242, 1);
+  const startRoom = f1.rooms.get(f1.startKey)!;
+  assert.ok(startRoom.obstacles.some((o) => o.kind === 'bookshelf' || o.kind === 'brazier'));
+  assert.ok(isRoomNavigable(startRoom));
+
+  let sawCastleCombatProp = false;
+  for (const room of f1.rooms.values()) {
+    if (room.type === 'combat' && room.obstacles.some((o) =>
+      o.kind === 'bookshelf' || o.kind === 'table' || o.kind === 'bench' || o.kind === 'brazier' || o.kind === 'chest'
+    )) {
+      sawCastleCombatProp = true;
+    }
+  }
+  assert.equal(sawCastleCombatProp, true, 'Combat rooms should spawn castle interior props');
+
+  // 3) Audio combat intensity + castle prop Foley safe without DOM
+  const audio = new ProceduralAudio();
+  audio.setCombatIntensity(true);
+  audio.setCombatIntensity(false);
+  audio.playChestOpen();
+  audio.playPropBreak('bookshelf');
+  audio.playPropBreak('table');
+  audio.playPropBreak('bench');
+  audio.playPropBreak('brazier');
+  audio.playPropBreak('chest');
+  audio.dispose();
+});
+
+test('explosions system caps active effects, cleans up expired entries, and peaks light during burst', () => {
+  const nanExp = createExplosion(Number.NaN, Number.POSITIVE_INFINITY, Number.NaN, 'fire', 0.1);
+  assert.equal(Number.isFinite(nanExp.x), true);
+  assert.equal(Number.isFinite(nanExp.y), true);
+  assert.ok(nanExp.radius >= 24 && nanExp.duration >= 0.28);
+
+  const list: ReturnType<typeof createExplosion>[] = [];
+  for (let i = 0; i < MAX_ACTIVE_EXPLOSIONS + 6; i++) {
+    pushExplosion(list, createExplosion(i * 10, 100, 96, i % 2 === 0 ? 'fire' : 'boss', 0.6));
+  }
+  assert.equal(list.length, MAX_ACTIVE_EXPLOSIONS);
+
+  const sample = createExplosion(200, 200, 110, 'fire', 0.7);
+  sample.age = 0.4; // mid-burst peak
+  const peakMeta = getExplosionLightMeta(sample);
+  assert.ok(peakMeta.intensity >= 0.8);
+  assert.ok(peakMeta.flash > 0);
+
+  updateExplosions(list, 0.3);
+  assert.equal(list.length, MAX_ACTIVE_EXPLOSIONS);
+  updateExplosions(list, 0.4);
+  assert.equal(list.length, 0);
+});
+
+test('five distinct weapons support scaling, upgrades, rolling without duplicates, and safe audio', () => {
+  assert.equal(LOOTABLE_WEAPON_IDS.length, 4);
+  const pulse = createWeaponInstance('pulse');
+  assert.equal(pulse.level, 1);
+  assert.equal(pulse.maxAmmo, null);
+  assert.equal(getWeaponUpgradeCost(1), 12);
+  assert.equal(getWeaponUpgradeCost(2), 20);
+  assert.equal(getWeaponUpgradeCost(3), 30);
+  assert.equal(getWeaponUpgradeCost(MAX_WEAPON_LEVEL), null);
+
+  const shotgunL1 = getWeaponScaledStats(WEAPON_CATALOG.shotgun, 1);
+  const shotgunL4 = getWeaponScaledStats(WEAPON_CATALOG.shotgun, 4);
+  assert.ok(shotgunL4.damage > shotgunL1.damage);
+  assert.ok(shotgunL4.pellets > shotgunL1.pellets);
+
+  const railL1 = getWeaponScaledStats(WEAPON_CATALOG.rail, 1);
+  const railL3 = getWeaponScaledStats(WEAPON_CATALOG.rail, 3);
+  assert.ok(railL3.pierceBonus > railL1.pierceBonus);
+
+  const smgL1 = getWeaponScaledStats(WEAPON_CATALOG.smg, 1);
+  const smgL3 = getWeaponScaledStats(WEAPON_CATALOG.smg, 3);
+  assert.ok(smgL3.spread < smgL1.spread);
+
+  const infernoL1 = getWeaponScaledStats(WEAPON_CATALOG.plasma_blaster, 1);
+  const infernoL3 = getWeaponScaledStats(WEAPON_CATALOG.plasma_blaster, 3);
+  assert.ok(infernoL3.explosiveRadius > infernoL1.explosiveRadius);
+
+  const picked = rollLootableWeaponId(['pulse', 'smg', 'shotgun'], () => 0.1);
+  assert.ok(picked === 'rail' || picked === 'plasma_blaster');
+  assert.equal(rollLootableWeaponId(['pulse', ...LOOTABLE_WEAPON_IDS]), null);
+
+  const audio = new ProceduralAudio();
+  audio.playWeaponShoot('pulse');
+  audio.playWeaponShoot('smg');
+  audio.playWeaponShoot('shotgun');
+  audio.playWeaponShoot('rail');
+  audio.playWeaponShoot('plasma_blaster');
+  audio.playWeaponPickup();
+  audio.playWeaponUpgrade();
+  audio.playExplosion(true);
+  audio.playExplosion(false);
+  audio.dispose();
+});
+
+test('cosmetics store sanitizes corruption, defaults perks to 0, and buys/equips skins atomically', () => {
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const map = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (k: string) => map.get(k) ?? null,
+    key: (i: number) => Array.from(map.keys())[i] ?? null,
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+  };
+  (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+
+  try {
+    // Default perks MUST all be 0 so Floor 1 protection stays untouched
+    const def = createDefaultCosmetics();
+    assert.equal(def.perkLevels.starter_shards, 0);
+    assert.equal(def.perkLevels.starter_heart, 0);
+    assert.equal(def.perkLevels.starter_shield, 0);
+    assert.equal(def.perkLevels.lucky_loot, 0);
+
+    // Corruption safety
+    map.set(COSMETICS_STORAGE_KEY, '{not-json');
+    assert.equal(loadCosmetics().coins, 0);
+    const sanitized = sanitizeCosmetics({
+      coins: -50,
+      ownedPlayerSkins: ['invalid_skin', 'crimson_knight'],
+      equippedPlayerSkin: 'golden_ace',
+      perkLevels: { starter_heart: 99, lucky_loot: -4 },
+    });
+    assert.equal(sanitized.coins, 0);
+    assert.equal(sanitized.equippedPlayerSkin, 'classic');
+    assert.equal(sanitized.perkLevels.starter_heart, 3);
+    assert.equal(sanitized.perkLevels.lucky_loot, 0);
+
+    // Purchasing rejects insufficient funds
+    assert.equal(buyOrEquipPlayerSkin(PLAYER_SKINS[1].id).ok, false);
+    assert.equal(buyOrEquipMonsterSkin(MONSTER_SKINS[1].id).ok, false);
+
+    // Coins + perk multiplier + atomic purchase/equip
+    saveCosmetics({ ...createDefaultCosmetics(), coins: 200 });
+    const perkBuy = buyMetaPerk('lucky_loot');
+    assert.equal(perkBuy.ok, true);
+    assert.equal(perkBuy.data.perkLevels.lucky_loot, 1);
+
+    const beforeCoins = loadCosmetics().coins;
+    const afterAward = awardMetaCoins(20);
+    assert.equal(afterAward.coins, beforeCoins + 23); // 20 * 1.15 = 23
+
+    const skinBuy = buyOrEquipPlayerSkin('crimson_knight');
+    assert.equal(skinBuy.ok, true);
+    assert.equal(skinBuy.data.equippedPlayerSkin, 'crimson_knight');
+    assert.equal(skinBuy.data.ownedPlayerSkins.includes('crimson_knight'), true);
+
+    const monBuy = buyOrEquipMonsterSkin('toxic_neon');
+    assert.equal(monBuy.ok, true);
+    assert.equal(monBuy.data.equippedMonsterSkin, 'toxic_neon');
+  } finally {
+    if (prevStorage) {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    } else {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  }
+});
+
 
 

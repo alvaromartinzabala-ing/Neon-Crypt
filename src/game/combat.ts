@@ -43,7 +43,8 @@ import {
   WeaponId,
   WORLD,
 } from './types';
-import { WEAPON_CATALOG } from './weapons';
+import { WEAPON_CATALOG, getWeaponScaledStats } from './weapons';
+import type { ExplosionVariant } from './explosions';
 
 
 export interface CombatContext {
@@ -87,6 +88,8 @@ export interface CombatContext {
   clearCombatZonesByKind?: (kind: CombatZoneKind) => void;
   nextZoneId?: () => string;
   upgradeStacks?: ReadonlyMap<UpgradeId, number>;
+  spawnExplosion?: (x: number, y: number, radius: number, variant?: ExplosionVariant, duration?: number) => void;
+  awardCoins?: (baseAmount: number) => void;
 }
 
 interface DirectionalArmorResult {
@@ -105,6 +108,7 @@ function resolveDirectionalArmor(
   const incomingAngle = Math.atan2(sourceY - e.y, sourceX - e.x);
   if (e.shieldArc > 0 && Math.abs(normalizeAngle(incomingAngle - e.aimAngle)) <= e.shieldArc) {
     const strings = getStrings(ctx.language ?? 'es');
+    ctx.audio.playHitmarker('shield');
     ctx.audio.playRicochet();
     ctx.particles.burst(sourceX, sourceY, '#38bdf8', 7, 60, 190, 2.5, 5, 0.14, 0.26, 'spark');
     ctx.spawnFloatingText(e.x, e.y - e.radius - 10, strings.feedback.blocked, '#38bdf8', 0.95);
@@ -353,6 +357,71 @@ export function destroyObstacle(
     return;
   }
 
+  if (o.kind === 'chest') {
+    spawnDebrisDecals(ctx, ox, oy, '#92400e', 10);
+    ctx.particles.ring(ox, oy, '#fbbf24', 28, 0.5);
+    ctx.particles.burst(ox, oy, '#fde047', 22, 75, 250, 3.2, 6.5, 0.26, 0.58, 'diamond');
+    ctx.particles.burst(ox, oy, '#fb7185', 8, 50, 170, 2.5, 4.8, 0.2, 0.4, 'square');
+    ctx.audio.playPropBreak('chest');
+
+    const floorNum = ctx.floorNumber ?? 1;
+    const shardBurst = 3 + Math.floor(Math.random() * 2);
+    for (let s = 0; s < shardBurst; s++) {
+      ctx.spawnPickup('shard', ox, oy, 2, ctx.room.cleared);
+    }
+    const missingHp = ctx.player.stats.hp < ctx.player.stats.maxHp;
+    const roll = Math.random();
+    if (roll < 0.26) {
+      ctx.spawnPickup(
+        'relic',
+        ox,
+        oy,
+        1,
+        false,
+        rollOffhandRelicId(ctx.player.offhandRelic ?? undefined, Math.random, floorNum)
+      );
+    } else if (missingHp && roll < 0.72) {
+      ctx.spawnPickup('half_heart', ox, oy, 1, false);
+    } else {
+      ctx.spawnPickup('shard', ox, oy, 3, ctx.room.cleared);
+    }
+    ctx.spawnFloatingText(ox, oy - 18, '+LOOT!', '#fde047', 1.12);
+    return;
+  }
+
+  if (o.kind === 'bookshelf') {
+    spawnDebrisDecals(ctx, ox, oy, '#78350f', 9);
+    // Fluttering cream parchment pages + dark oak splinters
+    ctx.particles.burst(ox, oy, '#f5eedc', 12, 45, 165, 2.5, 5, 0.28, 0.55, 'square');
+    ctx.particles.burst(ox, oy, '#92400e', 10, 65, 210, 3, 6, 0.2, 0.44, 'square');
+    ctx.audio.playPropBreak('bookshelf');
+    const roll = Math.random();
+    if (roll < 0.55) {
+      ctx.spawnPickup('shard', ox, oy, 2, ctx.room.cleared);
+    } else if (roll < 0.68 && ctx.player.stats.hp < ctx.player.stats.maxHp) {
+      ctx.spawnPickup('half_heart', ox, oy, 1, false);
+    }
+    return;
+  }
+
+  if (o.kind === 'table' || o.kind === 'bench') {
+    spawnDebrisDecals(ctx, ox, oy, '#6b3e26', 8);
+    ctx.particles.burst(ox, oy, '#b45309', 14, 60, 210, 3, 5.5, 0.2, 0.42, 'square');
+    ctx.audio.playPropBreak(o.kind);
+    if (Math.random() < 0.48) {
+      ctx.spawnPickup('shard', ox, oy, 2, ctx.room.cleared);
+    }
+    return;
+  }
+
+  if (o.kind === 'brazier') {
+    spawnDebrisDecals(ctx, ox, oy, '#1e293b', 7);
+    ctx.particles.ring(ox, oy, '#fb923c', 22, 0.35);
+    ctx.particles.burst(ox, oy, '#fbbf24', 16, 70, 240, 2.5, 5.5, 0.18, 0.46, 'diamond');
+    ctx.audio.playPropBreak('brazier');
+    return;
+  }
+
   ctx.particles.burst(ox, oy, '#94a3b8', 12, 60, 200, 3, 6, 0.2, 0.42, 'square');
 }
 
@@ -360,7 +429,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   const { player: p } = ctx;
   const stats = p.stats;
   const strings = getStrings(ctx.language ?? 'es');
-  const activeWeapon = p.weapons[0];
+  const activeWeapon = p.weapons[p.activeWeaponIndex] ?? p.weapons[0];
   if (!activeWeapon) return;
 
   if (activeWeapon.magAmmo <= 0) {
@@ -369,6 +438,7 @@ export function firePlayerWeapon(ctx: CombatContext): void {
       ctx.emitHud();
       return;
     } else {
+      ctx.audio.playDryFire();
       ctx.audio.playReloadJam?.();
       p.fireCooldown = Math.max(p.fireCooldown, 0.28);
       ctx.spawnFloatingText(p.x, p.y - 16, strings.feedback.pressReload, '#fbbf24', 0.95);
@@ -379,13 +449,15 @@ export function firePlayerWeapon(ctx: CombatContext): void {
 
   activeWeapon.magAmmo -= 1;
 
-  const def = WEAPON_CATALOG.pulse;
+  const def = WEAPON_CATALOG[activeWeapon.id];
+  const scaled = getWeaponScaledStats(def, activeWeapon.level ?? 1);
   const empowered = activeWeapon.empoweredShots > 0;
   const dmgMult = empowered ? 1.45 : 1;
   if (empowered) {
     activeWeapon.empoweredShots -= 1;
   }
 
+  const isPulse = activeWeapon.id === 'pulse';
   const damageScale = stats.projectileDamage / 16;
   const bonusProjectiles = consumeFractionalBonus(
     p,
@@ -402,8 +474,10 @@ export function firePlayerWeapon(ctx: CombatContext): void {
     stats.extraRicochetChance,
     'fractionalRicochetCarry'
   );
-  const effProjectileCount = Math.min(7, stats.projectileCount + bonusProjectiles);
-  const effPierceCount = Math.min(6, stats.pierceCount + bonusPierce);
+  const effProjectileCount = isPulse
+    ? Math.min(7, stats.projectileCount + bonusProjectiles)
+    : Math.min(10, scaled.pellets + Math.max(0, stats.projectileCount - 1) + bonusProjectiles);
+  const effPierceCount = Math.min(8, stats.pierceCount + bonusPierce + scaled.pierceBonus);
   const effRicochetBounces = Math.min(8, stats.ricochetBounces + bonusRicochet);
   const stacks = ctx.upgradeStacks;
   const isPrismSynergy = stacks
@@ -412,9 +486,19 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   const isPlasmaSynergy = stacks
     ? (stacks.get('multishot') ?? 0) > 0 && (stacks.get('heavy') ?? 0) > 0
     : effProjectileCount >= 2 && stats.projectileRadius >= 7;
+  const isStormSynergy = stacks
+    ? (stacks.get('ricochet') ?? 0) > 0 && (stacks.get('chain_lightning') ?? 0) > 0
+    : effRicochetBounces > 0 && (stats.chainLightningLevel ?? 0) > 0;
+  const isClusterSynergy = stacks
+    ? (stacks.get('multishot') ?? 0) > 0 && (stacks.get('explosive_rounds') ?? 0) > 0
+    : effProjectileCount >= 2 && (stats.explosiveLevel ?? 0) > 0;
   const prismDmgMult = isPrismSynergy ? 1.15 : 1;
-  const projectileSpeed = stats.projectileSpeed * (isPrismSynergy ? 1.25 : 1);
-  const baseDamage = Math.round(def.damage * damageScale * dmgMult * prismDmgMult);
+  const baseSpeed = isPulse ? stats.projectileSpeed : scaled.projectileSpeed * (stats.projectileSpeed / 640);
+  const projectileSpeed = baseSpeed * (isPrismSynergy ? 1.25 : 1);
+  const baseDamage = Math.round(scaled.damage * damageScale * dmgMult * prismDmgMult);
+  const projRadius = isPulse
+    ? stats.projectileRadius
+    : Math.max(scaled.projectileRadius, stats.projectileRadius - 1);
   const explosiveLevel = stats.explosiveLevel ?? 0;
   const chainLightningLevel = stats.chainLightningLevel ?? 0;
   const cryoLevel = stats.cryoLevel ?? 0;
@@ -424,26 +508,35 @@ export function firePlayerWeapon(ctx: CombatContext): void {
   ejectShellCasing(ctx, p);
 
   {
-    p.fireCooldown = 1 / stats.fireRate;
-    p.recoilOffset = 5.5;
+    const baseCooldown = isPulse ? 1 / stats.fireRate : scaled.cooldown * (5.26 / Math.max(1, stats.fireRate));
+    p.fireCooldown = Math.max(0.055, baseCooldown);
+    p.recoilOffset = activeWeapon.id === 'shotgun' || activeWeapon.id === 'plasma_blaster' ? 8.5 : activeWeapon.id === 'rail' ? 7.5 : 5.5;
 
     const count = effProjectileCount;
-    const totalSpread = count > 1 ? Math.min(0.68, (count - 1) * 0.14) : 0;
+    const totalSpread =
+      activeWeapon.id === 'shotgun'
+        ? Math.max(scaled.spread, count > 1 ? Math.min(0.75, (count - 1) * 0.1) : 0)
+        : count > 1
+          ? Math.min(0.68, (count - 1) * 0.14)
+          : 0;
     const bulletColor = empowered
       ? '#fde047'
-      : isPrismSynergy
-        ? '#67e8f9'
-        : stats.homingStrength > 0
-          ? '#f472b6'
-          : effPierceCount > 0
-            ? '#c084fc'
-            : effRicochetBounces > 0
-              ? '#2dd4bf'
-              : COLORS.PLAYER_BULLET;
+      : !isPulse
+        ? def.bulletColor
+        : isPrismSynergy
+          ? '#67e8f9'
+          : stats.homingStrength > 0
+            ? '#f472b6'
+            : effPierceCount > 0
+              ? '#c084fc'
+              : effRicochetBounces > 0
+                ? '#2dd4bf'
+                : COLORS.PLAYER_BULLET;
 
     for (let i = 0; i < count; i++) {
       const ratio = count === 1 ? 0 : i / (count - 1) - 0.5;
-      const angle = p.aimAngle + ratio * totalSpread + (Math.random() - 0.5) * 0.02;
+      const jitter = (Math.random() - 0.5) * (activeWeapon.id === 'smg' ? scaled.spread : 0.025);
+      const angle = p.aimAngle + ratio * totalSpread + jitter;
       const muzzleDist = p.radius + 11;
       const sx = p.x + Math.cos(angle) * muzzleDist;
       const sy = p.y + Math.sin(angle) * muzzleDist;
@@ -455,30 +548,76 @@ export function firePlayerWeapon(ctx: CombatContext): void {
         y: sy,
         vx: Math.cos(angle) * projectileSpeed,
         vy: Math.sin(angle) * projectileSpeed,
-        radius: stats.projectileRadius,
+        radius: projRadius,
         damage: baseDamage,
         color: bulletColor,
         bouncesLeft: effRicochetBounces,
         pierceLeft: effPierceCount,
         homingStrength: stats.homingStrength,
-        knockbackForce: isPlasmaSynergy ? 290 : undefined,
+        knockbackForce: activeWeapon.id === 'shotgun' ? 240 : isPlasmaSynergy ? 290 : undefined,
+        explosiveRadius: scaled.explosiveRadius > 0 ? scaled.explosiveRadius : undefined,
         empowered: empowered || undefined,
         isPrismSynergy: isPrismSynergy || undefined,
-        isPlasmaSynergy: isPlasmaSynergy || undefined,
+        isPlasmaSynergy: isPlasmaSynergy || activeWeapon.id === 'plasma_blaster' || undefined,
+        isStormSynergy: isStormSynergy || undefined,
+        isClusterSynergy: isClusterSynergy || undefined,
         explosiveLevel: explosiveLevel > 0 ? explosiveLevel : undefined,
         chainLightningLevel: chainLightningLevel > 0 ? chainLightningLevel : undefined,
         cryoLevel: cryoLevel > 0 ? cryoLevel : undefined,
         hitIds: effPierceCount > 0 ? new Set<number>() : null,
-        life: 1.9,
-        maxLife: 1.9,
+        life: activeWeapon.id === 'shotgun' ? 0.62 : 1.9,
+        maxLife: activeWeapon.id === 'shotgun' ? 0.62 : 1.9,
         trailX: sx,
         trailY: sy,
       });
     }
 
-    const isHeavy = stats.projectileRadius >= 7;
-    ctx.audio.playShoot(isHeavy);
-    ctx.addTrauma(isHeavy ? 0.15 : 0.08, -dirX, -dirY);
+    if (activeWeapon.id === 'rail') {
+      ctx.beams.push({
+        x1: p.x + dirX * (p.radius + 12),
+        y1: p.y + dirY * (p.radius + 12),
+        x2: p.x + dirX * 260,
+        y2: p.y + dirY * 260,
+        color: '#e879f9',
+        life: 0.14,
+        maxLife: 0.14,
+        width: 4,
+      });
+    }
+
+    const isHeavy = stats.projectileRadius >= 7 || activeWeapon.id === 'shotgun' || activeWeapon.id === 'plasma_blaster';
+    const shotKind = isPrismSynergy
+      ? 'prism'
+      : isPlasmaSynergy
+        ? 'plasma'
+        : isStormSynergy
+          ? 'storm'
+          : isClusterSynergy
+            ? 'cluster'
+            : empowered
+              ? 'empowered'
+              : cryoLevel > 0
+                ? 'cryo'
+                : isHeavy
+                  ? 'heavy'
+                  : 'standard';
+    if (typeof ctx.audio.playWeaponShoot === 'function') {
+      ctx.audio.playWeaponShoot(activeWeapon.id, isHeavy, shotKind);
+    } else {
+      ctx.audio.playShoot(isHeavy, shotKind);
+    }
+    ctx.audio.playShellCasing();
+    ctx.addTrauma(
+      activeWeapon.id === 'shotgun' || activeWeapon.id === 'plasma_blaster'
+        ? 0.24
+        : activeWeapon.id === 'rail'
+          ? 0.22
+          : isHeavy
+            ? 0.15
+            : 0.08,
+      -dirX,
+      -dirY
+    );
     ctx.particles.burst(
       p.x + dirX * (p.radius + 12),
       p.y + dirY * (p.radius + 12),
@@ -511,7 +650,9 @@ export function detonateExplosion(
   damage: number,
   fromBarrel: boolean
 ): void {
-  ctx.audio.playExplosion();
+  const isHeavy = fromBarrel || radius >= 95;
+  ctx.audio.playExplosion(isHeavy);
+  ctx.spawnExplosion?.(x, y, Math.max(68, radius * 0.92), fromBarrel ? 'fire' : 'plasma', isHeavy ? 0.72 : 0.6);
 
   spawnRoomDecal(ctx.room, {
     kind: 'scorch',
@@ -592,7 +733,7 @@ export function damageEnemy(
   if (e.kind === 'boss' && (e.bossInvulnTimer ?? 0) > 0) {
     if (e.hitFlash <= 0) {
       e.hitFlash = 0.04;
-      ctx.audio.playRicochet();
+      ctx.audio.playHitmarker('invuln');
       const strings = getStrings(ctx.language ?? 'es');
       ctx.spawnFloatingText(e.x, e.y - e.radius - 8, strings.feedback.invulnerable, '#67e8f9', 0.85);
     }
@@ -630,8 +771,10 @@ export function damageEnemy(
 
   if (e.hp <= 0) {
     handleEnemyKilled(ctx, e, dirX, dirY);
+  } else if (colorOverride === '#34d399' || dealt >= 28) {
+    ctx.audio.playHitmarker('crit');
   } else {
-    ctx.audio.playEnemyHit(false);
+    ctx.audio.playHitmarker('normal');
   }
 }
 
@@ -657,7 +800,7 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
           '#34d399',
           0.95
         );
-        ctx.audio.playShardPickup();
+        ctx.audio.playSiphonShield();
         ctx.emitHud();
       }
     } else {
@@ -817,6 +960,10 @@ function handleEnemyKilled(ctx: CombatContext, e: EnemyEntity, dirX: number, dir
     ctx.addHitstop(0.045);
     ctx.addTrauma(0.85);
     ctx.audio.playBossDeath();
+    ctx.awardCoins?.(25);
+    ctx.spawnExplosion?.(e.x, e.y, 138, 'boss', 0.95);
+    ctx.spawnExplosion?.(e.x - 38, e.y - 22, 92, 'fire', 0.74);
+    ctx.spawnExplosion?.(e.x + 36, e.y + 20, 96, 'boss', 0.84);
     ctx.particles.ring(e.x, e.y, COLORS.BOSS_ACCENT, 26, 0.65);
     ctx.particles.ring(e.x, e.y, COLORS.BOSS, 16, 0.5);
     ctx.particles.burst(e.x, e.y, COLORS.BOSS, 36, 100, 380, 4, 9, 0.35, 0.85, 'diamond');
@@ -1007,6 +1154,10 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
         b.vx = refl.x;
         b.vy = refl.y;
         b.bouncesLeft--;
+        if (b.isStormSynergy) {
+          b.bounceBonus = (b.bounceBonus ?? 0) + 1;
+          b.color = '#fef08a';
+        }
         ctx.audio.playRicochet();
         ctx.particles.burst(b.x, b.y, b.color, 4, 40, 120, 2, 3.5, 0.12, 0.22, 'spark');
       } else {
@@ -1062,6 +1213,10 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
     }
 
     if (bouncedWall) {
+      if (b.isStormSynergy) {
+        b.bounceBonus = (b.bounceBonus ?? 0) + 1;
+        b.color = '#fef08a';
+      }
       ctx.audio.playRicochet();
       ctx.particles.burst(b.x, b.y, b.color, 4, 40, 120, 2, 4, 0.12, 0.22, 'spark');
     } else if (hitWall) {
@@ -1149,15 +1304,17 @@ export function updateProjectiles(ctx: CombatContext, dt: number): void {
             armor.rearCritical ? '#34d399' : undefined
           );
 
-          if (b.explosiveLevel && b.explosiveLevel > 0) {
-            triggerExplosiveRoundSplash(ctx, e, armor.damage, b.explosiveLevel);
+          if (b.explosiveLevel && b.explosiveLevel > 0 && !b.clusterShard) {
+            triggerExplosiveRoundSplash(ctx, e, armor.damage, b.explosiveLevel, Boolean(b.isClusterSynergy));
           }
 
           if (b.chainLightningLevel && b.chainLightningLevel > 0) {
-            triggerChainLightning(ctx, e, armor.damage, b.chainLightningLevel);
+            const stormBoost = b.isStormSynergy && (b.bounceBonus ?? 0) > 0;
+            triggerChainLightning(ctx, e, armor.damage, b.chainLightningLevel, stormBoost);
           }
 
           if (b.cryoLevel && b.cryoLevel > 0 && e.kind !== 'boss' && !e.dying) {
+            ctx.audio.playCryoHit();
             e.cryoSlowTimer = Math.min(
               3.5,
               Math.max(e.cryoSlowTimer ?? 0, 1.4 + (b.cryoLevel - 1) * 0.45)
@@ -1204,7 +1361,8 @@ function triggerExplosiveRoundSplash(
   ctx: CombatContext,
   primary: EnemyEntity,
   baseDamage: number,
-  level: number
+  level: number,
+  clusterNova = false
 ): void {
   const radius = 66 + (level - 1) * 14;
   const splashDmg = Math.max(2, Math.round(baseDamage * (0.3 + (level - 1) * 0.08)));
@@ -1219,17 +1377,53 @@ function triggerExplosiveRoundSplash(
       damageEnemy(ctx, other, splashDmg, Math.cos(ang), Math.sin(ang), 95, '#fb923c');
     }
   }
+  // Cluster Nova synergy: emit 2 non-recursive miniature plasma shrapnel bolts
+  if (clusterNova) {
+    const baseAng = Math.random() * Math.PI;
+    const shardDmg = Math.max(3, Math.round(baseDamage * 0.42));
+    for (let s = 0; s < 2; s++) {
+      const ang = baseAng + s * Math.PI;
+      ctx.projectiles.push({
+        id: ctx.nextId(),
+        fromPlayer: true,
+        x: primary.x + Math.cos(ang) * (primary.radius + 6),
+        y: primary.y + Math.sin(ang) * (primary.radius + 6),
+        vx: Math.cos(ang) * 440,
+        vy: Math.sin(ang) * 440,
+        radius: 4.5,
+        damage: shardDmg,
+        color: '#f43f5e',
+        bouncesLeft: 1,
+        pierceLeft: 0,
+        homingStrength: 0,
+        clusterShard: true,
+        hitIds: null,
+        life: 0.55,
+        maxLife: 0.55,
+        trailX: primary.x,
+        trailY: primary.y,
+      });
+    }
+  }
 }
 
 function triggerChainLightning(
   ctx: CombatContext,
   source: EnemyEntity,
   baseDamage: number,
-  level: number
+  level: number,
+  stormSupercharged = false
 ): void {
-  const maxJumps = level >= 2 ? 2 : 1;
-  const jumpRange = 175;
-  const arcDamage = Math.max(2, Math.round(baseDamage * (0.45 + Math.min(3, level - 1) * 0.08)));
+  const maxJumps = (level >= 2 ? 2 : 1) + (stormSupercharged ? 1 : 0);
+  const jumpRange = stormSupercharged ? 220 : 175;
+  const arcDamage = Math.max(
+    2,
+    Math.round(
+      baseDamage *
+        (0.45 + Math.min(3, level - 1) * 0.08) *
+        (stormSupercharged ? 1.25 : 1)
+    )
+  );
   const visited = new Set<number>([source.id]);
   let originX = source.x;
   let originY = source.y;
@@ -1281,6 +1475,7 @@ function triggerChainLightning(
         width: 2.6,
       });
       ctx.particles.burst(bestEnemy.x, bestEnemy.y, '#22d3ee', 5, 40, 140, 2, 3.8, 0.1, 0.2, 'spark');
+      ctx.audio.playChainLightning();
       damageEnemy(ctx, bestEnemy, arcDamage, Math.cos(ang), Math.sin(ang), 65, '#22d3ee');
       originX = bestEnemy.x;
       originY = bestEnemy.y;

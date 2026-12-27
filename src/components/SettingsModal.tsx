@@ -43,6 +43,8 @@ interface SettingsModalProps {
   onPlaySample: () => void;
 }
 
+type SettingsTab = 'audio' | 'display' | 'gameplay' | 'minimap' | 'controls' | 'updates';
+
 export function SettingsModal({
   open,
   settings,
@@ -59,6 +61,7 @@ export function SettingsModal({
   onPlayClick,
   onPlaySample,
 }: SettingsModalProps) {
+  const [activeTab, setActiveTab] = React.useState<SettingsTab>('audio');
   const [listeningAction, setListeningAction] = React.useState<KeyAction | null>(null);
   const [bindNotice, setBindNotice] = React.useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   const [confirmInstall, setConfirmInstall] = React.useState(false);
@@ -168,6 +171,10 @@ export function SettingsModal({
     onUpdate({ uiVolume: val });
   };
 
+  const handleMusicVolumeChange = (val: number) => {
+    onUpdate({ musicVolume: val });
+  };
+
   const renderReticleSvg = (shape: ReticleShape, colorHex: string) => {
     switch (shape) {
       case 'crosshair':
@@ -195,18 +202,18 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-      <div className="cyber-panel w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] flex flex-col rounded-lg overflow-hidden border border-sky-500/30 text-slate-100 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 retro-modal-backdrop">
+      <div className="cyber-panel w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] flex flex-col rounded-md overflow-hidden text-[#f5eedc]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-sky-500/20 bg-slate-950/60">
+        <div className="retro-header-bar flex items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse" />
-            <h2 className="text-xl font-bold tracking-wider font-display uppercase text-sky-400">
+            <span className="w-2.5 h-2.5 bg-[#f43f5e] border border-[#0a0514]" aria-hidden="true" />
+            <h2 className="text-2xl font-bold tracking-wider uppercase text-[#f5eedc] hud-text-shadow">
               {t.title}
             </h2>
             <span
               data-testid="settings-version-badge"
-              className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700/70 font-mono text-[11px] font-bold text-cyan-300"
+              className="retro-badge px-2 py-0.5 rounded bg-[#0e091a] border-[#635584] text-[11px] font-bold text-[#fde68a]"
             >
               {resolvedVersion}
             </span>
@@ -218,7 +225,7 @@ export function SettingsModal({
               onPlayClick();
               onClose();
             }}
-            className="p-1.5 rounded-md text-slate-400 hover:text-sky-300 hover:bg-sky-500/10 transition-colors"
+            className="retro-btn retro-btn-stone w-9 h-9 rounded flex items-center justify-center cursor-pointer"
             title={t.close}
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
@@ -227,11 +234,58 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto touch-pan-y px-6 py-5 space-y-6 custom-scrollbar">
+        {/* Retro Section Tabs Bar */}
+        <div
+          role="tablist"
+          data-testid="settings-tabs"
+          className="flex flex-wrap gap-1.5 px-6 py-2.5 bg-[#120b1f] border-b-2 border-[#3a2f52]"
+        >
+          {(
+            [
+              { id: 'audio' as SettingsTab, label: t.tabs.audio },
+              { id: 'display' as SettingsTab, label: t.tabs.display },
+              { id: 'gameplay' as SettingsTab, label: t.tabs.gameplay },
+              { id: 'minimap' as SettingsTab, label: t.tabs.minimap },
+              { id: 'controls' as SettingsTab, label: t.tabs.controls },
+              ...(showDesktopUpdater
+                ? [{ id: 'updates' as SettingsTab, label: t.tabs.updates }]
+                : []),
+            ]
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-settings-tab={tab.id}
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  setListeningAction(null);
+                  setActiveTab(tab.id);
+                }}
+                className={`retro-btn px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider cursor-pointer ${
+                  active
+                    ? 'retro-btn-primary'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
+                }`}
+              >
+                {active ? `► ${tab.label}` : tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Scrollable Content (one clean section at a time) */}
+        <div className="flex-1 overflow-y-auto touch-pan-y px-6 py-5 space-y-5 custom-scrollbar min-h-[280px]">
+          {/* Language + Audio Section */}
+          {activeTab === 'audio' && (
+          <div className="space-y-5">
           {/* Language Section */}
           <div className="space-y-3">
-            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+            <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
               {t.language}
             </div>
             <div className="flex gap-2">
@@ -244,8 +298,8 @@ export function SettingsModal({
                 }}
                 className={`flex-1 py-2 px-4 rounded font-medium text-sm transition-all border ${
                   settings.language === 'es'
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {t.langEs}
@@ -259,8 +313,8 @@ export function SettingsModal({
                 }}
                 className={`flex-1 py-2 px-4 rounded font-medium text-sm transition-all border ${
                   settings.language === 'en'
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {t.langEn}
@@ -269,8 +323,8 @@ export function SettingsModal({
           </div>
 
           {/* Audio Section */}
-          <div className="space-y-4 pt-2 border-t border-slate-800/80">
-            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+          <div className="space-y-4 pt-2 border-t-2 border-[#3a2f52]">
+            <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
               {t.audioSection}
             </div>
             
@@ -329,6 +383,24 @@ export function SettingsModal({
               />
             </div>
 
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-300">{t.musicVolume}</span>
+                <span className="font-mono text-fuchsia-300">{Math.round(settings.musicVolume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                aria-label={t.musicVolume}
+                data-testid="music-volume-slider"
+                value={settings.musicVolume}
+                onChange={(e) => handleMusicVolumeChange(parseFloat(e.target.value))}
+                className="w-full accent-fuchsia-400 bg-slate-800 h-2 rounded cursor-pointer"
+              />
+            </div>
+
             <div className="flex items-center justify-between pt-1">
               <span className="text-sm text-slate-300">{t.muteAll}</span>
               <button
@@ -348,10 +420,14 @@ export function SettingsModal({
               </button>
             </div>
           </div>
+          </div>
+          )}
 
-          {/* Display Section */}
-          <div className="space-y-4 pt-2 border-t border-slate-800/80">
-            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+          {/* Display & Performance Section */}
+          {activeTab === 'display' && (
+          <div className="space-y-5">
+          <div className="space-y-4">
+            <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
               {t.displaySection}
             </div>
 
@@ -401,8 +477,8 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.fullscreen
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.fullscreen ? t.on : t.off}
@@ -428,8 +504,8 @@ export function SettingsModal({
           </div>
 
           {/* Performance & Particles Section */}
-          <div className="space-y-4 pt-2 border-t border-slate-800/80">
-            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+          <div className="space-y-4 pt-2 border-t-2 border-[#3a2f52]">
+            <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
               {t.performanceSection}
             </div>
             <div className="flex items-center justify-between">
@@ -446,8 +522,8 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.showFps
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.showFps ? t.on : t.off}
@@ -541,23 +617,50 @@ export function SettingsModal({
                         onPlayClick();
                         onUpdate({ visualQuality: item.id });
                       }}
-                      className={`py-2 px-3 rounded text-xs font-medium transition-all border ${
+                      className={`retro-btn py-2 px-3 rounded text-xs font-mono font-bold uppercase cursor-pointer ${
                         active
-                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                          : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                          ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb]'
+                          : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af]'
                       }`}
                     >
-                      {item.label}
+                      {active ? `► ${item.label}` : item.label}
                     </button>
                   );
                 })}
               </div>
             </div>
-          </div>
 
-          {/* Game Feel & Accessibility Section */}
-          <div className="space-y-4 pt-2 border-t border-slate-800/80">
-            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+            <div className="flex items-center justify-between gap-4 pt-1">
+              <div>
+                <div className="text-sm text-slate-300">{t.retroEffects}</div>
+                <div className="text-[11px] font-mono text-slate-500">{t.retroEffectsHint}</div>
+              </div>
+              <button
+                type="button"
+                data-testid="toggle-retro-effects"
+                onMouseEnter={onPlayHover}
+                onClick={() => {
+                  onPlayClick();
+                  onUpdate({ retroEffects: !settings.retroEffects });
+                }}
+                className={`retro-btn px-3.5 py-1.5 rounded text-xs font-mono font-bold uppercase cursor-pointer shrink-0 ${
+                  settings.retroEffects
+                    ? 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9]'
+                }`}
+              >
+                {settings.retroEffects ? t.on : t.off}
+              </button>
+            </div>
+          </div>
+          </div>
+          )}
+
+          {/* Game Feel & Reticle Section */}
+          {activeTab === 'gameplay' && (
+          <div className="space-y-5">
+          <div className="space-y-4">
+            <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
               {t.gameFeelSection}
             </div>
 
@@ -579,8 +682,8 @@ export function SettingsModal({
                     }}
                     className={`py-2 px-3 rounded text-xs font-medium transition-all border ${
                       settings.screenShakeScale === item.preset
-                        ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                        : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                        ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                        : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                     }`}
                   >
                     {item.label}
@@ -600,8 +703,8 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.showDamageNumbers
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.showDamageNumbers ? t.on : t.off}
@@ -619,8 +722,8 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.autoReload
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.autoReload ? t.on : t.off}
@@ -629,8 +732,8 @@ export function SettingsModal({
           </div>
 
           {/* Custom Canvas Reticle Section */}
-          <div className="space-y-4 pt-2 border-t border-slate-800/80">
-            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+          <div className="space-y-4 pt-2 border-t-2 border-[#3a2f52]">
+            <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
               {t.reticleSection}
             </div>
 
@@ -702,17 +805,20 @@ export function SettingsModal({
             </div>
 
             {/* Live Inline SVG Preview Box */}
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-950/80 border border-slate-800">
-              <span className="text-xs text-slate-400 font-mono">{t.livePreview}</span>
-              <div className="w-14 h-14 flex items-center justify-center rounded bg-slate-900 border border-slate-800 shadow-inner">
+            <div className="retro-subcard flex items-center justify-between p-3 rounded">
+              <span className="text-xs text-[#c4b8d9] font-bold uppercase">{t.livePreview}</span>
+              <div className="w-14 h-14 flex items-center justify-center rounded bg-[#0c0716] border-2 border-[#3a2f52]">
                 {renderReticleSvg(settings.reticleShape, RETICLE_COLORS[settings.reticleColor])}
               </div>
             </div>
           </div>
+          </div>
+          )}
 
           {/* Minimap Section */}
-          <div className="space-y-4 pt-2 border-t border-slate-800/80">
-            <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+          {activeTab === 'minimap' && (
+          <div className="space-y-4">
+            <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
               {t.minimapSection}
             </div>
 
@@ -734,8 +840,8 @@ export function SettingsModal({
                     }}
                     className={`flex-1 py-2 px-3 rounded text-xs font-medium transition-all border ${
                       settings.minimapSize === item.size
-                        ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                        : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                        ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                        : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                     }`}
                   >
                     {item.label}
@@ -777,8 +883,8 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.minimapShowLegend
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.minimapShowLegend ? t.on : t.off}
@@ -796,8 +902,8 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.minimapShowShop
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.minimapShowShop ? t.on : t.off}
@@ -815,8 +921,8 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.minimapShowTreasure
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.minimapShowTreasure ? t.on : t.off}
@@ -834,19 +940,21 @@ export function SettingsModal({
                 }}
                 className={`py-1.5 px-5 rounded font-mono text-xs font-bold transition-all border ${
                   settings.minimapShowFloorNumber
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm shadow-sky-500/20'
-                    : 'bg-slate-900/60 border-slate-700/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    ? 'bg-[#e11d48]/90 border-[#fda4af] text-[#fff8eb] font-bold'
+                    : 'bg-[#1d1532] border-[#524670] text-[#c4b8d9] hover:border-[#fda4af] hover:text-[#f5eedc]'
                 }`}
               >
                 {settings.minimapShowFloorNumber ? t.on : t.off}
               </button>
             </div>
           </div>
+          )}
 
           {/* Keybinds Section */}
-          <div className="space-y-3 pt-2 border-t border-slate-800/80" data-testid="settings-keybinds-section">
+          {activeTab === 'controls' && (
+          <div className="space-y-3" data-testid="settings-keybinds-section">
             <div className="flex items-center justify-between gap-3">
-              <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+              <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
                 {t.controlsSection}
               </div>
               <button
@@ -858,7 +966,7 @@ export function SettingsModal({
                   setBindNotice(null);
                   onUpdate({ keybinds: { ...DEFAULT_KEYBINDS } });
                 }}
-                className="py-1 px-3 rounded text-[11px] font-mono uppercase tracking-wider text-slate-300 bg-slate-900 border border-slate-700 hover:border-sky-400/60 hover:text-sky-200 transition-colors"
+                className="retro-btn retro-btn-stone py-1 px-3 rounded text-[11px] font-bold uppercase tracking-wider cursor-pointer"
               >
                 {t.resetControls}
               </button>
@@ -891,12 +999,12 @@ export function SettingsModal({
                     }}
                     className={`flex items-center justify-between px-3 py-2 rounded border text-xs transition-all cursor-pointer ${
                       isListening
-                        ? 'bg-sky-500/20 border-sky-400 text-sky-100 ring-1 ring-sky-400/50'
-                        : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                        ? 'bg-[#e11d48]/25 border-[#f43f5e] text-[#fff8eb] ring-1 ring-[#fbbf24]'
+                        : 'bg-[#120c21] border-[#443860] text-[#c4b8d9] hover:border-[#fda4af]'
                     }`}
                   >
-                    <span className="font-medium truncate mr-2">{t.keyActions[action]}</span>
-                    <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[11px] text-cyan-300 shrink-0">
+                    <span className="font-semibold truncate mr-2">{t.keyActions[action]}</span>
+                    <span className="px-2 py-0.5 rounded bg-[#241b38] border border-[#635584] text-[11px] font-bold text-[#fde68a] shrink-0">
                       {isListening
                         ? t.pressKeyHint
                         : formatKeyCode(settings.keybinds[action], settings.language)}
@@ -906,14 +1014,17 @@ export function SettingsModal({
               })}
             </div>
           </div>
+          )}
 
-          {showDesktopUpdater && updaterUi && (
+          {showDesktopUpdater &&
+            updaterUi &&
+            (activeTab === 'updates' || updateState?.status === 'downloaded') && (
             <div
-              className="space-y-3 pt-2 border-t border-slate-800/80"
+              className="space-y-3 pt-2 border-t-2 border-[#3a2f52]"
               data-testid="settings-updates-section"
             >
               <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-semibold tracking-wide text-sky-300 uppercase">
+                <div className="text-sm font-semibold tracking-wide text-[#fbbf24] uppercase">
                   {updaterStrings.sectionTitle}
                 </div>
                 <span className="font-mono text-xs text-slate-400">
@@ -922,7 +1033,7 @@ export function SettingsModal({
                 </span>
               </div>
 
-              <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2.5">
+              <div className="retro-subcard p-3 rounded space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs font-mono">
                     {updaterUi.statusText ? (
@@ -954,7 +1065,7 @@ export function SettingsModal({
                         onPlayClick();
                         onCheckUpdates?.();
                       }}
-                      className="py-1.5 px-3.5 rounded text-xs font-mono font-semibold text-cyan-200 bg-cyan-500/15 border border-cyan-500/40 hover:bg-cyan-500/25 hover:border-cyan-400 transition-all cursor-pointer"
+                      className="retro-btn retro-btn-stone py-1.5 px-3.5 rounded text-xs font-bold cursor-pointer"
                     >
                       {updaterUi.actionLabel}
                     </button>
@@ -1012,7 +1123,7 @@ export function SettingsModal({
                           onPlayClick();
                           setConfirmInstall(false);
                         }}
-                        className="py-1 px-2.5 rounded text-[11px] font-mono text-slate-300 bg-slate-900 border border-slate-700 hover:border-slate-500 transition-colors cursor-pointer"
+                        className="retro-btn retro-btn-stone py-1 px-2.5 rounded text-[11px] font-bold cursor-pointer"
                       >
                         {updaterStrings.cancelConfirm}
                       </button>
@@ -1037,7 +1148,7 @@ export function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-sky-500/20 bg-slate-950/80">
+        <div className="retro-footer-bar flex items-center justify-between px-6 py-4">
           <button
             type="button"
             onMouseEnter={onPlayHover}
@@ -1045,7 +1156,7 @@ export function SettingsModal({
               onPlayClick();
               onReset();
             }}
-            className="py-2 px-4 rounded text-xs font-semibold uppercase tracking-wider text-rose-400 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 hover:border-rose-500/50 transition-all"
+            className="retro-btn py-2 px-4 rounded text-xs font-bold uppercase tracking-wider text-[#fda4af] bg-[#2a0f1f] border-[#f43f5e] hover:bg-[#3d142c] cursor-pointer"
           >
             {t.resetDefaults}
           </button>
@@ -1056,7 +1167,7 @@ export function SettingsModal({
               onPlayClick();
               onClose();
             }}
-            className="py-2 px-6 rounded text-xs font-bold uppercase tracking-wider text-slate-950 bg-sky-400 hover:bg-sky-300 transition-all shadow-lg shadow-sky-400/20"
+            className="retro-btn retro-btn-primary py-2 px-6 rounded text-xs font-bold uppercase tracking-wider cursor-pointer"
           >
             {t.close}
           </button>

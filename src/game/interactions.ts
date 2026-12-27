@@ -1,7 +1,8 @@
+import { unlockAchievement } from './achievements';
 import { ProceduralAudio } from './audio';
 import { createSeededRng, createShopPedestals, findClearFloorPoint } from './dungeon';
 import { ParticlePool } from './entities';
-import { getLocalizedRelic, getLocalizedUpgrade, getStrings, I18nStrings } from './i18n';
+import { getLocalizedRelic, getLocalizedUpgrade, getLocalizedWeapon, getStrings, I18nStrings } from './i18n';
 import {
   circleIntersectsRect,
   clamp,
@@ -11,7 +12,9 @@ import {
   swapRemove,
 } from './physics';
 import { Language } from './settings';
-import { OFFHAND_RELIC_CATALOG } from './offhand';
+import { OFFHAND_RELIC_CATALOG, rollOffhandRelicId } from './offhand';
+import { rollLootableWeaponId, WEAPON_CATALOG } from './weapons';
+import type { ExplosionVariant } from './explosions';
 import {
   COLORS,
   EnemyEntity,
@@ -24,6 +27,7 @@ import {
   RoomDecal,
   RunStats,
   UpgradeId,
+  WeaponId,
   WORLD,
 } from './types';
 
@@ -50,7 +54,8 @@ export function updateCombatZones(
       if (z.armDelay <= 0 && !z.triggered) {
         if (z.kind === 'mortar_strike' || z.kind === 'explosive_elite' || z.kind === 'ember_nova') {
           z.triggered = true;
-          ctx.audio.playExplosion();
+          ctx.audio.playExplosion(z.radius >= 95);
+          ctx.spawnExplosion?.(z.x, z.y, Math.max(66, z.radius * 0.9), 'fire', 0.66);
           ctx.particles.ring(z.x, z.y, z.color, z.radius * 0.75, 0.34);
           ctx.particles.burst(z.x, z.y, z.color, 18, 60, 240, 3, 6.5, 0.2, 0.45, 'diamond');
           if (
@@ -297,6 +302,9 @@ export interface InteractionContext {
   runStats: RunStats;
   openUpgradeModal: (victoryAfter: boolean) => void;
   equipOffhandRelic: (relicId: OffhandRelicId) => void;
+  equipLootWeapon?: (weaponId: WeaponId) => void;
+  awardCoins?: (baseAmount: number) => void;
+  spawnExplosion?: (x: number, y: number, radius: number, variant?: ExplosionVariant, duration?: number) => void;
   applyNamedUpgrade: (id: UpgradeId) => void;
   spawnFloatingText: (x: number, y: number, text: string, color: string, scale?: number) => void;
   showBanner: (text: string, tone: 'info' | 'danger' | 'gold', duration?: number) => void;
@@ -336,6 +344,10 @@ function localizePedestal(ped: Pedestal, strings: I18nStrings, lang: Language): 
       OFFHAND_RELIC_CATALOG[ped.relicId].mode === 'passive_auto'
         ? strings.feedback.relicAutoSub
         : strings.feedback.relicActiveSub;
+  } else if (ped.kind === 'weapon_drop' && ped.weaponId) {
+    const wLoc = getLocalizedWeapon(ped.weaponId, lang);
+    ped.label = wLoc.name;
+    ped.sublabel = wLoc.shortRole;
   }
 }
 
@@ -423,6 +435,12 @@ export function activatePedestal(ctx: InteractionContext, ped: Pedestal): boolea
     }
     ped.collected = true;
     ctx.equipOffhandRelic(ped.relicId);
+    return true;
+  }
+
+  if (ped.kind === 'weapon_drop' && ped.weaponId) {
+    ped.collected = true;
+    ctx.equipLootWeapon?.(ped.weaponId);
     return true;
   }
 
@@ -585,6 +603,7 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
       if (item.kind === 'shard') {
         ctx.player.shards += item.value;
         ctx.runStats.shardsCollected += item.value;
+        ctx.awardCoins?.(item.value);
         ctx.audio.playShardPickup();
         ctx.particles.burst(item.x, item.y, COLORS.SHARD, 4, 30, 95, 2, 3.5, 0.12, 0.24, 'diamond');
         ctx.spawnFloatingText(
@@ -598,7 +617,7 @@ export function updatePickups(ctx: InteractionContext, dt: number): void {
         hudDirty = true;
       } else if (item.kind === 'half_heart' && ctx.player.stats.hp < ctx.player.stats.maxHp) {
         ctx.player.stats.hp = Math.min(ctx.player.stats.maxHp, ctx.player.stats.hp + item.value);
-        ctx.audio.playShopBuy();
+        ctx.audio.playHeartPickup();
         ctx.particles.burst(item.x, item.y, '#ff2a5f', 7, 40, 120, 2.5, 4.5, 0.16, 0.3, 'diamond');
         ctx.spawnFloatingText(ctx.player.x, ctx.player.y - 16, strings.feedback.plusHalfHp, '#ff2a5f', 1.0);
         swapRemove(pickups, i);
@@ -649,6 +668,7 @@ export function checkRoomCleared(ctx: InteractionContext): void {
   ctx.room.cleared = true;
   ctx.runStats.roomsCleared++;
   ctx.state.combatRoomsClearedCount++;
+  ctx.audio.playRoomCleared();
   ctx.audio.playDoorOpen();
 
   for (let i = 0; i < ctx.room.pickups.length; i++) {
@@ -658,7 +678,60 @@ export function checkRoomCleared(ctx: InteractionContext): void {
     }
   }
 
-  if (ctx.state.combatRoomsClearedCount % 2 === 0 && !ctx.room.rewardSpawned) {
+  if (ctx.room.type === 'challenge' && !ctx.room.rewardSpawned) {
+    ctx.room.rewardSpawned = true;
+    const pos = findClearFloorPoint(
+      WORLD.ROOM_WIDTH / 2,
+      WORLD.ROOM_HEIGHT / 2,
+      ctx.room.obstacles,
+      38
+    );
+    const bonusRelic = rollOffhandRelicId(ctx.player.offhandRelic ?? undefined, Math.random, ctx.state.floorNumber);
+    ctx.room.pedestals.push({
+      id: `${ctx.room.key}-challenge-reward`,
+      kind: 'relic_free',
+      x: pos.x,
+      y: pos.y,
+      radius: 26,
+      collected: false,
+      label: getLocalizedRelic(bonusRelic, lang).name,
+      sublabel: strings.feedback.relicActiveSub,
+      cost: 0,
+      relicId: bonusRelic,
+      pulse: 0,
+      chargeProgress: 0,
+    });
+    ctx.player.shards += 10;
+    ctx.runStats.shardsCollected += 10;
+    ctx.awardCoins?.(10);
+    unlockAchievement('challenge_clear');
+    // Challenge rooms also guarantee a bonus lootable weapon drop if one remains unowned!
+    const ownedIds = ctx.player.weapons.map((w) => w.id);
+    const challengeWeapon = rollLootableWeaponId(ownedIds, Math.random);
+    if (challengeWeapon) {
+      const wPos = findClearFloorPoint(pos.x + 92, pos.y, ctx.room.obstacles, 36, ctx.room.doors);
+      const wLoc = getLocalizedWeapon(challengeWeapon, lang);
+      ctx.room.pedestals.push({
+        id: `${ctx.room.key}-challenge-weapon`,
+        kind: 'weapon_drop',
+        x: wPos.x,
+        y: wPos.y,
+        radius: 26,
+        collected: false,
+        label: wLoc.name,
+        sublabel: wLoc.shortRole,
+        cost: 0,
+        weaponId: challengeWeapon,
+        pulse: 0.7,
+        chargeProgress: 0,
+      });
+      ctx.particles.ring(wPos.x, wPos.y, WEAPON_CATALOG[challengeWeapon].accent, 24, 0.55);
+    }
+    ctx.particles.ring(pos.x, pos.y, COLORS.TREASURE, 24, 0.55);
+    ctx.particles.burst(pos.x, pos.y, COLORS.SHARD, 14, 60, 190, 2.5, 5, 0.2, 0.45, 'diamond');
+    ctx.showBanner(strings.feedback.challengeReward, 'gold', 2.2);
+  } else if (ctx.state.combatRoomsClearedCount % 2 === 0 && !ctx.room.rewardSpawned) {
+    ctx.awardCoins?.(5);
     ctx.room.rewardSpawned = true;
     const pos = findClearFloorPoint(
       WORLD.ROOM_WIDTH / 2,
@@ -682,7 +755,40 @@ export function checkRoomCleared(ctx: InteractionContext): void {
     ctx.particles.ring(pos.x, pos.y, COLORS.TREASURE, 18, 0.5);
     ctx.showBanner(strings.feedback.bannerReward, 'gold', 1.8);
   } else {
-    ctx.showBanner(strings.feedback.bannerCleared, 'info', 1.2);
+    ctx.awardCoins?.(5);
+    // ~42% chance after clearing a normal combat room to unlock a lootable weapon!
+    const ownedIds = ctx.player.weapons.map((w) => w.id);
+    const lootWeapon = !ctx.room.rewardSpawned && Math.random() < 0.42
+      ? rollLootableWeaponId(ownedIds, Math.random)
+      : null;
+    if (lootWeapon) {
+      ctx.room.rewardSpawned = true;
+      const wPos = findClearFloorPoint(
+        WORLD.ROOM_WIDTH / 2,
+        WORLD.ROOM_HEIGHT / 2,
+        ctx.room.obstacles,
+        38
+      );
+      const wLoc = getLocalizedWeapon(lootWeapon, lang);
+      ctx.room.pedestals.push({
+        id: `${ctx.room.key}-weapon-drop`,
+        kind: 'weapon_drop',
+        x: wPos.x,
+        y: wPos.y,
+        radius: 26,
+        collected: false,
+        label: wLoc.name,
+        sublabel: wLoc.shortRole,
+        cost: 0,
+        weaponId: lootWeapon,
+        pulse: 0,
+        chargeProgress: 0,
+      });
+      ctx.particles.ring(wPos.x, wPos.y, WEAPON_CATALOG[lootWeapon].accent, 22, 0.55);
+      ctx.showBanner(`${wLoc.name.toUpperCase()}!`, 'gold', 1.9);
+    } else {
+      ctx.showBanner(strings.feedback.bannerCleared, 'info', 1.2);
+    }
   }
 
   ctx.emitHud();

@@ -1,4 +1,18 @@
 import { clampUnit, loadSettings, saveSettings } from './settings';
+import { MusicTrackId, ProceduralMusicPlayer } from './music';
+import type { WeaponId } from './types';
+
+export type ShotAudioKind =
+  | 'standard'
+  | 'heavy'
+  | 'empowered'
+  | 'prism'
+  | 'plasma'
+  | 'storm'
+  | 'cryo'
+  | 'cluster';
+
+export type HitmarkerKind = 'normal' | 'crit' | 'shield' | 'kill' | 'invuln';
 
 interface ToneOptions {
   type: OscillatorType;
@@ -26,11 +40,16 @@ export class ProceduralAudio {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private uiGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private musicPlayer = new ProceduralMusicPlayer();
+  private lastPlayTimes = new Map<string, number>();
+  private shootTakeIdx = 0;
   private muted: boolean = false;
   private masterVolume: number = 0.8;
   private sfxVolume: number = 0.9;
   private uiVolume: number = 0.85;
+  private musicVolume: number = 0.55;
 
   constructor() {
     try {
@@ -39,11 +58,13 @@ export class ProceduralAudio {
       this.masterVolume = clampUnit(settings.masterVolume);
       this.sfxVolume = clampUnit(settings.sfxVolume);
       this.uiVolume = clampUnit(settings.uiVolume);
+      this.musicVolume = clampUnit(settings.musicVolume);
     } catch {
       this.muted = false;
       this.masterVolume = 0.8;
       this.sfxVolume = 0.9;
       this.uiVolume = 0.85;
+      this.musicVolume = 0.55;
     }
   }
 
@@ -74,7 +95,12 @@ export class ProceduralAudio {
     return this.muted;
   }
 
-  public setVolumes(masterVolume: number, sfxVolume: number, uiVolume?: number): void {
+  public setVolumes(
+    masterVolume: number,
+    sfxVolume: number,
+    uiVolume?: number,
+    musicVolume?: number
+  ): void {
     if (Number.isFinite(masterVolume)) {
       this.masterVolume = clampUnit(masterVolume);
     }
@@ -83,6 +109,9 @@ export class ProceduralAudio {
     }
     if (uiVolume !== undefined && Number.isFinite(uiVolume)) {
       this.uiVolume = clampUnit(uiVolume);
+    }
+    if (musicVolume !== undefined && Number.isFinite(musicVolume)) {
+      this.musicVolume = clampUnit(musicVolume);
     }
     this.updateGains();
   }
@@ -99,12 +128,44 @@ export class ProceduralAudio {
     return this.uiVolume;
   }
 
+  public getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
   public getEffectiveGain(): number {
     return this.muted ? 0 : this.masterVolume * this.sfxVolume;
   }
 
   public getEffectiveUiGain(): number {
     return this.muted ? 0 : this.masterVolume * this.uiVolume;
+  }
+
+  public getEffectiveMusicGain(): number {
+    return this.muted ? 0 : this.masterVolume * this.musicVolume;
+  }
+
+  public setMusicTrack(track: MusicTrackId | null): void {
+    this.musicPlayer.playTrack(track);
+  }
+
+  public setMusicDucked(ducked: boolean): void {
+    this.musicPlayer.setDucked(ducked);
+  }
+
+  public setCombatIntensity(active: boolean): void {
+    this.musicPlayer.setCombatIntensity(active);
+  }
+
+  public getCurrentMusicTrack(): MusicTrackId | null {
+    return this.musicPlayer.getCurrentTrack();
+  }
+
+  private canPlay(key: string, minGapMs: number): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = this.lastPlayTimes.get(key) ?? -Infinity;
+    if (now - prev < minGapMs) return false;
+    this.lastPlayTimes.set(key, now);
+    return true;
   }
 
   private updateGains(): void {
@@ -121,49 +182,52 @@ export class ProceduralAudio {
       if (this.uiGain) {
         this.uiGain.gain.setValueAtTime(this.uiVolume, t);
       }
+      if (this.musicGain) {
+        this.musicGain.gain.setValueAtTime(this.musicVolume * 0.52, t);
+      }
     } catch {
       // Ignore audio parameter errors
     }
   }
 
   public playUiHover(): void {
+    // Tactile Balatro-style soft card/chip brush tick
+    this.playNoise({ filterType: 'bandpass', q: 2.2, startFreq: 2600, endFreq: 1400, gain: 0.042, duration: 0.026, channel: 'ui' });
     this.playTone({
-      type: 'triangle',
-      startFreq: 880,
-      endFreq: 960,
-      gain: 0.03,
-      duration: 0.03,
+      type: 'sine',
+      startFreq: this.jitter(760, 0.04),
+      endFreq: 980,
+      gain: 0.024,
+      duration: 0.032,
       channel: 'ui',
     });
   }
 
   public playUiClick(): void {
+    // Crisp wooden/acrylic chip click with warm harmonic body
+    this.playNoise({ filterType: 'bandpass', q: 3.1, startFreq: 1900, endFreq: 680, gain: 0.068, duration: 0.028, channel: 'ui' });
     this.playTone({
-      type: 'sine',
-      startFreq: 520,
-      endFreq: 780,
-      gain: 0.07,
-      duration: 0.055,
+      type: 'triangle',
+      startFreq: 420,
+      endFreq: 740,
+      gain: 0.065,
+      duration: 0.052,
       channel: 'ui',
     });
   }
 
   public playSettingsSample(): void {
-    this.playTone({
-      type: 'triangle',
-      startFreq: 440,
-      endFreq: 660,
-      gain: 0.08,
-      duration: 0.07,
-      channel: 'ui',
-    });
+    this.playTone({ type: 'sine', startFreq: 523.25, gain: 0.075, duration: 0.085, channel: 'ui' });
+    this.playTone({ type: 'triangle', startFreq: 659.25, gain: 0.055, duration: 0.09, delay: 0.035, channel: 'ui' });
   }
 
   private resetClosedContext(): void {
+    this.musicPlayer.detach();
     this.ctx = null;
     this.masterGain = null;
     this.sfxGain = null;
     this.uiGain = null;
+    this.musicGain = null;
     this.noiseBuffer = null;
   }
 
@@ -192,6 +256,15 @@ export class ProceduralAudio {
   }
 
   public dispose(): void {
+    this.musicPlayer.detach();
+    if (this.musicGain) {
+      try {
+        this.musicGain.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      this.musicGain = null;
+    }
     if (this.uiGain) {
       try {
         this.uiGain.disconnect();
@@ -260,11 +333,16 @@ export class ProceduralAudio {
         this.uiGain = this.ctx.createGain();
         this.uiGain.gain.setValueAtTime(this.uiVolume, this.ctx.currentTime);
         this.uiGain.connect(this.masterGain);
+
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.setValueAtTime(this.musicVolume * 0.52, this.ctx.currentTime);
+        this.musicGain.connect(this.masterGain);
       } catch {
         this.ctx = null;
         this.masterGain = null;
         this.sfxGain = null;
         this.uiGain = null;
+        this.musicGain = null;
         return null;
       }
     }
@@ -289,6 +367,10 @@ export class ProceduralAudio {
       } catch {
         this.noiseBuffer = null;
       }
+    }
+
+    if (this.ctx && this.musicGain) {
+      this.musicPlayer.attach(this.ctx, this.musicGain, this.noiseBuffer);
     }
 
     return this.ctx;
@@ -382,31 +464,227 @@ export class ProceduralAudio {
     return base * (1 + (Math.random() * 2 - 1) * pct);
   }
 
-  public playShoot(heavy = false): void {
+  public playShoot(heavy = false, kind: ShotAudioKind = heavy ? 'heavy' : 'standard'): void {
+    if (!this.canPlay('shoot', 42)) return;
+    // 4-take analog-filtered variation cycling so shots stay warm, punchy, and never fatiguing
+    const takeMults = [0.94, 1.0, 1.055, 0.975];
+    const mult = takeMults[this.shootTakeIdx % takeMults.length];
+    this.shootTakeIdx = (this.shootTakeIdx + 1) % 4;
+
+    // 1) Soft compressed kinetic thump (gives real punch without harsh buzzy square fatigue)
     this.playTone({
-      type: heavy ? 'sawtooth' : 'square',
-      startFreq: this.jitter(heavy ? 320 : 540, 0.08),
-      endFreq: heavy ? 85 : 140,
-      gain: heavy ? 0.12 : 0.08,
-      duration: heavy ? 0.125 : 0.085,
+      type: 'sine',
+      startFreq: this.jitter((heavy || kind === 'plasma' ? 148 : 210) * mult, 0.05),
+      endFreq: 46,
+      gain: heavy || kind === 'plasma' ? 0.16 : 0.115,
+      duration: heavy || kind === 'plasma' ? 0.12 : 0.075,
+    });
+
+    // 2) Crisp filtered air-snap transient (bolt action / plasma valve release)
+    this.playNoise({
+      filterType: 'bandpass',
+      q: kind === 'heavy' || kind === 'plasma' ? 1.1 : 2.1,
+      startFreq: this.jitter((kind === 'heavy' ? 1250 : 2150) * mult, 0.08),
+      endFreq: 380,
+      gain: kind === 'heavy' || kind === 'plasma' ? 0.11 : 0.072,
+      duration: 0.042,
+    });
+
+    // 3) Warm melodic harmonic pulse character per weapon / synergy
+    if (kind === 'prism') {
+      this.playTone({ type: 'sine', startFreq: this.jitter(740 * mult, 0.04), endFreq: 370, gain: 0.068, duration: 0.11 });
+      this.playTone({ type: 'triangle', startFreq: this.jitter(1110 * mult, 0.04), endFreq: 740, gain: 0.045, duration: 0.095 });
+    } else if (kind === 'plasma') {
+      this.playTone({ type: 'triangle', startFreq: this.jitter(260 * mult, 0.05), endFreq: 54, gain: 0.12, duration: 0.16 });
+      this.playNoise({ filterType: 'lowpass', startFreq: 980, endFreq: 180, gain: 0.09, duration: 0.13 });
+    } else if (kind === 'storm') {
+      this.playTone({ type: 'triangle', startFreq: this.jitter(640 * mult, 0.06), endFreq: 185, gain: 0.072, duration: 0.085 });
+      this.playNoise({ filterType: 'bandpass', q: 3.2, startFreq: 3400, endFreq: 1100, gain: 0.055, duration: 0.06 });
+    } else if (kind === 'cryo') {
+      this.playTone({ type: 'sine', startFreq: this.jitter(1280 * mult, 0.04), endFreq: 690, gain: 0.058, duration: 0.09 });
+      this.playNoise({ filterType: 'highpass', startFreq: 4800, endFreq: 2400, gain: 0.036, duration: 0.05 });
+    } else if (kind === 'cluster') {
+      this.playTone({ type: 'triangle', startFreq: this.jitter(320 * mult, 0.06), endFreq: 74, gain: 0.105, duration: 0.12 });
+    } else if (kind === 'empowered') {
+      this.playTone({ type: 'triangle', startFreq: this.jitter(520 * mult, 0.04), endFreq: 195, gain: 0.09, duration: 0.105 });
+      this.playTone({ type: 'sine', startFreq: this.jitter(1046.5 * mult, 0.03), endFreq: 784, gain: 0.06, duration: 0.12 });
+    } else if (heavy) {
+      this.playTone({ type: 'triangle', startFreq: this.jitter(235 * mult, 0.05), endFreq: 58, gain: 0.115, duration: 0.125 });
+    } else {
+      // Warm tactile sci-fi pulse carbine chirp (no shrill square wave)
+      this.playTone({ type: 'triangle', startFreq: this.jitter(440 * mult, 0.06), endFreq: 145, gain: 0.078, duration: 0.078 });
+      this.playTone({ type: 'sine', startFreq: this.jitter(820 * mult, 0.05), endFreq: 290, gain: 0.028, duration: 0.05 });
+    }
+  }
+
+  public playShellCasing(): void {
+    if (!this.canPlay('casing', 110)) return;
+    const base = this.jitter(3400, 0.12);
+    this.playTone({ type: 'sine', startFreq: base, endFreq: base * 0.92, gain: 0.018, duration: 0.028, delay: 0.16 });
+    this.playTone({ type: 'sine', startFreq: base * 1.07, endFreq: base * 0.98, gain: 0.012, duration: 0.022, delay: 0.24 });
+  }
+
+  public playDryFire(): void {
+    if (!this.canPlay('dryfire', 140)) return;
+    this.playNoise({ filterType: 'highpass', startFreq: 2600, gain: 0.09, duration: 0.026 });
+    this.playTone({ type: 'square', startFreq: this.jitter(820, 0.05), endFreq: 460, gain: 0.045, duration: 0.028 });
+  }
+
+  public playHitmarker(kind: HitmarkerKind = 'normal'): void {
+    if (!this.canPlay(`hit_${kind}`, kind === 'kill' ? 30 : 42)) return;
+    if (kind === 'crit') {
+      // Crisp bright Balatro-like glass/bell ding!
+      this.playTone({ type: 'sine', startFreq: this.jitter(1174.66, 0.04), gain: 0.085, duration: 0.09 });
+      this.playTone({ type: 'triangle', startFreq: this.jitter(1760, 0.04), gain: 0.055, duration: 0.075, delay: 0.015 });
+    } else if (kind === 'shield' || kind === 'invuln') {
+      this.playTone({ type: 'sine', startFreq: this.jitter(kind === 'invuln' ? 1480 : 1046.5, 0.05), endFreq: 740, gain: 0.058, duration: 0.07 });
+    } else if (kind === 'kill') {
+      // Juicy velvet sub-pop + satisfying harmonic chip snap
+      this.playTone({ type: 'sine', startFreq: this.jitter(195, 0.07), endFreq: 48, gain: 0.145, duration: 0.15 });
+      this.playTone({ type: 'triangle', startFreq: this.jitter(587.33, 0.06), endFreq: 880, gain: 0.052, duration: 0.09 });
+      this.playNoise({ filterType: 'bandpass', q: 1.4, startFreq: 980, endFreq: 280, gain: 0.095, duration: 0.11 });
+    } else {
+      // Soft percussive velvet tick on normal hit
+      this.playTone({ type: 'sine', startFreq: this.jitter(310, 0.07), endFreq: 120, gain: 0.075, duration: 0.048 });
+      this.playNoise({ filterType: 'bandpass', q: 2.0, startFreq: 1850, gain: 0.036, duration: 0.025 });
+    }
+  }
+
+  public playChainLightning(): void {
+    if (!this.canPlay('lightning', 70)) return;
+    this.playNoise({ filterType: 'bandpass', q: 3.0, startFreq: this.jitter(3200, 0.15), endFreq: 900, gain: 0.09, duration: 0.075 });
+    this.playTone({ type: 'sawtooth', startFreq: this.jitter(1120, 0.12), endFreq: 240, gain: 0.055, duration: 0.065 });
+  }
+
+  public playCryoHit(): void {
+    if (!this.canPlay('cryo', 85)) return;
+    this.playTone({ type: 'sine', startFreq: this.jitter(1960, 0.09), endFreq: 1480, gain: 0.042, duration: 0.065 });
+  }
+
+  public playFootstep(): void {
+    if (!this.canPlay('step', 180)) return;
+    this.playNoise({ filterType: 'lowpass', startFreq: this.jitter(420, 0.15), gain: 0.026, duration: 0.035 });
+  }
+
+  public playSiphonShield(): void {
+    this.playTone({ type: 'triangle', startFreq: 660, endFreq: 1180, gain: 0.095, duration: 0.18 });
+    this.playTone({ type: 'sine', startFreq: 990, endFreq: 1560, gain: 0.055, duration: 0.2, delay: 0.05 });
+  }
+
+  public playHeartPickup(): void {
+    this.playTone({ type: 'sine', startFreq: 523.25, gain: 0.11, duration: 0.13 });
+    this.playTone({ type: 'triangle', startFreq: 698.46, gain: 0.12, duration: 0.2, delay: 0.07 });
+  }
+
+  public playRoomCleared(): void {
+    const chord = [392, 493.88, 587.33, 783.99];
+    for (let i = 0; i < chord.length; i++) {
+      this.playTone({
+        type: 'triangle',
+        startFreq: chord[i],
+        gain: 0.095,
+        duration: 0.24,
+        delay: i * 0.055,
+      });
+    }
+  }
+
+  public playBossIntro(): void {
+    this.playTone({ type: 'sawtooth', startFreq: 110, endFreq: 55, gain: 0.18, duration: 0.65 });
+    this.playTone({ type: 'sawtooth', startFreq: 116.54, endFreq: 58.27, gain: 0.13, duration: 0.65, delay: 0.04 });
+    this.playNoise({ filterType: 'lowpass', startFreq: 480, endFreq: 120, gain: 0.16, duration: 0.55 });
+  }
+
+  public playFloorAdvance(): void {
+    const notes = [261.63, 329.63, 392, 523.25, 659.25];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({ type: 'sine', startFreq: notes[i], endFreq: notes[i] * 1.15, gain: 0.1, duration: 0.26, delay: i * 0.06 });
+    }
+  }
+
+  public playAchievementUnlock(): void {
+    const notes = [587.33, 739.99, 880, 1174.66, 1479.98];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({ type: 'triangle', startFreq: notes[i], gain: 0.11, duration: 0.28, delay: i * 0.065, channel: 'ui' });
+    }
+  }
+
+  public playItemReveal(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({ type: 'sine', startFreq: notes[i], gain: 0.085, duration: 0.25, delay: i * 0.045, channel: 'ui' });
+    }
+  }
+
+  public playGameStart(): void {
+    this.playTone({ type: 'sawtooth', startFreq: 220, endFreq: 440, gain: 0.09, duration: 0.22, channel: 'ui' });
+    this.playTone({ type: 'triangle', startFreq: 329.63, endFreq: 659.25, gain: 0.1, duration: 0.28, delay: 0.06, channel: 'ui' });
+    this.playTone({ type: 'triangle', startFreq: 523.25, gain: 0.09, duration: 0.3, delay: 0.14, channel: 'ui' });
+  }
+
+  public playPauseToggle(paused: boolean): void {
+    this.playTone({
+      type: 'triangle',
+      startFreq: paused ? 520 : 380,
+      endFreq: paused ? 320 : 620,
+      gain: 0.085,
+      duration: 0.09,
+      channel: 'ui',
     });
   }
 
+  public playGameOver(): void {
+    const notes = [293.66, 261.63, 233.08, 196, 146.83];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({ type: 'sawtooth', startFreq: notes[i], endFreq: notes[i] * 0.92, gain: 0.1, duration: 0.36, delay: i * 0.14, channel: 'ui' });
+    }
+  }
+
+  public playVictoryFanfare(): void {
+    const notes = [392, 523.25, 659.25, 783.99, 1046.5, 1318.51];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({ type: 'triangle', startFreq: notes[i], gain: 0.12, duration: i === notes.length - 1 ? 0.72 : 0.24, delay: i * 0.09, channel: 'ui' });
+    }
+  }
+
+  public playEnemyTelegraph(kind: 'sniper' | 'mystic' | 'mortar' | 'blink' = 'sniper'): void {
+    if (!this.canPlay(`tel_${kind}`, 140)) return;
+    if (kind === 'mystic') {
+      this.playTone({ type: 'triangle', startFreq: 580, endFreq: 860, gain: 0.04, duration: 0.22 });
+    } else if (kind === 'mortar') {
+      this.playTone({ type: 'sine', startFreq: 680, endFreq: 260, gain: 0.045, duration: 0.26 });
+    } else if (kind === 'blink') {
+      this.playTone({ type: 'sine', startFreq: 220, endFreq: 920, gain: 0.05, duration: 0.12 });
+    } else {
+      this.playSniperCharge();
+    }
+  }
+
   public playDash(): void {
+    // Punchy kinetic sub-snap + silky filtered slipstream whoosh + ascending harmonic warp zip
+    this.playTone({ type: 'sine', startFreq: 195, endFreq: 48, gain: 0.14, duration: 0.11 });
     this.playNoise({
       filterType: 'bandpass',
-      q: 2.2,
-      startFreq: 1600,
-      endFreq: 320,
-      gain: 0.18,
-      duration: 0.18,
+      q: 1.7,
+      startFreq: 2400,
+      endFreq: 260,
+      gain: 0.2,
+      duration: 0.22,
     });
     this.playTone({
       type: 'triangle',
-      startFreq: 240,
-      endFreq: 620,
-      gain: 0.09,
+      startFreq: 260,
+      endFreq: 860,
+      gain: 0.085,
       duration: 0.14,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 520,
+      endFreq: 1240,
+      gain: 0.042,
+      duration: 0.12,
+      delay: 0.02,
     });
   }
 
@@ -478,14 +756,15 @@ export class ProceduralAudio {
   }
 
   public playUpgradePickup(): void {
-    const notes = [440, 554.37, 659.25, 880];
+    // Lush jazzy major-9th chord chime matching the Balatro lounge soundtrack
+    const notes = [440, 554.37, 659.25, 830.61, 987.77];
     for (let i = 0; i < notes.length; i++) {
       this.playTone({
-        type: 'triangle',
+        type: i >= 3 ? 'sine' : 'triangle',
         startFreq: notes[i],
-        gain: 0.12,
-        duration: 0.23,
-        delay: i * 0.065,
+        gain: i >= 3 ? 0.08 : 0.105,
+        duration: 0.28,
+        delay: i * 0.055,
       });
     }
   }
@@ -533,30 +812,105 @@ export class ProceduralAudio {
   }
 
   public playShardPickup(): void {
-    const base = this.jitter(920, 0.12);
-    this.playTone({
-      type: 'triangle',
-      startFreq: base,
-      endFreq: base * 1.45,
-      gain: 0.075,
-      duration: 0.08,
-    });
+    // Crisp glassy Balatro-chip chime rising warmly
+    const base = this.jitter(987.77, 0.09);
+    this.playTone({ type: 'sine', startFreq: base, gain: 0.068, duration: 0.095 });
+    this.playTone({ type: 'triangle', startFreq: base * 1.25, gain: 0.042, duration: 0.11, delay: 0.025 });
   }
 
-  public playExplosion(): void {
+  public playWeaponShoot(
+    weaponId: WeaponId,
+    heavy = false,
+    kind: ShotAudioKind = heavy ? 'heavy' : 'standard'
+  ): void {
+    if (weaponId === 'pulse') {
+      this.playShoot(heavy, kind);
+      return;
+    }
+    const minGap = weaponId === 'smg' ? 28 : 42;
+    if (!this.canPlay(`shoot_${weaponId}`, minGap)) return;
+    const takeMults = [0.93, 1.0, 1.06, 0.97];
+    const mult = takeMults[this.shootTakeIdx % takeMults.length];
+    this.shootTakeIdx = (this.shootTakeIdx + 1) % 4;
+
+    if (weaponId === 'smg') {
+      // Crisp, tight tactical SMG zip — dry so rapid fire stays crisp and readable
+      this.playTone({ type: 'triangle', startFreq: this.jitter(560 * mult, 0.07), endFreq: 165, gain: 0.068, duration: 0.048 });
+      this.playNoise({ filterType: 'bandpass', q: 2.8, startFreq: this.jitter(2900 * mult, 0.08), endFreq: 680, gain: 0.062, duration: 0.032 });
+      return;
+    }
+
+    if (weaponId === 'shotgun') {
+      // Huge punchy scatter blast + delayed brass pump rack click
+      this.playTone({ type: 'sine', startFreq: this.jitter(135 * mult, 0.05), endFreq: 34, gain: 0.24, duration: 0.19 });
+      this.playNoise({ filterType: 'lowpass', startFreq: this.jitter(1950 * mult, 0.07), endFreq: 210, gain: 0.22, duration: 0.2 });
+      this.playNoise({ filterType: 'bandpass', q: 1.8, startFreq: 1450, endFreq: 420, gain: 0.08, duration: 0.06, delay: 0.14 });
+      return;
+    }
+
+    if (weaponId === 'rail') {
+      // High-energy electromagnetic crack + resonant violet capacitor ring
+      this.playTone({ type: 'sawtooth', startFreq: this.jitter(1120 * mult, 0.04), endFreq: 120, gain: 0.11, duration: 0.2 });
+      this.playTone({ type: 'sine', startFreq: this.jitter(1760 * mult, 0.03), endFreq: 660, gain: 0.085, duration: 0.22 });
+      this.playNoise({ filterType: 'highpass', startFreq: 2600, endFreq: 900, gain: 0.12, duration: 0.12 });
+      return;
+    }
+
+    // plasma_blaster (Inferno Cannon): deep molten mortar thump + pressurized ignition hiss
+    this.playTone({ type: 'sine', startFreq: this.jitter(120 * mult, 0.05), endFreq: 38, gain: 0.22, duration: 0.24 });
+    this.playTone({ type: 'triangle', startFreq: this.jitter(290 * mult, 0.06), endFreq: 68, gain: 0.13, duration: 0.2 });
+    this.playNoise({ filterType: 'bandpass', q: 0.9, startFreq: 980, endFreq: 180, gain: 0.17, duration: 0.22 });
+  }
+
+  public playWeaponPickup(): void {
+    const notes = [392, 523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({ type: i >= 3 ? 'sine' : 'triangle', startFreq: notes[i], gain: 0.1, duration: 0.24, delay: i * 0.045 });
+    }
+  }
+
+  public playWeaponUpgrade(): void {
+    this.playNoise({ filterType: 'bandpass', q: 2.5, startFreq: 2200, endFreq: 900, gain: 0.08, duration: 0.06 });
+    const notes = [523.25, 659.25, 987.77, 1318.51];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({ type: 'triangle', startFreq: notes[i], gain: 0.11, duration: 0.24, delay: i * 0.05 });
+    }
+  }
+
+  public playExplosion(heavy = false): void {
+    // Multi-layered comic/arcade boom matching explosion.gif impact!
+    const gainScale = heavy ? 1.25 : 1.0;
     this.playTone({
-      type: 'sawtooth',
-      startFreq: this.jitter(140, 0.08),
-      endFreq: 32,
-      gain: 0.22,
-      duration: 0.37,
+      type: 'sine',
+      startFreq: this.jitter(heavy ? 102 : 120, 0.06),
+      endFreq: 24,
+      gain: Math.min(0.32, 0.26 * gainScale),
+      duration: heavy ? 0.56 : 0.44,
     });
+    this.playTone({
+      type: 'triangle',
+      startFreq: this.jitter(heavy ? 240 : 210, 0.08),
+      endFreq: 38,
+      gain: Math.min(0.22, 0.16 * gainScale),
+      duration: heavy ? 0.38 : 0.3,
+    });
+    // Initial crisp ignition crack
+    this.playNoise({
+      filterType: 'bandpass',
+      q: 1.4,
+      startFreq: 2800,
+      endFreq: 340,
+      gain: Math.min(0.26, 0.2 * gainScale),
+      duration: 0.12,
+    });
+    // Rolling low debris roar
     this.playNoise({
       filterType: 'lowpass',
-      startFreq: 1100,
-      endFreq: 160,
-      gain: 0.22,
-      duration: 0.34,
+      startFreq: heavy ? 1320 : 1020,
+      endFreq: 110,
+      gain: Math.min(0.28, 0.22 * gainScale),
+      duration: heavy ? 0.55 : 0.42,
+      delay: 0.04,
     });
   }
 
@@ -574,14 +928,15 @@ export class ProceduralAudio {
   }
 
   public playShopBuy(): void {
-    const freqs = [587.33, 880];
+    // Satisfying warm casino-chip purchase triad
+    const freqs = [587.33, 880, 1174.66];
     for (let i = 0; i < freqs.length; i++) {
       this.playTone({
-        type: 'triangle',
+        type: i === 2 ? 'sine' : 'triangle',
         startFreq: freqs[i],
-        gain: 0.12,
-        duration: 0.17,
-        delay: i * 0.07,
+        gain: i === 2 ? 0.08 : 0.11,
+        duration: 0.18,
+        delay: i * 0.055,
       });
     }
   }
@@ -657,19 +1012,26 @@ export class ProceduralAudio {
 
   public playEmpPulse(): void {
     this.playTone({
-      type: 'sawtooth',
-      startFreq: 980,
+      type: 'sine',
+      startFreq: 880,
+      endFreq: 52,
+      gain: 0.2,
+      duration: 0.44,
+    });
+    this.playTone({
+      type: 'triangle',
+      startFreq: 440,
       endFreq: 68,
-      gain: 0.17,
-      duration: 0.42,
+      gain: 0.11,
+      duration: 0.38,
     });
     this.playNoise({
       filterType: 'bandpass',
-      q: 2.2,
-      startFreq: 1600,
-      endFreq: 260,
-      gain: 0.18,
-      duration: 0.34,
+      q: 2.0,
+      startFreq: 2100,
+      endFreq: 220,
+      gain: 0.16,
+      duration: 0.36,
     });
   }
 
@@ -684,59 +1046,104 @@ export class ProceduralAudio {
   }
 
   public playReloadStart(): void {
-    this.playTone({
-      type: 'square',
-      startFreq: this.jitter(380, 0.08),
-      gain: 0.1,
-      duration: 0.06,
-    });
+    // Tactile magazine eject latch + soft pneumatic hiss
     this.playNoise({
       filterType: 'bandpass',
-      q: 2.5,
-      startFreq: 1200,
-      endFreq: 500,
-      gain: 0.1,
-      duration: 0.12,
+      q: 2.8,
+      startFreq: 1650,
+      endFreq: 520,
+      gain: 0.09,
+      duration: 0.09,
+    });
+    this.playTone({
+      type: 'triangle',
+      startFreq: this.jitter(360, 0.05),
+      endFreq: 185,
+      gain: 0.08,
+      duration: 0.07,
     });
   }
 
   public playReload(activeSuccess = false): void {
-    const base = activeSuccess ? 980 : 640;
+    // Tactile slide-lock snap; adds bright golden 9th bell shimmer on active reload!
+    this.playNoise({
+      filterType: 'bandpass',
+      q: 3.4,
+      startFreq: 2400,
+      endFreq: 980,
+      gain: 0.075,
+      duration: 0.045,
+    });
+    const base = activeSuccess ? 783.99 : 523.25;
     this.playTone({
       type: 'triangle',
-      startFreq: this.jitter(base, 0.08),
-      endFreq: activeSuccess ? 1320 : 760,
-      gain: 0.11,
-      duration: 0.14,
+      startFreq: this.jitter(base, 0.04),
+      endFreq: activeSuccess ? 1046.5 : 659.25,
+      gain: 0.1,
+      duration: 0.13,
     });
     if (activeSuccess) {
-      this.playTone({
-        type: 'sine',
-        startFreq: this.jitter(1560, 0.08),
-        gain: 0.08,
-        duration: 0.12,
-        delay: 0.09,
-      });
+      this.playTone({ type: 'sine', startFreq: 1174.66, gain: 0.075, duration: 0.18, delay: 0.045 });
+      this.playTone({ type: 'sine', startFreq: 1567.98, gain: 0.065, duration: 0.22, delay: 0.09 });
     }
   }
 
   public playReloadJam(): void {
     this.playTone({
-      type: 'sawtooth',
-      startFreq: this.jitter(160, 0.08),
-      endFreq: 110,
-      gain: 0.15,
-      duration: 0.3,
+      type: 'triangle',
+      startFreq: this.jitter(175, 0.06),
+      endFreq: 95,
+      gain: 0.12,
+      duration: 0.18,
     });
     this.playNoise({
-      filterType: 'lowpass',
-      startFreq: 500,
-      gain: 0.14,
-      duration: 0.25,
+      filterType: 'bandpass',
+      q: 2.0,
+      startFreq: 540,
+      endFreq: 240,
+      gain: 0.09,
+      duration: 0.14,
     });
   }
 
-  public playPropBreak(kind: 'crate' | 'urn' | 'low_cover' = 'crate'): void {
+  public playChestOpen(): void {
+    // Sparkling gilded loot chest fanfare
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    this.playNoise({ filterType: 'bandpass', q: 1.8, startFreq: 1400, endFreq: 420, gain: 0.12, duration: 0.12 });
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({
+        type: i >= 3 ? 'sine' : 'triangle',
+        startFreq: notes[i],
+        gain: 0.105,
+        duration: 0.26,
+        delay: 0.03 + i * 0.052,
+      });
+    }
+  }
+
+  public playPropBreak(
+    kind: 'crate' | 'urn' | 'low_cover' | 'bookshelf' | 'table' | 'bench' | 'brazier' | 'chest' = 'crate'
+  ): void {
+    if (kind === 'chest') {
+      this.playChestOpen();
+      return;
+    }
+    if (kind === 'brazier') {
+      this.playTone({ type: 'sine', startFreq: this.jitter(540, 0.08), endFreq: 180, gain: 0.11, duration: 0.16 });
+      this.playNoise({ filterType: 'bandpass', q: 1.2, startFreq: 2200, endFreq: 320, gain: 0.16, duration: 0.24 });
+      return;
+    }
+    if (kind === 'bookshelf') {
+      this.playNoise({ filterType: 'lowpass', startFreq: 950, endFreq: 220, gain: 0.16, duration: 0.24 });
+      this.playNoise({ filterType: 'highpass', startFreq: 3200, endFreq: 1400, gain: 0.08, duration: 0.16, delay: 0.05 });
+      this.playTone({ type: 'triangle', startFreq: this.jitter(220, 0.06), endFreq: 78, gain: 0.11, duration: 0.14 });
+      return;
+    }
+    if (kind === 'table' || kind === 'bench') {
+      this.playNoise({ filterType: 'lowpass', startFreq: 860, endFreq: 200, gain: 0.16, duration: 0.2 });
+      this.playTone({ type: 'triangle', startFreq: this.jitter(240, 0.08), endFreq: 88, gain: 0.11, duration: 0.12 });
+      return;
+    }
     if (kind === 'urn') {
       this.playNoise({
         filterType: 'bandpass',
@@ -747,18 +1154,19 @@ export class ProceduralAudio {
         duration: 0.22,
       });
       this.playTone({
-        type: 'square',
-        startFreq: this.jitter(400, 0.08),
-        gain: 0.08,
-        duration: 0.09,
+        type: 'triangle',
+        startFreq: this.jitter(420, 0.08),
+        endFreq: 180,
+        gain: 0.09,
+        duration: 0.11,
       });
       return;
     }
     if (kind === 'low_cover') {
       this.playTone({
-        type: 'square',
-        startFreq: this.jitter(220, 0.08),
-        endFreq: 95,
+        type: 'triangle',
+        startFreq: this.jitter(210, 0.08),
+        endFreq: 82,
         gain: 0.14,
         duration: 0.18,
       });
@@ -778,10 +1186,11 @@ export class ProceduralAudio {
       duration: 0.2,
     });
     this.playTone({
-      type: 'square',
-      startFreq: this.jitter(320, 0.08),
+      type: 'triangle',
+      startFreq: this.jitter(300, 0.08),
+      endFreq: 120,
       gain: 0.09,
-      duration: 0.08,
+      duration: 0.1,
     });
   }
 
@@ -874,6 +1283,38 @@ export class ProceduralAudio {
       endFreq: 120,
       gain: 0.12,
       duration: 0.2,
+    });
+  }
+
+  public playSynergyUnlocked(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone({
+        type: 'triangle',
+        startFreq: notes[i],
+        endFreq: notes[i] * 1.03,
+        gain: 0.1,
+        duration: 0.22,
+        delay: i * 0.065,
+      });
+    }
+  }
+
+  public playSpecialRoomEnter(): void {
+    this.playTone({
+      type: 'sawtooth',
+      startFreq: 165,
+      endFreq: 110,
+      gain: 0.08,
+      duration: 0.36,
+    });
+    this.playTone({
+      type: 'triangle',
+      startFreq: 330,
+      endFreq: 247,
+      gain: 0.09,
+      duration: 0.28,
+      delay: 0.04,
     });
   }
 }

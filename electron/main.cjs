@@ -334,8 +334,10 @@ function registerIpcHandlers() {
     const display = screen.getDisplayMatching(win.getBounds());
     const workW = Math.max(960, display.workAreaSize.width);
     const workH = Math.max(540, display.workAreaSize.height);
-    const safeW = Math.round(Math.max(960, Math.min(reqW, workW)));
-    const safeH = Math.round(Math.max(540, Math.min(reqH, workH)));
+    // Preserve exact aspect ratio (e.g. 16:9) when fitting inside the display's usable work area.
+    const fitScale = Math.min(1, workW / reqW, workH / reqH);
+    const safeW = Math.round(Math.max(960, Math.min(workW, reqW * fitScale)));
+    const safeH = Math.round(Math.max(540, Math.min(workH, reqH * fitScale)));
     win.setContentSize(safeW, safeH);
     win.center();
     return true;

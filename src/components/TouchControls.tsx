@@ -334,7 +334,7 @@ export function TouchControls({
               onUnlockAudio();
               onUseOffhand();
             }}
-            className="relative w-12 h-12 rounded-full bg-slate-900/85 border-2 flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+            className="relative w-12 h-12 rounded-md bg-[#171127]/90 border-2 flex items-center justify-center shadow-[2px_2px_0_#070310] active:translate-y-[1px] transition-transform"
             style={{
               borderColor: offhand.accent,
               boxShadow: `0 0 14px ${offhand.accent}45`,
@@ -363,7 +363,7 @@ export function TouchControls({
               ? 'bg-amber-400/35 border-amber-300 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.65)] scale-105'
               : isReloading
                 ? 'bg-sky-900/70 border-sky-400/60 text-sky-200'
-                : 'bg-slate-900/75 border-slate-600/80 text-slate-200'
+                : 'bg-[#1d1532]/90 border-[#524670] text-[#f5eedc]'
           }`}
         >
           {inActiveReloadWindow ? t.activeReload : t.reload}
@@ -381,7 +381,7 @@ export function TouchControls({
           className={`w-[54px] h-[54px] rounded-full font-mono text-[11px] font-extrabold flex items-center justify-center shadow-lg active:scale-95 transition-all border-2 ${
             dashReady
               ? 'bg-cyan-500/30 border-cyan-300 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.4)]'
-              : 'bg-slate-900/70 border-slate-700/80 text-slate-400 opacity-75'
+              : 'bg-[#140e24]/85 border-[#443860] text-[#9d8dbe] opacity-75'
           }`}
         >
           {t.dash}

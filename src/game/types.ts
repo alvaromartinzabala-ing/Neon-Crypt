@@ -12,7 +12,7 @@ export type Direction = 'north' | 'south' | 'east' | 'west';
 export type FloorNumber = 1 | 2 | 3 | 4 | 5;
 export type FloorTheme = 'crypt' | 'reactor' | 'void' | 'foundry' | 'cryo';
 
-export type RoomType = 'start' | 'combat' | 'treasure' | 'shop' | 'boss';
+export type RoomType = 'start' | 'combat' | 'treasure' | 'shop' | 'challenge' | 'boss';
 
 export type EnemyKind =
   | 'rusher'
@@ -114,9 +114,13 @@ export type UpgradeId =
   | 'cryo_rounds'
   | 'shield_siphon';
 
-export type SynergyId = 'prism_beam_synergy' | 'plasma_cannon_synergy';
+export type SynergyId =
+  | 'prism_beam_synergy'
+  | 'plasma_cannon_synergy'
+  | 'storm_bounce_synergy'
+  | 'cluster_nova_synergy';
 
-export type WeaponId = 'pulse';
+export type WeaponId = 'pulse' | 'smg' | 'shotgun' | 'rail' | 'plasma_blaster';
 
 export type OffhandRelicId =
   | 'healing_potion'
@@ -135,6 +139,8 @@ export interface OffhandRelicDefinition {
   weight: number;
 }
 
+export type WeaponRarity = 'common' | 'rare' | 'epic';
+
 export interface WeaponDefinition {
   id: WeaponId;
   name: string;
@@ -146,6 +152,14 @@ export interface WeaponDefinition {
   damage: number;
   chargeTime?: number;
   accent: string;
+  pellets: number;
+  spread: number;
+  projectileSpeed: number;
+  projectileRadius: number;
+  pierceBonus: number;
+  explosiveRadius: number;
+  bulletColor: string;
+  rarity: WeaponRarity;
 }
 
 export interface WeaponInstance {
@@ -155,6 +169,7 @@ export interface WeaponInstance {
   magAmmo: number;
   magSize: number;
   empoweredShots: number;
+  level: number;
 }
 
 export interface Vec2 {
@@ -169,7 +184,17 @@ export interface Rect {
   h: number;
 }
 
-export type ObstacleKind = 'pillar' | 'crate' | 'urn' | 'barrel' | 'low_cover';
+export type ObstacleKind =
+  | 'pillar'
+  | 'crate'
+  | 'urn'
+  | 'barrel'
+  | 'low_cover'
+  | 'bookshelf'
+  | 'table'
+  | 'bench'
+  | 'brazier'
+  | 'chest';
 
 export interface Obstacle {
   id: string;
@@ -187,6 +212,7 @@ export interface Obstacle {
 export type PedestalKind =
   | 'upgrade_choice'
   | 'relic_free'
+  | 'weapon_drop'
   | 'shop_heal'
   | 'shop_shield'
   | 'shop_upgrade'
@@ -205,6 +231,7 @@ export interface Pedestal {
   cost: number; // 0 = free
   upgradeId?: UpgradeId;
   relicId?: OffhandRelicId;
+  weaponId?: WeaponId;
   pulse: number;
   chargeProgress: number; // 0..1 stand-to-buy progress for shop pedestals
 }
@@ -493,6 +520,10 @@ export interface ProjectileEntity {
   splitOnExpire?: boolean;
   isPrismSynergy?: boolean;
   isPlasmaSynergy?: boolean;
+  isStormSynergy?: boolean;
+  isClusterSynergy?: boolean;
+  bounceBonus?: number;
+  clusterShard?: boolean;
   explosiveLevel?: number;
   chainLightningLevel?: number;
   cryoLevel?: number;
@@ -585,6 +616,11 @@ export interface WeaponHudSlot {
   empowered: boolean;
   accent: string;
   active: boolean;
+  level: number;
+  maxLevel: number;
+  upgradeCost: number | null;
+  canUpgrade: boolean;
+  rarity: WeaponRarity;
 }
 
 export interface RunStats {
@@ -606,6 +642,18 @@ export interface OffhandHudSlot {
   accent: string;
   glowColor: string;
   aegisRemaining: number;
+}
+
+export interface ItemRevealInfo {
+  title: string;
+  name: string;
+  subtitle: string;
+  accent: string;
+  kind: 'relic' | 'upgrade' | 'synergy' | 'weapon';
+  relicId?: OffhandRelicId;
+  upgradeId?: UpgradeId;
+  weaponId?: WeaponId;
+  alpha: number;
 }
 
 export interface HudSnapshot {
@@ -648,9 +696,12 @@ export interface HudSnapshot {
   floorTheme: FloorTheme;
   minimapExpanded: boolean;
   bossIntro?: { name: string; subtitle: string; accent: string; alpha: number } | null;
+  itemReveal?: ItemRevealInfo | null;
   floorTransition?: { stage: 'fade_out' | 'title_hold' | 'fade_in'; floorNumber: FloorNumber; alpha: number } | null;
   floorPortalReady?: boolean;
   canInteract?: boolean;
+  metaCoins?: number;
+  activeWeaponIndex?: number;
 }
 
 export const WORLD = {

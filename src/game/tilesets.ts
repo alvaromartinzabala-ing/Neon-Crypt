@@ -39,40 +39,40 @@ export interface BiomeTilesetSpec {
 const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
   crypt: {
     theme: 'crypt',
-    floorBase: '#0d121d',
-    floorAlt: '#111827',
-    floorShade: '#080c14',
-    seamColor: 'rgba(148, 163, 184, 0.14)',
-    wallTop: '#070a10',
-    wallFront: '#1b2435',
-    wallFrontDeep: '#0f1623',
-    wallHighlight: 'rgba(56, 189, 248, 0.34)',
-    wallBevel: '#2a374f',
-    pillarTop: '#243047',
-    pillarFront: '#131b2b',
-    pillarEdge: '#3d5170',
-    accent: '#38bdf8',
-    accentAlt: '#f59e0b',
+    floorBase: '#3a2b36',
+    floorAlt: '#44333f',
+    floorShade: '#2d212b',
+    seamColor: 'rgba(18, 10, 24, 0.56)',
+    wallTop: '#161021',
+    wallFront: '#4e415e',
+    wallFrontDeep: '#2e243b',
+    wallHighlight: 'rgba(245, 224, 210, 0.34)',
+    wallBevel: '#635375',
+    pillarTop: '#564768',
+    pillarFront: '#2e243b',
+    pillarEdge: '#0b0514',
+    accent: '#f43f5e',
+    accentAlt: '#fbbf24',
     torchColor: '#fbbf24',
-    moteColor: '#7dd3fc',
-    moteAltColor: '#fcd34d',
-    moteSpeed: 11,
+    moteColor: '#fde68a',
+    moteAltColor: '#fda4af',
+    moteSpeed: 10,
     wallLightKind: 'torch',
   },
   reactor: {
     theme: 'reactor',
-    floorBase: '#0b141c',
-    floorAlt: '#0f1d28',
-    floorShade: '#060c12',
-    seamColor: 'rgba(45, 212, 191, 0.16)',
-    wallTop: '#060b10',
-    wallFront: '#172936',
-    wallFrontDeep: '#0c1821',
-    wallHighlight: 'rgba(34, 211, 238, 0.42)',
-    wallBevel: '#244052',
-    pillarTop: '#1f3947',
-    pillarFront: '#10212b',
-    pillarEdge: '#38bdf8',
+    floorBase: '#1b2c38',
+    floorAlt: '#223645',
+    floorShade: '#13202a',
+    seamColor: 'rgba(8, 14, 22, 0.56)',
+    wallTop: '#0d151d',
+    wallFront: '#2c4658',
+    wallFrontDeep: '#182b38',
+    wallHighlight: 'rgba(103, 232, 249, 0.36)',
+    wallBevel: '#3e627a',
+    pillarTop: '#36566c',
+    pillarFront: '#1a2d3a',
+    pillarEdge: '#070e14',
     accent: '#22d3ee',
     accentAlt: '#fbbf24',
     torchColor: '#22d3ee',
@@ -83,18 +83,18 @@ const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
   },
   void: {
     theme: 'void',
-    floorBase: '#110c1f',
-    floorAlt: '#171029',
-    floorShade: '#090612',
-    seamColor: 'rgba(192, 132, 252, 0.18)',
-    wallTop: '#07040e',
-    wallFront: '#22163b',
-    wallFrontDeep: '#120b24',
-    wallHighlight: 'rgba(192, 132, 252, 0.44)',
-    wallBevel: '#362359',
-    pillarTop: '#2c1e4a',
-    pillarFront: '#160d2a',
-    pillarEdge: '#a855f7',
+    floorBase: '#221536',
+    floorAlt: '#2a1a42',
+    floorShade: '#180f28',
+    seamColor: 'rgba(10, 4, 18, 0.6)',
+    wallTop: '#0d0718',
+    wallFront: '#3a245e',
+    wallFrontDeep: '#201338',
+    wallHighlight: 'rgba(216, 180, 254, 0.42)',
+    wallBevel: '#51347f',
+    pillarTop: '#452b6d',
+    pillarFront: '#211338',
+    pillarEdge: '#090312',
     accent: '#c084fc',
     accentAlt: '#f472b6',
     torchColor: '#d946ef',
@@ -105,18 +105,18 @@ const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
   },
   foundry: {
     theme: 'foundry',
-    floorBase: '#150d0a',
-    floorAlt: '#1c110d',
-    floorShade: '#0d0806',
-    seamColor: 'rgba(249, 115, 22, 0.2)',
-    wallTop: '#090605',
-    wallFront: '#291813',
-    wallFrontDeep: '#140b09',
-    wallHighlight: 'rgba(251, 146, 60, 0.44)',
-    wallBevel: '#44261c',
-    pillarTop: '#382018',
-    pillarFront: '#1a0f0c',
-    pillarEdge: '#f97316',
+    floorBase: '#2b1b15',
+    floorAlt: '#362119',
+    floorShade: '#1e120e',
+    seamColor: 'rgba(12, 6, 4, 0.62)',
+    wallTop: '#120a07',
+    wallFront: '#4a2c20',
+    wallFrontDeep: '#291610',
+    wallHighlight: 'rgba(251, 146, 60, 0.42)',
+    wallBevel: '#673d2b',
+    pillarTop: '#563325',
+    pillarFront: '#2a1610',
+    pillarEdge: '#0c0503',
     accent: '#f97316',
     accentAlt: '#fbbf24',
     torchColor: '#fb923c',
@@ -127,18 +127,18 @@ const BIOME_SPECS: Record<FloorTheme, BiomeTilesetSpec> = {
   },
   cryo: {
     theme: 'cryo',
-    floorBase: '#07131e',
-    floorAlt: '#0c1f2e',
-    floorShade: '#040c14',
-    seamColor: 'rgba(125, 211, 252, 0.18)',
-    wallTop: '#03080e',
-    wallFront: '#132a3d',
-    wallFrontDeep: '#091724',
-    wallHighlight: 'rgba(186, 230, 253, 0.48)',
-    wallBevel: '#224763',
-    pillarTop: '#1c3e59',
-    pillarFront: '#0d2030',
-    pillarEdge: '#7dd3fc',
+    floorBase: '#132a3c',
+    floorAlt: '#1a374d',
+    floorShade: '#0d1e2b',
+    seamColor: 'rgba(6, 14, 24, 0.54)',
+    wallTop: '#07121c',
+    wallFront: '#244b69',
+    wallFrontDeep: '#132b3e',
+    wallHighlight: 'rgba(224, 242, 254, 0.46)',
+    wallBevel: '#36688e',
+    pillarTop: '#2e5d80',
+    pillarFront: '#152e42',
+    pillarEdge: '#050c14',
     accent: '#7dd3fc',
     accentAlt: '#fde68a',
     torchColor: '#e0f2fe',
@@ -184,6 +184,7 @@ export function hashStringDeterministic(text: string): number {
 
 function getRoomFrameAccent(type: RoomType, spec: BiomeTilesetSpec): string {
   if (type === 'boss') return COLORS.WALL_EDGE_BOSS;
+  if (type === 'challenge') return '#fbbf24';
   if (type === 'treasure') return COLORS.WALL_EDGE_TREASURE;
   if (type === 'shop') return COLORS.WALL_EDGE_SHOP;
   return spec.accent;
@@ -350,35 +351,40 @@ function bakeFloorTiles(
       const roll = rng();
 
       if (spec.theme === 'crypt') {
-        // Obsidian stone flagstones with subtle tone variation and bevelled edges
-        ctx.fillStyle = roll < 0.38 ? spec.floorAlt : roll < 0.5 ? spec.floorShade : spec.floorBase;
+        // Warm dusty plum-brown carved flagstones matching the Neon Crypt visual boards
+        ctx.fillStyle = roll < 0.38 ? spec.floorAlt : roll < 0.56 ? spec.floorShade : spec.floorBase;
         ctx.fillRect(tx + 1, ty + 1, tw - 2, th - 2);
         ctx.strokeStyle = spec.seamColor;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(tx + 1, ty + 1, tw - 2, th - 2);
 
-        // Inner highlight bevel along top/left lip
-        ctx.fillStyle = 'rgba(203, 213, 225, 0.035)';
-        ctx.fillRect(tx + 2, ty + 2, tw - 4, 2);
-        ctx.fillRect(tx + 2, ty + 2, 2, th - 4);
+        // Warm top/left chunky pixel bevel highlight
+        ctx.fillStyle = 'rgba(248, 224, 212, 0.08)';
+        ctx.fillRect(tx + 2, ty + 2, tw - 4, 3);
+        ctx.fillRect(tx + 2, ty + 2, 3, th - 4);
+        // Subtle lower-right recessed shade lip
+        ctx.fillStyle = 'rgba(12, 6, 18, 0.24)';
+        ctx.fillRect(tx + 2, ty + th - 5, tw - 4, 3);
 
-        // Occasional chipped corner or rune inlay
-        if (roll > 0.87 && quality !== 'low') {
-          ctx.strokeStyle = hexRgba(rng() < 0.65 ? spec.accent : spec.accentAlt, 0.16);
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(tx + 11, ty + 11, tw - 22, th - 22);
-          ctx.fillStyle = hexRgba(spec.accent, 0.08);
+        // Occasional chipped crack, mossy brick pebble, or ancient floor glyph
+        if (roll > 0.88 && quality !== 'low') {
+          ctx.strokeStyle = hexRgba(rng() < 0.55 ? spec.accentAlt : spec.accent, 0.22);
+          ctx.lineWidth = 2;
+          ctx.strokeRect(tx + 12, ty + 12, tw - 24, th - 24);
+          ctx.fillStyle = hexRgba(spec.accentAlt, 0.14);
+          ctx.fillRect(tx + tw / 2 - 4, ty + th / 2 - 4, 8, 8);
+        } else if (roll < 0.16) {
+          ctx.strokeStyle = 'rgba(18, 10, 24, 0.55)';
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(tx + tw / 2, ty + th / 2, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (roll < 0.14) {
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(tx + 8 + rng() * 14, ty + 6);
-          ctx.lineTo(tx + tw * 0.55, ty + th * 0.48);
-          ctx.lineTo(tx + tw - 8 - rng() * 10, ty + th - 6);
+          ctx.moveTo(tx + 10 + rng() * 12, ty + 8);
+          ctx.lineTo(tx + tw * 0.52, ty + th * 0.48);
+          ctx.lineTo(tx + tw - 10 - rng() * 10, ty + th - 8);
           ctx.stroke();
+        } else if (roll > 0.62 && roll < 0.72) {
+          ctx.fillStyle = 'rgba(26, 14, 28, 0.35)';
+          ctx.fillRect(tx + 12, ty + 18, 6, 4);
+          ctx.fillRect(tx + 36, ty + 34, 4, 4);
         }
       } else if (spec.theme === 'reactor') {
         // Bolted steel deck plates and recessed grates
@@ -618,96 +624,278 @@ function bake25DWalls(
   const W = WORLD.ROOM_WIDTH;
   const H = WORLD.ROOM_HEIGHT;
   const wt = WORLD.WALL_THICKNESS;
-  const faceH = 22;
+  const faceH = 26;
   const frameAccent = getRoomFrameAccent(room.type, spec);
+  const rng = createSeededRng(hashStringDeterministic(`wall:${room.key}:${spec.theme}`));
 
-  // Outer wall top cap
-  ctx.fillStyle = spec.wallTop;
+  // Deep dark outer ink framing matching the reference boards
+  ctx.fillStyle = '#0b0614';
   ctx.fillRect(0, 0, W, wt);
   ctx.fillRect(0, H - wt, W, wt);
   ctx.fillRect(0, 0, wt, H);
   ctx.fillRect(W - wt, 0, wt, H);
 
-  // Subtle stone/metal masonry lines on upper cap
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-  ctx.lineWidth = 1;
-  for (let x = wt; x < W - wt; x += 64) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, wt - faceH);
-    ctx.moveTo(x, H - wt + 10);
-    ctx.lineTo(x, H);
-    ctx.stroke();
-  }
+  // Helper to paint chunky pixel-art staggered bricks inside any rectangular wall region
+  const drawBrickBand = (
+    rx: number,
+    ry: number,
+    rw: number,
+    rh: number,
+    brickW: number,
+    brickH: number,
+    lightCol: string,
+    midCol: string,
+    darkCol: string
+  ) => {
+    const rows = Math.ceil(rh / brickH);
+    for (let r = 0; r < rows; r++) {
+      const by = ry + r * brickH;
+      const bh = Math.min(brickH, ry + rh - by);
+      if (bh < 3) continue;
+      const stagger = (r % 2) * Math.floor(brickW * 0.5);
+      for (let bx = rx - stagger; bx < rx + rw; bx += brickW) {
+        const cx0 = Math.max(rx, bx);
+        const cx1 = Math.min(rx + rw, bx + brickW);
+        const bw = cx1 - cx0;
+        if (bw < 4) continue;
+        const tone = rng();
+        // Mortar gap in deep ink
+        ctx.fillStyle = '#0a0514';
+        ctx.fillRect(cx0, by, bw, bh);
+        // Inner brick face
+        ctx.fillStyle = tone < 0.28 ? darkCol : tone > 0.72 ? lightCol : midCol;
+        ctx.fillRect(cx0 + 2, by + 2, Math.max(1, bw - 4), Math.max(1, bh - 4));
+        // Crisp top-left pixel bevel highlight
+        ctx.fillStyle = 'rgba(248, 232, 224, 0.16)';
+        ctx.fillRect(cx0 + 2, by + 2, Math.max(1, bw - 4), 2);
+        ctx.fillRect(cx0 + 2, by + 2, 2, Math.max(1, bh - 4));
+        // Bottom shade lip
+        ctx.fillStyle = 'rgba(8, 3, 14, 0.34)';
+        ctx.fillRect(cx0 + 2, by + bh - 4, Math.max(1, bw - 4), 2);
+        // Occasional pixel crack chip
+        if (tone > 0.88 && bw >= 18 && bh >= 10) {
+          ctx.fillStyle = '#0a0514';
+          ctx.fillRect(cx0 + Math.floor(bw * 0.45), by + 3, 2, 5);
+          ctx.fillRect(cx0 + Math.floor(bw * 0.45) + 2, by + 6, 2, 3);
+        }
+      }
+    }
+  };
 
-  // 2.5D vertical front face on the North wall
-  const northGrad = ctx.createLinearGradient(0, wt - faceH, 0, wt);
-  northGrad.addColorStop(0, spec.wallFront);
-  northGrad.addColorStop(1, spec.wallFrontDeep);
-  ctx.fillStyle = northGrad;
-  ctx.fillRect(wt, wt - faceH, W - wt * 2, faceH);
+  // Top parapet cap stones along all 4 outer rims
+  drawBrickBand(0, 0, W, wt - faceH, 44, 18, spec.wallBevel, spec.wallFrontDeep, spec.wallTop);
+  drawBrickBand(0, H - wt + 10, W, wt - 10, 44, 18, spec.wallBevel, spec.wallFrontDeep, spec.wallTop);
+  drawBrickBand(0, 0, wt - 14, H, 32, 22, spec.wallBevel, spec.wallFrontDeep, spec.wallTop);
+  drawBrickBand(W - wt + 14, 0, wt - 14, H, 32, 22, spec.wallBevel, spec.wallFrontDeep, spec.wallTop);
 
-  // Architectural wall ribs/courses on North front face
-  for (let x = wt; x < W - wt; x += 48) {
-    ctx.fillStyle = 'rgba(2, 6, 12, 0.28)';
-    ctx.fillRect(x, wt - faceH, 2, faceH);
-    if (spec.theme === 'crypt') {
-      ctx.fillRect(x + 2, wt - faceH * 0.5, 46, 1.5);
-    } else if (spec.theme === 'reactor') {
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-      ctx.fillRect(x + 12, wt - faceH + 7, 24, 3);
-    } else if (spec.theme === 'void') {
-      ctx.fillStyle = 'rgba(192, 132, 252, 0.14)';
-      ctx.fillRect(x + 20, wt - faceH + 3, 2, faceH - 6);
-    } else if (spec.theme === 'foundry') {
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
-      ctx.fillRect(x + 10, wt - faceH + 6, 28, 3);
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
-      ctx.fillRect(x + 10, wt - faceH + 11, 28, 1.5);
-    } else if (spec.theme === 'cryo') {
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
-      ctx.fillRect(x + 22, wt - faceH + 3, 2, faceH - 6);
-      ctx.fillStyle = 'rgba(253, 230, 138, 0.18)';
-      ctx.fillRect(x + 18, wt - faceH + 8, 10, 1.5);
+  // 2.5D vertical chunky brick facade on North wall
+  drawBrickBand(wt, wt - faceH, W - wt * 2, faceH, 36, 13, spec.wallBevel, spec.wallFront, spec.wallFrontDeep);
+
+  // Biome horizontal energy / magma / frost seams embedded in North wall bricks
+  if (spec.theme === 'crypt') {
+    // Tattered royal castle banners / tapestries hanging along the North stone facade
+    const bannerXs = [wt + 92, wt + 250, W - wt - 278, W - wt - 120];
+    for (let bi = 0; bi < bannerXs.length; bi++) {
+      const bx = bannerXs[bi];
+      const by = wt - faceH + 2;
+      if (room.doors.north && bx > W / 2 - WORLD.DOOR_WIDTH * 0.72 && bx < W / 2 + WORLD.DOOR_WIDTH * 0.62) continue;
+      ctx.fillStyle = '#0a0514';
+      ctx.fillRect(bx - 2, by - 2, 24, 30);
+      ctx.fillStyle = bi % 2 === 0 ? '#7f1d2f' : '#3e235c';
+      ctx.fillRect(bx, by, 20, 24);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(bx - 2, by, 24, 3);
+      ctx.fillRect(bx + 8, by + 7, 4, 10);
+      ctx.fillRect(bx + 5, by + 10, 10, 3);
+      ctx.fillStyle = '#0a0514';
+      ctx.fillRect(bx + 6, by + 21, 8, 4);
+    }
+
+    // Pixel-art wall bottle shelf, bar counter with brass taps, and upright piano (inspired by Contexto/images.jpeg!)
+    const drawHangingBottleShelf = (sx: number, sy: number) => {
+      if (room.doors.north && sx + 64 > W / 2 - WORLD.DOOR_WIDTH * 0.75 && sx < W / 2 + WORLD.DOOR_WIDTH * 0.75) return;
+      ctx.fillStyle = '#2d1812';
+      ctx.fillRect(sx, sy, 62, 24);
+      ctx.fillStyle = '#8b5232';
+      ctx.fillRect(sx + 1, sy, 60, 3); // top cornice
+      ctx.fillRect(sx + 1, sy + 11, 60, 3); // mid shelf
+      ctx.fillRect(sx + 1, sy + 21, 60, 3); // bottom shelf
+      ctx.fillRect(sx + 1, sy, 4, 24); // left bracket
+      ctx.fillRect(sx + 57, sy, 4, 24); // right bracket
+      // Green & blue glass bottles sitting neatly on both shelves
+      const bottles = [
+        [sx + 8, sy + 4, '#15803d', '#4ade80'],
+        [sx + 18, sy + 3, '#0284c7', '#7dd3fc'],
+        [sx + 30, sy + 4, '#15803d', '#86efac'],
+        [sx + 44, sy + 3, '#166534', '#4ade80'],
+        [sx + 10, sy + 14, '#166534', '#4ade80'],
+        [sx + 22, sy + 14, '#0369a1', '#38bdf8'],
+        [sx + 36, sy + 13, '#15803d', '#86efac'],
+        [sx + 48, sy + 14, '#0e7490', '#67e8f9'],
+      ] as const;
+      for (const [bx, by, dark, hi] of bottles) {
+        ctx.fillStyle = dark;
+        ctx.fillRect(bx, by + 2, 6, 5);
+        ctx.fillRect(bx + 2, by, 2, 2);
+        ctx.fillStyle = hi;
+        ctx.fillRect(bx + 1, by + 3, 2, 3);
+      }
+    };
+    const drawUprightPiano = (px: number, py: number) => {
+      if (room.doors.north && px + 58 > W / 2 - WORLD.DOOR_WIDTH * 0.78 && px < W / 2 + WORLD.DOOR_WIDTH * 0.78) return;
+      ctx.fillStyle = '#0a0514';
+      ctx.fillRect(px - 2, py - 2, 58, 38);
+      // Warm walnut upright piano casing
+      ctx.fillStyle = '#5c311f';
+      ctx.fillRect(px, py, 54, 34);
+      ctx.fillStyle = '#9c603d';
+      ctx.fillRect(px + 2, py, 50, 3); // sunlit lid bevel
+      ctx.fillStyle = '#754128';
+      ctx.fillRect(px + 4, py + 4, 46, 13);
+      // Sheet music stand
+      ctx.fillStyle = '#f8f2e2';
+      ctx.fillRect(px + 20, py + 6, 14, 9);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(px + 26, py + 6, 1, 9);
+      ctx.fillRect(px + 22, py + 9, 3, 1);
+      ctx.fillRect(px + 29, py + 11, 3, 1);
+      // Crisp white & black keyboard strip
+      ctx.fillStyle = '#fff8eb';
+      ctx.fillRect(px + 2, py + 18, 50, 5);
+      ctx.fillStyle = '#140c1c';
+      for (let kx = px + 6; kx < px + 48; kx += 7) {
+        ctx.fillRect(kx, py + 18, 2, 3);
+      }
+      // Foot pedals
+      ctx.fillStyle = '#d9a441';
+      ctx.fillRect(px + 22, py + 31, 3, 2);
+      ctx.fillRect(px + 29, py + 31, 3, 2);
+    };
+    const drawTavernCounter = (cx: number, cy: number) => {
+      if (room.doors.north && cx + 74 > W / 2 - WORLD.DOOR_WIDTH * 0.78 && cx < W / 2 + WORLD.DOOR_WIDTH * 0.78) return;
+      ctx.fillStyle = '#0a0514';
+      ctx.fillRect(cx - 2, cy - 2, 74, 24);
+      ctx.fillStyle = '#5c311f';
+      ctx.fillRect(cx, cy + 4, 70, 16);
+      // Vertical paneled slats
+      ctx.fillStyle = '#8b5232';
+      for (let sx = cx + 4; sx < cx + 66; sx += 8) {
+        ctx.fillRect(sx, cy + 6, 5, 11);
+      }
+      ctx.fillStyle = '#b47448';
+      ctx.fillRect(cx - 1, cy, 72, 5); // overhanging bar top
+      // Twin brass ale taps
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(cx + 50, cy - 6, 3, 7);
+      ctx.fillRect(cx + 59, cy - 6, 3, 7);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(cx + 48, cy - 7, 5, 2);
+      ctx.fillRect(cx + 57, cy - 7, 5, 2);
+      // Mugs on counter
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(cx + 12, cy - 5, 5, 5);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(cx + 22, cy - 6, 5, 6);
+    };
+
+    if (room.type === 'start' || room.type === 'shop') {
+      drawHangingBottleShelf(wt + 126, wt - faceH - 12);
+      drawTavernCounter(wt + 122, wt + 4);
+      drawUprightPiano(W - wt - 196, wt - 6);
+    } else if (room.type === 'combat' && rng() < 0.65) {
+      drawHangingBottleShelf(rng() < 0.5 ? wt + 126 : W - wt - 196, wt - faceH - 12);
+      if (rng() < 0.45) drawUprightPiano(W - wt - 196, wt - 6);
+    }
+  } else if (spec.theme === 'reactor') {
+    for (let x = wt + 16; x < W - wt - 24; x += 64) {
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.35)';
+      ctx.fillRect(x, wt - 14, 28, 3);
+      // Wall gauge console panels & pressurized vertical coolant pipes
+      if ((x / 64) % 2 === 0 && (!room.doors.north || x < W / 2 - 80 || x > W / 2 + 60)) {
+        ctx.fillStyle = '#0c1620';
+        ctx.fillRect(x + 32, wt - 22, 22, 18);
+        ctx.fillStyle = '#06b6d4';
+        ctx.fillRect(x + 35, wt - 19, 10, 5);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(x + 47, wt - 19, 4, 4);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x + 35, wt - 11, 16, 4);
+      }
+    }
+  } else if (spec.theme === 'foundry') {
+    for (let x = wt + 16; x < W - wt - 24; x += 64) {
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.42)';
+      ctx.fillRect(x, wt - 14, 28, 3);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
+      ctx.fillRect(x + 4, wt - 13, 20, 1);
+      // Dripping iron forge vents & molten grates on North wall
+      if ((x / 64) % 2 === 1 && (!room.doors.north || x < W / 2 - 80 || x > W / 2 + 60)) {
+        ctx.fillStyle = '#1c0c08';
+        ctx.fillRect(x + 34, wt - 23, 20, 18);
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(x + 37, wt - 20, 14, 12);
+        ctx.fillStyle = '#291712';
+        ctx.fillRect(x + 40, wt - 20, 3, 12);
+        ctx.fillRect(x + 46, wt - 20, 3, 12);
+      }
+    }
+  } else if (spec.theme === 'cryo') {
+    for (let x = wt + 22; x < W - wt - 24; x += 72) {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.36)';
+      ctx.fillRect(x, wt - 20, 3, 14);
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.28)';
+      ctx.fillRect(x - 4, wt - 14, 11, 2);
+      // Hanging frost icicles along parapet rim
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(x + 22, wt - faceH + 1, 6, 8);
+      ctx.fillRect(x + 24, wt - faceH + 9, 2, 7);
+      ctx.fillRect(x + 34, wt - faceH + 1, 4, 6);
+    }
+  } else if (spec.theme === 'void') {
+    for (let x = wt + 22; x < W - wt - 24; x += 72) {
+      ctx.fillStyle = 'rgba(217, 70, 239, 0.3)';
+      ctx.fillRect(x, wt - 19, 3, 13);
+      // Arcane floating amethyst wall sigils
+      if (!room.doors.north || x < W / 2 - 80 || x > W / 2 + 60) {
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.45)';
+        ctx.fillRect(x + 28, wt - 20, 10, 10);
+        ctx.fillStyle = '#fdf4ff';
+        ctx.fillRect(x + 32, wt - 16, 2, 2);
+      }
     }
   }
 
-  // Top bevel rim highlight separating cap from vertical facade
+  // Side walls chunky vertical brick rim strips (East & West)
+  drawBrickBand(wt - 16, wt - faceH, 16, H - wt * 2 + faceH, 16, 22, spec.wallBevel, spec.wallFront, spec.wallFrontDeep);
+  drawBrickBand(W - wt, wt - faceH, 16, H - wt * 2 + faceH, 16, 22, spec.wallBevel, spec.wallFront, spec.wallFrontDeep);
+
+  // South wall inner thick brick cap
+  drawBrickBand(wt - 16, H - wt, W - wt * 2 + 32, 14, 40, 14, spec.wallBevel, spec.wallFront, spec.wallFrontDeep);
+
+  // Crisp top inner bevel ledge separating top cap from vertical brick facade
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(wt - 4, wt - faceH - 4, W - wt * 2 + 8, 4);
   ctx.fillStyle = spec.wallBevel;
-  ctx.fillRect(wt - 4, wt - faceH - 3, W - wt * 2 + 8, 3);
+  ctx.fillRect(wt - 2, wt - faceH - 2, W - wt * 2 + 4, 3);
   ctx.fillStyle = spec.wallHighlight;
-  ctx.fillRect(wt, wt - faceH - 1, W - wt * 2, 1.2);
-
-  // Side walls bevel strips (East/West 2.5D rim)
-  ctx.fillStyle = spec.wallFront;
-  ctx.fillRect(wt - 10, wt - faceH, 10, H - wt * 2 + faceH);
-  ctx.fillRect(W - wt, wt - faceH, 10, H - wt * 2 + faceH);
-  ctx.fillStyle = spec.wallFrontDeep;
-  ctx.fillRect(wt - 4, wt, 4, H - wt * 2);
-  ctx.fillRect(W - wt, wt, 4, H - wt * 2);
-
-  // South wall inner bevel cap
-  ctx.fillStyle = spec.wallBevel;
-  ctx.fillRect(wt - 10, H - wt, W - wt * 2 + 20, 6);
-  ctx.fillStyle = spec.wallFrontDeep;
-  ctx.fillRect(wt - 10, H - wt + 6, W - wt * 2 + 20, 8);
+  ctx.fillRect(wt, wt - faceH - 1, W - wt * 2, 2);
 
   // Projected ambient occlusion shadows cast onto adjacent floor
   const nShadow = ctx.createLinearGradient(0, wt, 0, wt + 28);
-  nShadow.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
-  nShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  nShadow.addColorStop(0, 'rgba(8, 3, 14, 0.62)');
+  nShadow.addColorStop(1, 'rgba(8, 3, 14, 0)');
   ctx.fillStyle = nShadow;
   ctx.fillRect(wt, wt, W - wt * 2, 28);
 
   const wShadow = ctx.createLinearGradient(wt, 0, wt + 20, 0);
-  wShadow.addColorStop(0, 'rgba(0, 0, 0, 0.44)');
-  wShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  wShadow.addColorStop(0, 'rgba(8, 3, 14, 0.48)');
+  wShadow.addColorStop(1, 'rgba(8, 3, 14, 0)');
   ctx.fillStyle = wShadow;
   ctx.fillRect(wt, wt, 20, H - wt * 2);
 
   const eShadow = ctx.createLinearGradient(W - wt, 0, W - wt - 20, 0);
-  eShadow.addColorStop(0, 'rgba(0, 0, 0, 0.44)');
-  eShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  eShadow.addColorStop(0, 'rgba(8, 3, 14, 0.48)');
+  eShadow.addColorStop(1, 'rgba(8, 3, 14, 0)');
   ctx.fillStyle = eShadow;
   ctx.fillRect(W - wt - 20, wt, 20, H - wt * 2);
 
@@ -836,6 +1024,31 @@ function bakeBiomeRoom(
   const spec = getBiomeTilesetSpec(theme);
   const rng = createSeededRng((floorSeed * 1000003) ^ hashStringDeterministic(room.key));
   bakeFloorTiles(ctx, room, spec, rng, quality);
+  // Crisp pixel grain speckles across the floor for warm indie pixel-art depth (baked once per room)
+  ctx.save();
+  const wt = WORLD.WALL_THICKNESS;
+  for (let i = 0; i < 160; i++) {
+    const px = wt + 4 + Math.floor(rng() * (WORLD.ROOM_WIDTH - wt * 2 - 8) / 2) * 2;
+    const py = wt + 4 + Math.floor(rng() * (WORLD.ROOM_HEIGHT - wt * 2 - 8) / 2) * 2;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(248, 224, 212, 0.055)' : 'rgba(10, 5, 18, 0.2)';
+    ctx.fillRect(px, py, i % 5 === 0 ? 4 : 2, i % 7 === 0 ? 4 : 2);
+  }
+  ctx.restore();
+  // Subtle woven royal castle carpet runner anchoring Crypt interiors
+  if (spec.theme === 'crypt' && (room.type === 'start' || room.type === 'treasure' || room.type === 'combat' || room.type === 'challenge')) {
+    ctx.save();
+    const rx = WORLD.ROOM_WIDTH / 2 - 126;
+    const ry = WORLD.ROOM_HEIGHT / 2 - 64;
+    ctx.fillStyle = 'rgba(72, 18, 36, 0.34)';
+    ctx.fillRect(rx, ry, 252, 128);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rx + 6, ry + 6, 240, 116);
+    ctx.strokeStyle = 'rgba(225, 29, 72, 0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(rx + 14, ry + 14, 224, 100);
+    ctx.restore();
+  }
   bake25DWalls(ctx, room, spec);
 }
 
@@ -856,28 +1069,78 @@ export function drawContactShadow(
   ctx.restore();
 }
 
-/** Renders animated flickering glow cores over static mounted wall sconces. */
+/** Renders animated flickering glow cores, brick wall-wash cones & tiny rising embers over static wall sconces. */
 export function drawWallLightFixturesGlow(
   ctx: CanvasRenderingContext2D,
   room: RoomData,
   theme: FloorTheme,
-  time: number
+  time: number,
+  quality: VisualQuality = 'high'
 ): void {
   const lights = getRoomWallLights(room, theme);
+  const wt = WORLD.WALL_THICKNESS;
+  const W = WORLD.ROOM_WIDTH;
+  const H = WORLD.ROOM_HEIGHT;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < lights.length; i++) {
     const wl = lights[i];
-    const flicker = 0.72 + Math.sin(time * 7.5 + wl.phase) * 0.22 + Math.cos(time * 13 + wl.phase) * 0.08;
+    const flicker =
+      0.78 +
+      Math.sin(time * 7.5 + wl.phase) * 0.14 +
+      Math.cos(time * 13.7 + wl.phase * 1.9) * 0.08;
+
+    // Wide soft outer halo warming neighboring bricks
     ctx.fillStyle = wl.color;
-    ctx.globalAlpha = 0.26 * flicker;
+    ctx.globalAlpha = (quality === 'low' ? 0.18 : 0.34) * flicker;
     ctx.beginPath();
-    ctx.arc(wl.x, wl.y, 12 + flicker * 4, 0, Math.PI * 2);
+    ctx.arc(wl.x, wl.y, 18 + flicker * 8, 0, Math.PI * 2);
     ctx.fill();
+
+    // Directional brick wall-wash pool cast onto the room interior from each sconce
+    if (quality !== 'low') {
+      const isNorth = wl.y < wt + 4;
+      const isSouth = wl.y > H - wt - 4;
+      const isWest = wl.x < wt + 4;
+      const isEast = wl.x > W - wt - 4;
+      const ox = isWest ? 18 : isEast ? -18 : 0;
+      const oy = isNorth ? 22 : isSouth ? -16 : 0;
+      ctx.globalAlpha = 0.14 * flicker;
+      ctx.beginPath();
+      ctx.ellipse(wl.x + ox, wl.y + oy, isNorth || isSouth ? 34 : 24, isNorth || isSouth ? 20 : 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Flickering organic flame / plasma tongue for torches & foundry vents
+    if (wl.kind === 'torch' || wl.kind === 'vent') {
+      const sway = Math.sin(time * 9.2 + wl.phase * 2.3) * 2;
+      ctx.fillStyle = theme === 'foundry' ? '#fb923c' : '#fde047';
+      ctx.globalAlpha = 0.72 * flicker;
+      ctx.beginPath();
+      ctx.moveTo(wl.x - 4, wl.y + 1);
+      ctx.quadraticCurveTo(wl.x + sway, wl.y - 11 - flicker * 4, wl.x + 4, wl.y + 1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tiny rising pixel spark embers from each active torch / vent
+      if (quality !== 'low') {
+        const sparkCount = quality === 'high' ? 2 : 1;
+        for (let s = 0; s < sparkCount; s++) {
+          const cycle = ((time * (0.9 + s * 0.35) + wl.phase + s * 0.47) % 1);
+          const sx = wl.x + Math.sin(cycle * 9 + wl.phase + s) * 6;
+          const sy = wl.y - 4 - cycle * 26;
+          ctx.fillStyle = s % 2 === 0 ? '#fef08a' : wl.color;
+          ctx.globalAlpha = (1 - cycle) * 0.65;
+          ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
+        }
+      }
+    }
+
+    // Crisp incandescent white filament core
     ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = 0.55 * flicker;
+    ctx.globalAlpha = 0.68 * flicker;
     ctx.beginPath();
-    ctx.arc(wl.x, wl.y, 3, 0, Math.PI * 2);
+    ctx.arc(wl.x, wl.y, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -1075,9 +1338,12 @@ export function drawBiomeObstacle(
     ctx.lineTo(o.x + 6, o.y + o.h - faceH - 4);
     ctx.stroke();
 
-    ctx.strokeStyle = flash ? '#ffffff' : '#64748b';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = flash ? '#ffffff' : '#0a0514';
+    ctx.lineWidth = 2.6;
     ctx.strokeRect(o.x + 1, o.y + 1, o.w - 2, o.h - 2);
+    ctx.strokeStyle = flash ? '#ffffff' : '#94a3b8';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(o.x + 3, o.y + 3, o.w - 6, o.h - 6);
     ctx.fillStyle = '#94a3b8';
     ctx.fillRect(o.x + 2, o.y + 2, 5, 5);
     ctx.fillRect(o.x + o.w - 7, o.y + 2, 5, 5);
@@ -1169,6 +1435,294 @@ export function drawBiomeObstacle(
         ctx.lineTo(sx - 2, o.y + o.h - 6);
         ctx.stroke();
       }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (o.kind === 'bookshelf') {
+    // Rich ornate bookcase faithfully matching Contexto/pixel-art-bookshelf-for-game-assets-and-development-vector.jpg!
+    const bx = Math.round(o.x);
+    const by = Math.round(o.y);
+    const bw = Math.round(o.w);
+    const bh = Math.round(o.h);
+    drawContactShadow(ctx, bx + bw / 2 + 4, by + bh + 2, bw * 0.56, 8, 0.52);
+
+    const frameInk = '#2b1520';
+    const woodDark =
+      theme === 'reactor' ? '#1c2b3a' : theme === 'cryo' ? '#162d42' : theme === 'void' ? '#2c183d' : theme === 'foundry' ? '#3a1b14' : '#7b3c2c';
+    const woodMid =
+      theme === 'reactor' ? '#314b63' : theme === 'cryo' ? '#29506e' : theme === 'void' ? '#4a2b61' : theme === 'foundry' ? '#633022' : '#c07144';
+    const woodHi =
+      theme === 'reactor' ? '#67e8f9' : theme === 'cryo' ? '#bae6fd' : theme === 'void' ? '#c084fc' : theme === 'foundry' ? '#fb923c' : '#eab676';
+    const recess =
+      theme === 'reactor' ? '#091119' : theme === 'cryo' ? '#091a28' : theme === 'void' ? '#12081f' : '#2a161c';
+    const spineColors =
+      theme === 'reactor'
+        ? ['#22d3ee', '#38bdf8', '#fbbf24', '#94a3b8', '#f472b6']
+        : theme === 'void'
+          ? ['#c084fc', '#f472b6', '#818cf8', '#e2e8f0', '#fb7185']
+          : theme === 'cryo'
+            ? ['#bae6fd', '#7dd3fc', '#fde68a', '#f8fafc', '#818cf8']
+            : ['#df556c', '#5b8de0', '#38b279', '#f0c472', '#b948a8', '#e8dfd5'];
+
+    // Stout wooden foot plinths
+    ctx.fillStyle = frameInk;
+    ctx.fillRect(bx + 2, by + bh - 4, 8, 5);
+    ctx.fillRect(bx + bw - 10, by + bh - 4, 8, 5);
+    // Crisp dark plum-brown outline shell
+    ctx.fillStyle = flash ? '#ffffff' : frameInk;
+    ctx.fillRect(bx - 1, by - 1, bw + 2, bh - 1);
+    // Main warm wood body + sunlit top/side bevel highlights
+    ctx.fillStyle = flash ? '#fef3c7' : woodMid;
+    ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 5);
+    ctx.fillStyle = flash ? '#ffffff' : woodDark;
+    ctx.fillRect(bx + 1, by + bh - 8, bw - 2, 4); // bottom apron shadow
+    ctx.fillStyle = flash ? '#ffffff' : woodHi;
+    ctx.fillRect(bx + 2, by + 2, bw - 4, 2); // sunlit top rim
+    ctx.fillRect(bx + 2, by + 2, 2, bh - 10); // sunlit left edge
+
+    // 2 upper recessed shelf bays packed with varied vertical, slanted & stacked books + bottom twin drawers!
+    const drawerH = 12;
+    const innerTop = by + 5;
+    const innerBot = by + bh - drawerH - 5;
+    const innerH = Math.max(18, innerBot - innerTop);
+    const shelfRows = 2;
+    const shelfBayH = Math.floor((innerH - 2) / shelfRows);
+
+    for (let sr = 0; sr < shelfRows; sr++) {
+      const sy = innerTop + sr * (shelfBayH + 2);
+      ctx.fillStyle = flash ? '#e2e8f0' : recess;
+      ctx.fillRect(bx + 5, sy, bw - 10, shelfBayH);
+      // Warm plank divider underneath
+      ctx.fillStyle = flash ? '#fef3c7' : woodMid;
+      ctx.fillRect(bx + 4, sy + shelfBayH, bw - 8, 2);
+      ctx.fillStyle = woodHi;
+      ctx.fillRect(bx + 5, sy + shelfBayH, bw - 10, 1);
+
+      let cursor = bx + 7;
+      let bi = 0;
+      while (cursor < bx + bw - 11) {
+        const col = spineColors[(nid + sr * 5 + bi * 3) % spineColors.length];
+        const bookH = Math.max(6, shelfBayH - 1 - ((nid + bi + sr * 2) % 3));
+        const mode = (nid + sr * 7 + bi) % 6;
+        if (mode === 0 && cursor + 12 < bx + bw - 9) {
+          // Horizontally stacked books!
+          ctx.fillStyle = flash ? '#ffffff' : col;
+          ctx.fillRect(cursor, sy + shelfBayH - 3, 11, 3);
+          ctx.fillStyle = flash ? '#ffffff' : spineColors[(nid + bi + 2) % spineColors.length];
+          ctx.fillRect(cursor + 1, sy + shelfBayH - 6, 10, 3);
+          cursor += 13;
+        } else if (mode === 1 && cursor + 7 < bx + bw - 9) {
+          // Cute leaning/slanted book!
+          ctx.fillStyle = flash ? '#ffffff' : col;
+          ctx.fillRect(cursor, sy + shelfBayH - bookH, 3, Math.floor(bookH * 0.5));
+          ctx.fillRect(cursor + 2, sy + shelfBayH - Math.floor(bookH * 0.5), 3, Math.floor(bookH * 0.5));
+          cursor += 7;
+        } else {
+          const bwBook = (nid + bi) % 3 === 0 ? 5 : 4;
+          ctx.fillStyle = flash ? '#ffffff' : col;
+          ctx.fillRect(cursor, sy + shelfBayH - bookH, bwBook, bookH);
+          // Pale spine gold/silver band
+          ctx.fillStyle = 'rgba(255, 248, 235, 0.72)';
+          ctx.fillRect(cursor, sy + shelfBayH - bookH + 2, bwBook, 1);
+          cursor += bwBook + 1;
+        }
+        bi++;
+      }
+    }
+
+    // Bottom twin drawers with crisp dark borders & bright silver handles!
+    const dy = by + bh - drawerH - 3;
+    const dw = Math.floor((bw - 14) / 2);
+    for (let d = 0; d < 2; d++) {
+      const dx = bx + 5 + d * (dw + 4);
+      ctx.fillStyle = frameInk;
+      ctx.fillRect(dx, dy, dw, drawerH - 2);
+      ctx.fillStyle = flash ? '#fef3c7' : woodMid;
+      ctx.fillRect(dx + 1, dy + 1, dw - 2, drawerH - 4);
+      ctx.fillStyle = woodHi;
+      ctx.fillRect(dx + 1, dy + 1, dw - 2, 1);
+      // Silver drawer handle
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(dx + Math.floor(dw / 2) - 4, dy + 2, 8, 2);
+    }
+
+    if (stage >= 1) {
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(bx + 12, by + 4);
+      ctx.lineTo(bx + bw * 0.55, by + bh - 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (o.kind === 'table') {
+    // Rich tavern pub table with flanking wooden stools, mugs & green potion bottle (Contexto/images.jpeg!)
+    const tx = Math.round(o.x);
+    const ty = Math.round(o.y);
+    const tw = Math.round(o.w);
+    const th = Math.round(o.h);
+    const faceH = Math.min(13, th * 0.36);
+    drawContactShadow(ctx, tx + tw / 2 + 3, ty + th + 2, tw * 0.62, 7.5, 0.48);
+
+    const woodMain =
+      theme === 'reactor' ? '#334b60' : theme === 'cryo' ? '#2c4f6b' : theme === 'void' ? '#4a2b5e' : '#8b5232';
+    const woodDark =
+      theme === 'reactor' ? '#1c2b3a' : theme === 'cryo' ? '#172d42' : theme === 'void' ? '#2b163b' : '#4a261a';
+    const woodHi =
+      theme === 'reactor' ? '#67e8f9' : theme === 'cryo' ? '#bae6fd' : theme === 'void' ? '#c084fc' : '#eab676';
+
+    // Flanking wooden stools (decorative silhouette right inside table bounds edges)
+    for (const sx of [tx + 1, tx + tw - 11]) {
+      ctx.fillStyle = '#0a0514';
+      ctx.fillRect(sx - 1, ty + th - 14, 12, 13);
+      ctx.fillStyle = woodMain;
+      ctx.fillRect(sx, ty + th - 13, 10, 4);
+      ctx.fillStyle = woodDark;
+      ctx.fillRect(sx + 3, ty + th - 9, 4, 8);
+      ctx.fillRect(sx + 1, ty + th - 3, 8, 2);
+    }
+
+    // Center trestle table legs
+    ctx.fillStyle = '#0a0514';
+    ctx.fillRect(tx + 9, ty - 1, tw - 18, th - faceH + 4);
+    ctx.fillStyle = woodDark;
+    ctx.fillRect(tx + Math.floor(tw / 2) - 4, ty + th - faceH, 8, faceH - 1);
+    ctx.fillRect(tx + 15, ty + th - 5, 10, 4);
+    ctx.fillRect(tx + tw - 25, ty + th - 5, 10, 4);
+    // Warm beveled wooden tabletop
+    ctx.fillStyle = flash ? '#fef3c7' : woodMain;
+    ctx.fillRect(tx + 8, ty + 1, tw - 16, th - faceH);
+    ctx.fillStyle = flash ? '#ffffff' : woodHi;
+    ctx.fillRect(tx + 9, ty + 1, tw - 18, 3);
+    // Crimson/biome runner cloth
+    ctx.fillStyle = flash ? '#fda4af' : theme === 'reactor' ? '#0e7490' : theme === 'cryo' ? '#0284c7' : theme === 'void' ? '#9333ea' : '#9f1239';
+    ctx.fillRect(tx + Math.floor(tw / 2) - 8, ty + 2, 16, th - faceH - 1);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(tx + Math.floor(tw / 2) - 8, ty + 2, 2, th - faceH - 1);
+    ctx.fillRect(tx + Math.floor(tw / 2) + 6, ty + 2, 2, th - faceH - 1);
+    // Blue mugs + green glass bottle sitting on tabletop (matching images.jpeg!)
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(tx + 14, ty + 6, 5, 6);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(tx + 15, ty + 7, 2, 4);
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(tx + tw - 22, ty + 4, 6, 8);
+    ctx.fillRect(tx + tw - 20, ty + 2, 2, 2);
+    ctx.fillStyle = '#86efac';
+    ctx.fillRect(tx + tw - 21, ty + 5, 2, 5);
+    // Tiny flickering tabletop candle
+    const flick = 0.78 + Math.sin(time * 9 + nid) * 0.22;
+    ctx.fillStyle = '#f5eedc';
+    ctx.fillRect(tx + Math.floor(tw / 2) - 2, ty + 7, 4, 6);
+    ctx.fillStyle = '#fde047';
+    ctx.globalAlpha = flick;
+    ctx.fillRect(tx + Math.floor(tw / 2) - 2, ty + 3, 4, 4);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    return;
+  }
+
+  if (o.kind === 'bench') {
+    drawContactShadow(ctx, o.x + o.w / 2 + 2, o.y + o.h + 1, o.w * 0.52, 5.5, 0.4);
+    ctx.fillStyle = '#0a0514';
+    ctx.fillRect(o.x - 1, o.y - 1, o.w + 2, o.h + 2);
+    ctx.fillStyle = flash ? '#fef3c7' : '#593320';
+    ctx.fillRect(o.x + 1, o.y + 2, o.w - 2, o.h - 10);
+    ctx.fillStyle = flash ? '#ffffff' : '#3a1f13';
+    ctx.fillRect(o.x + 4, o.y + o.h - 8, 7, 7);
+    ctx.fillRect(o.x + o.w - 11, o.y + o.h - 8, 7, 7);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(o.x + 5, o.y + 4, 3, 3);
+    ctx.fillRect(o.x + o.w - 8, o.y + 4, 3, 3);
+    ctx.restore();
+    return;
+  }
+
+  if (o.kind === 'brazier') {
+    const cx = o.x + o.w / 2;
+    const cy = o.y + o.h / 2;
+    const r = Math.min(o.w, o.h) / 2;
+    const flick = 0.8 + Math.sin(time * 10 + nid) * 0.14 + Math.cos(time * 16 + nid) * 0.06;
+    drawContactShadow(ctx, cx + 2, cy + r * 0.65, r * 1.05, r * 0.52, 0.5);
+    // Warm fire glow on surrounding stone
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = theme === 'cryo' ? '#7dd3fc' : theme === 'void' ? '#d946ef' : '#fb923c';
+    ctx.globalAlpha = 0.25 * flick;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 14 * flick, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Ornate wrought-iron cauldron bowl
+    ctx.fillStyle = flash ? '#ffffff' : '#18181b';
+    ctx.strokeStyle = flash ? '#ffffff' : '#475569';
+    ctx.lineWidth = 2;
+    drawPolygonPath(ctx, cx, cy + 2, r - 1, 8, Math.PI / 8);
+    ctx.fill();
+    ctx.stroke();
+    // Live crackling flame core
+    const fOuter = theme === 'cryo' ? '#38bdf8' : theme === 'void' ? '#c084fc' : '#f97316';
+    const fInner = theme === 'cryo' ? '#e0f2fe' : theme === 'void' ? '#f5d0fe' : '#fef08a';
+    const sway = Math.sin(time * 11 + nid) * 2.5;
+    ctx.fillStyle = fOuter;
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, cy + 3);
+    ctx.quadraticCurveTo(cx + sway, cy - 13 * flick, cx + 7, cy + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = fInner;
+    ctx.beginPath();
+    ctx.moveTo(cx - 3.5, cy + 2);
+    ctx.quadraticCurveTo(cx + sway * 0.6, cy - 8 * flick, cx + 3.5, cy + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (o.kind === 'chest') {
+    const cx = o.x + o.w / 2;
+    const cy = o.y + o.h / 2;
+    const glint = 0.6 + 0.4 * Math.sin(time * 5.2 + nid);
+    drawContactShadow(ctx, cx + 3, o.y + o.h + 2, o.w * 0.56, 7.5, 0.52);
+    // Tempting golden treasure aura
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#fbbf24';
+    ctx.globalAlpha = 0.22 * glint;
+    ctx.beginPath();
+    ctx.arc(cx, cy, o.w * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Outer ink frame + deep mahogany chest body
+    ctx.fillStyle = '#0a0514';
+    ctx.fillRect(o.x - 1, o.y - 1, o.w + 2, o.h + 2);
+    ctx.fillStyle = flash ? '#ffffff' : '#6b3114';
+    ctx.fillRect(o.x + 1, o.y + 2, o.w - 2, o.h - 4);
+    // Rounded lid highlight
+    ctx.fillStyle = flash ? '#fef3c7' : '#9a471b';
+    ctx.fillRect(o.x + 1, o.y + 2, o.w - 2, Math.floor(o.h * 0.42));
+    // Heavy gold iron banding
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(o.x + 1, o.y + Math.floor(o.h * 0.44), o.w - 2, 4);
+    ctx.fillRect(o.x + 5, o.y + 2, 4, o.h - 4);
+    ctx.fillRect(o.x + o.w - 9, o.y + 2, 4, o.h - 4);
+    // Ruby gemstone clasp lock
+    ctx.fillStyle = '#0a0514';
+    ctx.fillRect(cx - 5, cy - 3, 10, 9);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(cx - 4, cy - 2, 8, 7);
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillRect(cx - 2, cy, 4, 3);
+    // Twinkling sparkle corner pip
+    if (glint > 0.72) {
+      ctx.fillStyle = '#fff8eb';
+      ctx.fillRect(o.x + 3, o.y - 4, 3, 3);
     }
     ctx.restore();
     return;
@@ -1290,8 +1844,11 @@ export function drawBiomeObstacle(
     ctx.globalAlpha = 1;
   }
 
-  ctx.strokeStyle = spec.pillarEdge;
-  ctx.lineWidth = 1.8;
-  ctx.strokeRect(o.x + 1, o.y + 1, o.w - 2, o.h - 2);
+  ctx.strokeStyle = '#0a0514';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(o.x + 0.5, o.y + 0.5, o.w - 1, o.h - 1);
+  ctx.strokeStyle = hexRgba(spec.accent, 0.55);
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(o.x + 3, o.y + 3, o.w - 6, o.h - 6);
   ctx.restore();
 }

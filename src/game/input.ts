@@ -19,6 +19,9 @@ export interface InputCallbacks {
   onResizeCanvas: (width: number, height: number, dpr: number) => void;
   onToggleFps?: () => void;
   onToggleMinimap?: () => void;
+  onSelectWeaponIndex?: (index: number) => boolean;
+  onCycleWeapon?: (delta: number) => void;
+  onUpgradeWeapon?: () => void;
   onPointerKindChange?: (kind: 'mouse' | 'touch') => void;
   isModalOpen?: () => boolean;
 }
@@ -205,6 +208,7 @@ export class InputController {
     document.removeEventListener('touchend', this.onDocumentTouchEnd, true);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
+    this.canvas.removeEventListener('wheel', this.onWheel);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
   }
@@ -239,6 +243,7 @@ export class InputController {
     });
     this.canvas.addEventListener('mousedown', this.onMouseDown);
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: true });
 
     if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -358,6 +363,21 @@ export class InputController {
     if (phase !== 'playing') return;
 
     if (
+      (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Digit4' || code === 'Digit5') &&
+      !e.repeat &&
+      this.cb.onSelectWeaponIndex
+    ) {
+      const slotIdx = Number(code.slice(5)) - 1;
+      if (this.cb.onSelectWeaponIndex(slotIdx)) {
+        return;
+      }
+    }
+    if (code === 'KeyU' && !e.repeat && !this.isSecondaryBound('KeyU')) {
+      this.cb.onUpgradeWeapon?.();
+      return;
+    }
+
+    if (
       (code === this.keybinds.useOffhand ||
         (code === 'KeyE' && !this.isSecondaryBound('KeyE')) ||
         (code === 'Digit2' && !this.isSecondaryBound('Digit2'))) &&
@@ -455,5 +475,11 @@ export class InputController {
 
   private onContextMenu = (e: MouseEvent): void => {
     e.preventDefault();
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    if (this.cb.getPhase() !== 'playing' || !this.cb.onCycleWeapon) return;
+    if (Math.abs(e.deltaY) < 4) return;
+    this.cb.onCycleWeapon(e.deltaY > 0 ? 1 : -1);
   };
 }

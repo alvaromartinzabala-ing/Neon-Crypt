@@ -1,3 +1,5 @@
+import { AchievementId } from './achievements';
+import { MetaPerkId, MonsterSkinId, PlayerSkinId } from './cosmetics';
 import { KeyAction, Language } from './settings';
 import { IssueCategory } from './issueReport';
 import { BossId, EliteModifier, EnemyKind, FloorNumber, OffhandRelicId, RoomType, SynergyId, UpgradeId, WeaponId } from './types';
@@ -7,6 +9,10 @@ export interface I18nStrings {
     play: string;
     settings: string;
     armory: string;
+    bestiary: string;
+    achievements: string;
+    shop: string;
+    loreLine: string;
     quit: string;
     reportIssue: string;
     githubRepo: string;
@@ -71,6 +77,13 @@ export interface I18nStrings {
     missingSummary: string;
   };
   floors: Record<FloorNumber, { name: string; banner: string; subtitle: string }>;
+  achievements: {
+    title: string;
+    unlocked: string;
+    locked: string;
+    close: string;
+    items: Record<AchievementId, { name: string; desc: string }>;
+  };
   armory: {
     title: string;
     relicsTab: string;
@@ -110,7 +123,16 @@ export interface I18nStrings {
     masterVolume: string;
     sfxVolume: string;
     uiVolume: string;
+    musicVolume: string;
     muteAll: string;
+    tabs: {
+      audio: string;
+      display: string;
+      gameplay: string;
+      minimap: string;
+      controls: string;
+      updates: string;
+    };
     on: string;
     off: string;
     displaySection: string;
@@ -129,6 +151,8 @@ export interface I18nStrings {
     qualityMedium: string;
     qualityLow: string;
     qualityHint: string;
+    retroEffects: string;
+    retroEffectsHint: string;
     particlesOff: string;
     particlesLow: string;
     particlesMedium: string;
@@ -182,6 +206,8 @@ export interface I18nStrings {
     title: string;
     subtitle: string;
     tier2Badge: string;
+    commonBadge: string;
+    rareBadge: string;
   };
   end: {
     victoryTitle: string;
@@ -217,6 +243,7 @@ export interface I18nStrings {
     minimapLabel: string;
     minimapLegendTreasure: string;
     minimapLegendShop: string;
+    minimapLegendChallenge: string;
     minimapLegendBoss: string;
     fastTravelHint: string;
     bossName: string;
@@ -283,6 +310,11 @@ export interface I18nStrings {
     pressReload: string;
     bannerRoomTreasure: string;
     bannerRoomShop: string;
+    bannerRoomChallenge: string;
+    challengeReward: string;
+    shopSign: string;
+    itemObtainedTitle: string;
+    continueBtn: string;
     bannerWarden: string;
     promptInteract: string;
     plusHp: string;
@@ -299,15 +331,39 @@ export interface I18nStrings {
     invulnerable: string;
     siphonShield: string;
     synergyUnlockedFmt: string;
+    shopGreeting: string;
+    weaponMaxLevel: string;
+  };
+  cosmetics: {
+    title: string;
+    subtitle: string;
+    close: string;
+    coinsLabel: string;
+    tabPlayerSkins: string;
+    tabMonsterSkins: string;
+    tabPerks: string;
+    buy: string;
+    equip: string;
+    equipped: string;
+    maxed: string;
+    levelFmt: string;
+    earnHint: string;
+    playerSkins: Record<PlayerSkinId, { name: string; desc: string }>;
+    monsterSkins: Record<MonsterSkinId, { name: string; desc: string }>;
+    perks: Record<MetaPerkId, { name: string; desc: string }>;
   };
 }
 
 export const DICTIONARY: Record<Language, I18nStrings> = {
   es: {
     title: {
-      play: 'INICIAR PARTIDA',
+      play: 'JUGAR',
       settings: 'CONFIGURACIÓN',
-      armory: 'ARMERÍA Y BESTIARIO',
+      armory: 'ARMERÍA',
+      bestiary: 'BESTIARIO',
+      achievements: 'LOGROS',
+      shop: 'TIENDA',
+      loreLine: 'Adéntrate en la Cripta… y descubre lo que se esconde en la oscuridad.',
       quit: 'SALIR',
       reportIssue: 'Reportar un problema',
       githubRepo: 'GitHub del proyecto',
@@ -383,6 +439,25 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       3: { name: 'Vacío', banner: 'PISO 3 · VACÍO', subtitle: 'Zonas oscuras y portales dimensionales' },
       4: { name: 'Fundición', banner: 'PISO 4 · FUNDICIÓN', subtitle: 'Canales de magma y martillos sísmicos' },
       5: { name: 'Cámara Cero', banner: 'PISO 5 · CÁMARA CERO', subtitle: 'Cristales glaciares y rayos prismáticos' },
+    },
+    achievements: {
+      title: 'LOGROS',
+      unlocked: 'OBTENIDO',
+      locked: 'BLOQUEADO',
+      close: 'Cerrar',
+      items: {
+        first_blood: { name: 'Primera Baja', desc: 'Derrota a tu primer enemigo.' },
+        floor_2: { name: 'Al Reactor', desc: 'Alcanza el Piso 2 · El Reactor.' },
+        floor_3: { name: 'Hacia el Vacío', desc: 'Alcanza el Piso 3 · El Vacío.' },
+        floor_4: { name: 'Forjador', desc: 'Alcanza el Piso 4 · La Fundición.' },
+        floor_5: { name: 'Cámara Cero', desc: 'Alcanza el Piso 5 · Cámara Cero.' },
+        campaign_clear: { name: 'Soberano de la Cripta', desc: 'Completa los 5 pisos y vence a Cryo-Seraph.' },
+        room_sweeper: { name: 'Explorador Implacable', desc: 'Despeja 12 o más salas en una partida.' },
+        slayer_100: { name: 'Centurión', desc: 'Derrota 100 enemigos en una sola partida.' },
+        challenge_clear: { name: 'Desafío Superado', desc: 'Completa una Sala de Desafío en Pisos 2–5.' },
+        first_synergy: { name: 'Alquimia Cuántica', desc: 'Activa tu primera sinergia de Pulse Carbine.' },
+        relic_master: { name: 'Portador de Reliquias', desc: 'Equipa una reliquia de segunda mano.' },
+      },
     },
     armory: {
       title: 'ARMERÍA Y BESTIARIO',
@@ -461,7 +536,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       masterVolume: 'Volumen Maestro',
       sfxVolume: 'Volumen Efectos',
       uiVolume: 'Volumen de Interfaz',
+      musicVolume: 'Volumen Música',
       muteAll: 'Silenciar Todo',
+      tabs: {
+        audio: 'Audio',
+        display: 'Pantalla',
+        gameplay: 'Juego',
+        minimap: 'Minimapa',
+        controls: 'Controles',
+        updates: 'Sistema',
+      },
       on: 'Activado',
       off: 'Desactivado',
       displaySection: 'Pantalla',
@@ -480,6 +564,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       qualityMedium: 'Media',
       qualityLow: 'Baja',
       qualityHint: 'Controla la iluminación dinámica 2D y partículas ambientales.',
+      retroEffects: 'Efectos Retro CRT',
+      retroEffectsHint: 'Activa líneas de escaneo, brillo de fósforo y aberración cromática.',
       particlesOff: 'Sin partículas',
       particlesLow: 'Baja',
       particlesMedium: 'Media',
@@ -544,6 +630,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       title: 'MEJORA DE NÚCLEO',
       subtitle: 'Selecciona una modificación cuántica para tu equipo',
       tier2Badge: 'TIER 2',
+      commonBadge: 'COMÚN',
+      rareBadge: 'RARA · T2',
     },
     end: {
       victoryTitle: '¡SECTOR PURIFICADO!',
@@ -579,6 +667,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       minimapLabel: 'MAPA DEL SECTOR',
       minimapLegendTreasure: 'Tesoro',
       minimapLegendShop: 'Tienda',
+      minimapLegendChallenge: 'Desafío',
       minimapLegendBoss: 'Jefe',
       fastTravelHint: 'Clic para Viaje Rápido',
       bossName: 'WARDEN CORE',
@@ -614,10 +703,15 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       combat: 'Combate',
       treasure: 'Tesoro',
       shop: 'Tienda',
+      challenge: 'Desafío',
       boss: 'Jefe',
     },
     weapons: {
       pulse: { name: 'Pulse Carbine', shortRole: 'Infinita · Cadencia estable' },
+      smg: { name: 'Viper SMG', shortRole: 'Ráfaga veloz · Cargador amplio' },
+      shotgun: { name: 'Crypt Scatter', shortRole: 'Perdigones · Gran impacto cercano' },
+      rail: { name: 'Void Railgun', shortRole: 'Perforante · Velocidad extrema' },
+      plasma_blaster: { name: 'Inferno Cannon', shortRole: 'Explosiva · Onda ígnea de área' },
     },
     relics: {
       healing_potion: {
@@ -720,6 +814,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         combo: 'Disparo Múltiple + Calibre Pesado',
         effect: 'Mayor empuje contra enemigos comunes y destello de impacto reforzado',
       },
+      storm_bounce_synergy: {
+        name: 'Tormenta Rebotante',
+        combo: 'Balas Rebotantes + Arco Voltaico',
+        effect: 'Cada rebote sobrecarga la bala: +1 salto eléctrico y +25% de daño de arco',
+      },
+      cluster_nova_synergy: {
+        name: 'Nova de Fragmentación',
+        combo: 'Disparo Múltiple + Munición Explosiva',
+        effect: 'Las explosiones lanzan 2 esquirlas de plasma adicionales sin daño propio',
+      },
     },
     feedback: {
       sectorGenerated: 'Sector generado',
@@ -762,6 +866,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       pressReload: 'PULSA R',
       bannerRoomTreasure: 'TESORO',
       bannerRoomShop: 'TIENDA',
+      bannerRoomChallenge: 'SALA DE DESAFÍO',
+      challengeReward: '¡DESAFÍO SUPERADO! +10 ◆',
+      shopSign: 'TIENDA',
+      itemObtainedTitle: '¡Objeto obtenido!',
+      continueBtn: 'Continuar',
       bannerWarden: 'THE WARDEN',
       promptInteract: 'PULSAR F',
       plusHp: '+1 ♥',
@@ -778,13 +887,53 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       invulnerable: 'INVULNERABLE',
       siphonShield: '+1 ESCUDO (SIFÓN)',
       synergyUnlockedFmt: 'SINERGIA: {name}',
+      shopGreeting: '¿Algo que te interese?',
+      weaponMaxLevel: 'NIVEL MÁXIMO',
+    },
+    cosmetics: {
+      title: 'TIENDA CÓSMICA',
+      subtitle: 'Gasta las monedas obtenidas en tus partidas en aspectos y mejoras permanentes',
+      close: 'Cerrar',
+      coinsLabel: 'MONEDAS',
+      tabPlayerSkins: 'HÉROE',
+      tabMonsterSkins: 'MONSTRUOS',
+      tabPerks: 'MEJORAS',
+      buy: 'COMPRAR',
+      equip: 'EQUIPAR',
+      equipped: 'EQUIPADO',
+      maxed: 'MÁX.',
+      levelFmt: 'NV. {lv}/{max}',
+      earnHint: 'Consigue monedas recogiendo esquirlas, despejando salas (+5) y venciendo jefes (+25).',
+      playerSkins: {
+        classic: { name: 'Explorador Clásico', desc: 'Traje estándar de la Cripta con visor cian.' },
+        crimson_knight: { name: 'Caballero Carmesí', desc: 'Armadura teñida de rubí forjada en la batalla.' },
+        golden_ace: { name: 'As Dorado', desc: 'Acabado reluciente de oro macizo y luz solar.' },
+        void_phantom: { name: 'Espectro del Vacío', desc: 'Silueta violeta bañada en energía dimensional.' },
+        cryo_valkyrie: { name: 'Valquiria Criogénica', desc: 'Blindaje escarchado de la Cámara Cero.' },
+      },
+      monsterSkins: {
+        classic: { name: 'Clásico', desc: 'Aspecto original de las criaturas de la Cripta.' },
+        gilded_crypt: { name: 'Cripta Dorada', desc: 'Enemigos con aura áurea y reliquias antiguas.' },
+        blood_moon: { name: 'Luna Sangrienta', desc: 'Criaturas bajo un resplandor carmesí oscuro.' },
+        toxic_neon: { name: 'Neón Tóxico', desc: 'Mutación bioluminiscente verde radiactivo.' },
+      },
+      perks: {
+        starter_shards: { name: 'Bolsa Inicial', desc: '+4 Esquirlas iniciales al empezar cada partida.' },
+        starter_heart: { name: 'Vitalidad Base', desc: '+1 Corazón máximo inicial por nivel.' },
+        starter_shield: { name: 'Aegis de Reserva', desc: '+1 Escudo inicial y máximo por nivel.' },
+        lucky_loot: { name: 'Suerte del Botín', desc: '+15% de monedas ganadas por nivel.' },
+      },
     },
   },
   en: {
     title: {
-      play: 'START RUN',
+      play: 'PLAY',
       settings: 'SETTINGS',
-      armory: 'ARMORY & BESTIARY',
+      armory: 'ARMORY',
+      bestiary: 'BESTIARY',
+      achievements: 'ACHIEVEMENTS',
+      shop: 'SHOP',
+      loreLine: 'Step into the Crypt… and uncover what lurks in the dark.',
       quit: 'QUIT',
       reportIssue: 'Report an issue',
       githubRepo: 'Project GitHub',
@@ -860,6 +1009,25 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       3: { name: 'Void', banner: 'FLOOR 3 · VOID', subtitle: 'Dark zones and dimensional portals' },
       4: { name: 'Foundry', banner: 'FLOOR 4 · FOUNDRY', subtitle: 'Magma channels and seismic hammers' },
       5: { name: 'Zero Chamber', banner: 'FLOOR 5 · ZERO CHAMBER', subtitle: 'Glacial crystals and prismatic beams' },
+    },
+    achievements: {
+      title: 'ACHIEVEMENTS',
+      unlocked: 'UNLOCKED',
+      locked: 'LOCKED',
+      close: 'Close',
+      items: {
+        first_blood: { name: 'First Blood', desc: 'Defeat your first enemy.' },
+        floor_2: { name: 'Into the Reactor', desc: 'Reach Floor 2 · The Reactor.' },
+        floor_3: { name: 'Into the Void', desc: 'Reach Floor 3 · The Void.' },
+        floor_4: { name: 'Forged in Fire', desc: 'Reach Floor 4 · The Foundry.' },
+        floor_5: { name: 'Zero Chamber', desc: 'Reach Floor 5 · Zero Chamber.' },
+        campaign_clear: { name: 'Crypt Sovereign', desc: 'Clear all 5 floors and defeat Cryo-Seraph.' },
+        room_sweeper: { name: 'Relentless Explorer', desc: 'Clear 12 or more rooms in a single run.' },
+        slayer_100: { name: 'Centurion', desc: 'Defeat 100 enemies in a single run.' },
+        challenge_clear: { name: 'Challenge Cleared', desc: 'Clear a Challenge Room on Floors 2–5.' },
+        first_synergy: { name: 'Quantum Alchemy', desc: 'Activate your first Pulse Carbine synergy.' },
+        relic_master: { name: 'Relic Bearer', desc: 'Equip an offhand relic.' },
+      },
     },
     armory: {
       title: 'ARMORY & BESTIARY',
@@ -938,7 +1106,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       masterVolume: 'Master Volume',
       sfxVolume: 'SFX Volume',
       uiVolume: 'UI Volume',
+      musicVolume: 'Music Volume',
       muteAll: 'Mute All',
+      tabs: {
+        audio: 'Audio',
+        display: 'Display',
+        gameplay: 'Gameplay',
+        minimap: 'Minimap',
+        controls: 'Controls',
+        updates: 'System',
+      },
       on: 'Enabled',
       off: 'Disabled',
       displaySection: 'Display',
@@ -957,6 +1134,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       qualityMedium: 'Medium',
       qualityLow: 'Low',
       qualityHint: 'Controls dynamic 2D lighting and ambient biome particles.',
+      retroEffects: 'Retro CRT Effects',
+      retroEffectsHint: 'Enables scanlines, phosphor shimmer, and chromatic burst aberration.',
       particlesOff: 'Off',
       particlesLow: 'Low',
       particlesMedium: 'Medium',
@@ -1021,6 +1200,8 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       title: 'CORE UPGRADE',
       subtitle: 'Select a quantum modification for your gear',
       tier2Badge: 'TIER 2',
+      commonBadge: 'COMMON',
+      rareBadge: 'RARE · T2',
     },
     end: {
       victoryTitle: 'SECTOR PURIFIED!',
@@ -1056,6 +1237,7 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       minimapLabel: 'SECTOR MAP',
       minimapLegendTreasure: 'Treasure',
       minimapLegendShop: 'Shop',
+      minimapLegendChallenge: 'Challenge',
       minimapLegendBoss: 'Boss',
       fastTravelHint: 'Click to Fast Travel',
       bossName: 'WARDEN CORE',
@@ -1091,10 +1273,15 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       combat: 'Combat',
       treasure: 'Treasure',
       shop: 'Shop',
+      challenge: 'Challenge',
       boss: 'Boss',
     },
     weapons: {
       pulse: { name: 'Pulse Carbine', shortRole: 'Infinite · Stable cadence' },
+      smg: { name: 'Viper SMG', shortRole: 'Rapid burst · Large mag' },
+      shotgun: { name: 'Crypt Scatter', shortRole: 'Pellets · Heavy close punch' },
+      rail: { name: 'Void Railgun', shortRole: 'Piercing · Extreme velocity' },
+      plasma_blaster: { name: 'Inferno Cannon', shortRole: 'Explosive · Fiery AoE blast' },
     },
     relics: {
       healing_potion: {
@@ -1197,6 +1384,16 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
         combo: 'Multi-Shot + Heavy Caliber',
         effect: 'Stronger knockback against common enemies and reinforced impact flash',
       },
+      storm_bounce_synergy: {
+        name: 'Storm Ricochet',
+        combo: 'Ricochet + Chain Lightning',
+        effect: 'Each bounce supercharges the bolt: +1 chain jump and +25% arc damage',
+      },
+      cluster_nova_synergy: {
+        name: 'Cluster Nova',
+        combo: 'Multi-Shot + Explosive Rounds',
+        effect: 'Round explosions burst 2 extra non-recursive plasma shrapnel bolts',
+      },
     },
     feedback: {
       sectorGenerated: 'Sector generated',
@@ -1239,6 +1436,11 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       pressReload: 'PRESS R',
       bannerRoomTreasure: 'TREASURE',
       bannerRoomShop: 'SHOP',
+      bannerRoomChallenge: 'CHALLENGE ROOM',
+      challengeReward: 'CHALLENGE CLEARED! +10 ◆',
+      shopSign: 'SHOP',
+      itemObtainedTitle: 'Item Obtained!',
+      continueBtn: 'Continue',
       bannerWarden: 'THE WARDEN',
       promptInteract: 'PRESS F',
       plusHp: '+1 ♥',
@@ -1255,6 +1457,42 @@ export const DICTIONARY: Record<Language, I18nStrings> = {
       invulnerable: 'INVULNERABLE',
       siphonShield: '+1 SHIELD (SIPHON)',
       synergyUnlockedFmt: 'SYNERGY: {name}',
+      shopGreeting: 'See anything you like?',
+      weaponMaxLevel: 'MAX LEVEL',
+    },
+    cosmetics: {
+      title: 'COSMETIC SHOP',
+      subtitle: 'Spend coins earned during runs on skins and permanent starter perks',
+      close: 'Close',
+      coinsLabel: 'COINS',
+      tabPlayerSkins: 'HERO',
+      tabMonsterSkins: 'MONSTERS',
+      tabPerks: 'PERKS',
+      buy: 'BUY',
+      equip: 'EQUIP',
+      equipped: 'EQUIPPED',
+      maxed: 'MAX',
+      levelFmt: 'LV. {lv}/{max}',
+      earnHint: 'Earn coins from shards, cleared rooms (+5), challenge rooms (+10), and bosses (+25).',
+      playerSkins: {
+        classic: { name: 'Classic Explorer', desc: 'Standard Crypt suit with cyan visor.' },
+        crimson_knight: { name: 'Crimson Knight', desc: 'Ruby-dyed armor forged in battle.' },
+        golden_ace: { name: 'Golden Ace', desc: 'Polished gilded plating with solar sheen.' },
+        void_phantom: { name: 'Void Phantom', desc: 'Dimensional violet shroud from the Void.' },
+        cryo_valkyrie: { name: 'Cryo Valkyrie', desc: 'Frost-tempered shell from Chamber Zero.' },
+      },
+      monsterSkins: {
+        classic: { name: 'Classic', desc: 'Original appearance of Crypt creatures.' },
+        gilded_crypt: { name: 'Gilded Crypt', desc: 'Golden aura and ancient relic plating.' },
+        blood_moon: { name: 'Blood Moon', desc: 'Creatures bathed in dark crimson haze.' },
+        toxic_neon: { name: 'Toxic Neon', desc: 'Bioluminescent radioactive green glow.' },
+      },
+      perks: {
+        starter_shards: { name: 'Starter Pouch', desc: '+4 starting Shards per level on every run.' },
+        starter_heart: { name: 'Base Vitality', desc: '+1 starting max Heart per level.' },
+        starter_shield: { name: 'Reserve Aegis', desc: '+1 starting & max Shield per level.' },
+        lucky_loot: { name: 'Lucky Loot', desc: '+15% meta-coins earned per level.' },
+      },
     },
   },
 };

@@ -312,6 +312,26 @@ function createObstacle(
       hp = 76;
       destructible = true;
       break;
+    case 'bookshelf':
+      hp = 58;
+      destructible = true;
+      break;
+    case 'table':
+      hp = 48;
+      destructible = true;
+      break;
+    case 'bench':
+      hp = 36;
+      destructible = true;
+      break;
+    case 'brazier':
+      hp = 42;
+      destructible = true;
+      break;
+    case 'chest':
+      hp = 32;
+      destructible = true;
+      break;
     case 'pillar':
       hp = 9999;
       destructible = false;
@@ -839,6 +859,46 @@ function generateCombatObstacles(
       const y = margin + v * spanY;
       const kind: ObstacleKind = rng() < 0.5 ? 'crate' : 'urn';
       if (tryPlace('extra', x, y, w, h, kind)) placed++;
+    }
+    repairRoomReachability(obstacles, doors);
+  }
+
+  // Castle interior destructible furnishings (bookshelves, banquet tables, benches, braziers) & loot chests!
+  {
+    const furniturePool: readonly { kind: ObstacleKind; w: number; h: number }[] = [
+      { kind: 'bookshelf', w: 68, h: 48 },
+      { kind: 'table', w: 72, h: 44 },
+      { kind: 'bench', w: 54, h: 28 },
+      { kind: 'brazier', w: 32, h: 32 },
+    ];
+    const desiredFurniture = cryptDensity ? 5 : 4;
+    const fMargin = WORLD.WALL_THICKNESS + 24;
+    let fPlaced = 0;
+    let fAttempts = 0;
+    while (fPlaced < desiredFurniture && fAttempts < 150) {
+      fAttempts++;
+      const pick = furniturePool[Math.floor(rng() * furniturePool.length)] ?? furniturePool[0];
+      const u = (rng() + fAttempts * 0.6180339887498949) % 1;
+      const v = (rng() + fAttempts * 0.4142135623730951) % 1;
+      const fx = fMargin + u * Math.max(20, WORLD.ROOM_WIDTH - fMargin * 2 - pick.w);
+      // Bias bookshelves slightly toward upper wall edge so they read like ornate library/castle walls
+      const fy =
+        pick.kind === 'bookshelf'
+          ? WORLD.WALL_THICKNESS + 8 + rng() * 68
+          : fMargin + v * Math.max(20, WORLD.ROOM_HEIGHT - fMargin * 2 - pick.h);
+      if (tryPlace('furn', Math.round(fx), Math.round(fy), pick.w, pick.h, pick.kind)) {
+        fPlaced++;
+      }
+    }
+
+    // Loot chest in ~75% of combat rooms (placed cleanly away from doors/pillars)
+    if (rng() < 0.75) {
+      const cMargin = WORLD.WALL_THICKNESS + 52;
+      for (let cTry = 0; cTry < 60; cTry++) {
+        const cxPos = Math.round(cMargin + rng() * (WORLD.ROOM_WIDTH - cMargin * 2 - 42));
+        const cyPos = Math.round(cMargin + rng() * (WORLD.ROOM_HEIGHT - cMargin * 2 - 34));
+        if (tryPlace('chest', cxPos, cyPos, 42, 34, 'chest')) break;
+      }
     }
     repairRoomReachability(obstacles, doors);
   }
@@ -1572,6 +1632,29 @@ export function generateDungeonFloor(
     treasureKeys.push(tr.key);
   }
 
+  // 3b. Optional Challenge Room (Floors 2-5 ONLY; Floor 1 stays 100% untouched!).
+  // Repurposes one remaining dead-end/low-degree combat room so room-count bounds hold cleanly.
+  if (floorNumber >= 2) {
+    const treasureSet = new Set(treasureKeys);
+    const challengeCandidates = nonStartRooms
+      .filter(
+        (r) =>
+          r.type === 'combat' &&
+          r.key !== bossKey &&
+          r.key !== shopKey &&
+          !treasureSet.has(r.key)
+      )
+      .sort((a, b) => {
+        const degDiff = getDegree(a) - getDegree(b);
+        if (degDiff !== 0) return degDiff;
+        return b.distance - a.distance;
+      });
+    const challengeRoom = challengeCandidates[0];
+    if (challengeRoom) {
+      challengeRoom.type = 'challenge';
+    }
+  }
+
   // 4. Assign layouts, excluding already-assigned orthogonal combat neighbors.
   const layoutUsage = new Map<string, number>();
   for (let i = 0; i < COMBAT_LAYOUT_IDS.length; i++) {
@@ -1579,11 +1662,11 @@ export function generateDungeonFloor(
   }
 
   for (const room of rooms.values()) {
-    if (room.type !== 'combat') continue;
+    if (room.type !== 'combat' && room.type !== 'challenge') continue;
     const forbidden = new Set<string>();
     for (const { dx, dy } of DIR_OFFSETS) {
       const neighbor = rooms.get(roomKey(room.gx + dx, room.gy + dy));
-      if (neighbor && neighbor.type === 'combat' && neighbor.layoutId !== 'open') {
+      if (neighbor && (neighbor.type === 'combat' || neighbor.type === 'challenge') && neighbor.layoutId !== 'open') {
         forbidden.add(neighbor.layoutId);
       }
     }
@@ -1599,9 +1682,9 @@ export function generateDungeonFloor(
     layoutUsage.set(chosen, (layoutUsage.get(chosen) ?? 0) + 1);
   }
 
-  // 5. Populate combat & boss rooms.
+  // 5. Populate combat, challenge & boss rooms.
   for (const room of rooms.values()) {
-    if (room.type === 'combat') {
+    if (room.type === 'combat' || room.type === 'challenge') {
       room.obstacles = generateCombatObstacles(
         room.key,
         rng,
@@ -1622,8 +1705,9 @@ export function generateDungeonFloor(
         room.portals = generateVoidPortals(room.key, room.obstacles, room.hazards, room.doors, rng);
         room.darkZones = generateVoidDarkZones(room.key, rng);
       }
+      const spawnDist = room.type === 'challenge' ? room.distance + 2 : room.distance;
       room.spawns = generateCombatSpawns(
-        room.distance,
+        spawnDist,
         room.obstacles,
         rng,
         room.hazards,
@@ -1631,6 +1715,14 @@ export function generateDungeonFloor(
         floorNumber,
         room.portals
       );
+      // Challenge rooms elevate one common enemy into an elite if fewer than 2 elites exist
+      if (room.type === 'challenge' && room.spawns.length > 0) {
+        const hasElite = room.spawns.some((s) => s.eliteModifier !== undefined);
+        if (!hasElite) {
+          const mods: readonly EliteModifier[] = ['swift', 'armored', 'explosive'];
+          room.spawns[0].eliteModifier = mods[Math.floor(rng() * mods.length)] ?? 'swift';
+        }
+      }
     } else if (room.type === 'boss') {
       room.obstacles = generateBossObstacles(room.key, room.doors, floorNumber);
       if (floorNumber === 2 || floorNumber === 4 || floorNumber === 5) {
@@ -1643,6 +1735,38 @@ export function generateDungeonFloor(
           y: WORLD.ROOM_HEIGHT / 2 - 40,
         },
       ];
+    } else if (room.type === 'start' || room.type === 'treasure' || room.type === 'shop') {
+      // Safe castle interior corner furnishings so the very first room feels rich and alive!
+      const wt = WORLD.WALL_THICKNESS;
+      const W = WORLD.ROOM_WIDTH;
+      const H = WORLD.ROOM_HEIGHT;
+      const cornerProps: ReadonlyArray<readonly [string, number, number, number, number, ObstacleKind]> = [
+        ['bk-nw', wt + 18, wt + 16, 74, 42, 'bookshelf'],
+        ['bk-ne', W - wt - 92, wt + 16, 74, 42, 'bookshelf'],
+        ['br-sw', wt + 24, H - wt - 56, 32, 32, 'brazier'],
+        ['br-se', W - wt - 56, H - wt - 56, 32, 32, 'brazier'],
+        ...(room.type === 'treasure'
+          ? ([['tr-chest', W / 2 - 21, H - wt - 64, 42, 34, 'chest']] as const)
+          : room.type === 'start'
+            ? ([
+                ['st-tbl', wt + 24, H - wt - 118, 66, 38, 'table'],
+                ['st-bn', W - wt - 92, H - wt - 110, 56, 28, 'bench'],
+                ['st-chest', W - wt - 116, wt + 22, 42, 34, 'chest'],
+              ] as const)
+            : ([['sh-tbl', W - wt - 94, H - wt - 62, 66, 38, 'table']] as const)),
+      ];
+      for (const [id, x, y, w, h, kind] of cornerProps) {
+        if (!isObstacleClearOfDoors(x, y, w, h, room.doors, 64)) continue;
+        if (room.obstacles.some((o) => rectIntersectsRect({ x, y, w, h }, o))) continue;
+        if (
+          room.pedestals.some(
+            (p) => x < p.x + 50 && x + w > p.x - 50 && y < p.y + 50 && y + h > p.y - 50
+          )
+        ) {
+          continue;
+        }
+        room.obstacles.push(createObstacle(`${room.key}-${id}`, x, y, w, h, kind));
+      }
     }
   }
 
@@ -1699,6 +1823,8 @@ export function getRoomTypeLabel(type: RoomType): string {
       return 'Tesoro';
     case 'shop':
       return 'Tienda';
+    case 'challenge':
+      return 'Desafío';
     case 'boss':
       return 'Jefe';
   }

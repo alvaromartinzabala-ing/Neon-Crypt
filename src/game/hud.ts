@@ -10,6 +10,7 @@ import {
   FloorNumber,
   GamePhase,
   HudSnapshot,
+  ItemRevealInfo,
   MinimapRoomCell,
   OffhandHudSlot,
   PlayerEntity,
@@ -22,7 +23,7 @@ import {
 } from './types';
 import { OFFHAND_RELIC_CATALOG } from './offhand';
 import { UPGRADE_CATALOG } from './upgrades';
-import { WEAPON_CATALOG } from './weapons';
+import { getWeaponScaledStats, getWeaponUpgradeCost, MAX_WEAPON_LEVEL, WEAPON_CATALOG } from './weapons';
 
 export interface HudBuildInput {
   phase: GamePhase;
@@ -44,11 +45,13 @@ export interface HudBuildInput {
   records?: PlayerRecords;
   minimapExpanded?: boolean;
   bossIntro?: { bossId: BossId; timer: number; duration: number } | null;
+  itemReveal?: ItemRevealInfo | null;
   floorTransition?: {
     stage: 'fade_out' | 'title_hold' | 'fade_in';
     floorNumber: FloorNumber;
     alpha: number;
   } | null;
+  metaCoins?: number;
 }
 
 export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
@@ -108,9 +111,12 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     });
   }
 
-  const weapons: WeaponHudSlot[] = input.player.weapons.slice(0, 1).map((w) => {
+  const weapons: WeaponHudSlot[] = input.player.weapons.map((w, idx) => {
     const def = WEAPON_CATALOG[w.id];
     const loc = getLocalizedWeapon(w.id, lang);
+    const level = Math.max(1, w.level ?? 1);
+    const scaled = getWeaponScaledStats(def, level);
+    const upgradeCost = getWeaponUpgradeCost(level);
     return {
       id: w.id,
       name: loc.name || def.name,
@@ -118,10 +124,15 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
       ammo: w.ammo,
       maxAmmo: w.maxAmmo,
       magAmmo: w.magAmmo,
-      magSize: w.magSize,
+      magSize: w.magSize || scaled.magSize,
       empowered: w.empoweredShots > 0,
       accent: def.accent,
-      active: true,
+      active: idx === input.player.activeWeaponIndex,
+      level,
+      maxLevel: MAX_WEAPON_LEVEL,
+      upgradeCost,
+      canUpgrade: upgradeCost !== null && input.player.shards >= upgradeCost,
+      rarity: def.rarity,
     };
   });
 
@@ -239,9 +250,12 @@ export function buildHudSnapshot(input: HudBuildInput): HudSnapshot {
     floorTheme: input.floor.theme ?? 'crypt',
     minimapExpanded: input.minimapExpanded ?? false,
     bossIntro,
+    itemReveal: input.itemReveal ?? null,
     floorTransition: input.floorTransition ?? null,
     floorPortalReady: Boolean(input.currentRoom.floorExitPortal?.active),
     canInteract: computeCanInteract(input.phase, input.currentRoom, input.player),
+    metaCoins: input.metaCoins ?? 0,
+    activeWeaponIndex: input.player.activeWeaponIndex,
   };
 }
 

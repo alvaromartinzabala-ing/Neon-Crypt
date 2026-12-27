@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AchievementsModal } from './components/AchievementsModal';
 import { ArmoryModal } from './components/ArmoryModal';
+import { CosmeticsModal } from './components/CosmeticsModal';
 import { EndModal } from './components/EndModal';
 import { GameHud } from './components/GameHud';
 import { PauseModal } from './components/PauseModal';
@@ -33,6 +35,9 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [armoryOpen, setArmoryOpen] = useState(false);
+  const [armoryInitialTab, setArmoryInitialTab] = useState<'relics' | 'enemies' | 'controls'>('relics');
+  const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const [cosmeticsOpen, setCosmeticsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [pointerKind, setPointerKind] = useState<'mouse' | 'touch'>(() =>
     isTouchDeviceEnvironment() ? 'touch' : 'mouse'
@@ -92,8 +97,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    engineRef.current?.setModalOpen(settingsOpen || armoryOpen || reportOpen);
-  }, [settingsOpen, armoryOpen, reportOpen]);
+    engineRef.current?.setModalOpen(settingsOpen || armoryOpen || achievementsOpen || cosmeticsOpen || reportOpen);
+  }, [settingsOpen, armoryOpen, achievementsOpen, cosmeticsOpen, reportOpen]);
 
   useEffect(() => {
     const desktop = window.neonCryptDesktop;
@@ -275,11 +280,31 @@ export default function App() {
 
   const handleOpenArmory = useCallback(() => {
     engineRef.current?.playUiClick();
+    setArmoryInitialTab('relics');
+    setArmoryOpen(true);
+  }, []);
+
+  const handleOpenBestiary = useCallback(() => {
+    engineRef.current?.playUiClick();
+    setArmoryInitialTab('enemies');
     setArmoryOpen(true);
   }, []);
 
   const handleCloseArmory = useCallback(() => {
     setArmoryOpen(false);
+  }, []);
+
+  const handleOpenAchievements = useCallback(() => {
+    engineRef.current?.playUiClick();
+    setAchievementsOpen(true);
+  }, []);
+
+  const handleCloseAchievements = useCallback(() => {
+    setAchievementsOpen(false);
+  }, []);
+
+  const handleDismissItemReveal = useCallback(() => {
+    engineRef.current?.dismissItemReveal();
   }, []);
 
   const handleOpenReportIssue = useCallback(() => {
@@ -457,13 +482,13 @@ export default function App() {
   const settings = hud?.settings ?? DEFAULT_SETTINGS;
   const records = hud?.records ?? DEFAULT_RECORDS;
   const mobileStrings = getStrings(settings.language).mobile;
-  const hasFixedWebRes = !desktopMode && settings.resolution !== 'auto';
+  const hasFixedRes = settings.resolution !== 'auto';
   const canvasFilter =
     Math.abs(settings.brightness - 1) > 0.005 ? `brightness(${settings.brightness})` : undefined;
-  const canvasStyle: React.CSSProperties | undefined = hasFixedWebRes
+  const canvasStyle: React.CSSProperties | undefined = hasFixedRes
     ? {
-        width: 'min(100vw, calc(100vh * 16 / 9))',
-        height: 'min(100vh, calc(100vw * 9 / 16))',
+        width: 'min(100vw, calc(100dvh * 16 / 9))',
+        height: 'min(100dvh, calc(100vw * 9 / 16))',
         filter: canvasFilter,
       }
     : canvasFilter
@@ -482,7 +507,7 @@ export default function App() {
           ref={canvasRef}
           data-testid="game-canvas"
           style={canvasStyle}
-          className={hasFixedWebRes ? 'block shadow-2xl' : 'block w-full h-full'}
+          className={hasFixedRes ? 'block shadow-2xl' : 'block w-full h-full'}
         />
       </div>
 
@@ -493,6 +518,9 @@ export default function App() {
           onStartDevFloor={import.meta.env.DEV ? handleStartDevFloor : undefined}
           onOpenSettings={handleOpenSettings}
           onOpenArmory={handleOpenArmory}
+          onOpenBestiary={handleOpenBestiary}
+          onOpenAchievements={handleOpenAchievements}
+          onOpenCosmetics={() => setCosmeticsOpen(true)}
           onOpenReportIssue={handleOpenReportIssue}
           onQuitDesktop={handleQuitDesktop}
           appVersion={displayAppVersion}
@@ -503,7 +531,7 @@ export default function App() {
           onInstallPwa={handleInstallPwa}
           settings={settings}
           records={records}
-          modalOpen={settingsOpen || armoryOpen || reportOpen}
+          modalOpen={settingsOpen || armoryOpen || achievementsOpen || cosmeticsOpen || reportOpen}
           onToggleLanguage={handleToggleLanguage}
           onPlayHover={handlePlayHover}
           onPlayClick={handlePlayClick}
@@ -519,8 +547,11 @@ export default function App() {
           onTogglePause={handleTogglePause}
           onTeleportRoom={handleTeleportRoom}
           onUseOffhand={handleUseOffhand}
+          onSelectWeapon={(idx) => engineRef.current?.selectWeaponIndex(idx)}
+          onUpgradeWeapon={() => engineRef.current?.upgradeActiveWeapon()}
           onToggleDamageNumbers={handleToggleDamageNumbers}
           onToggleMinimap={handleToggleMinimap}
+          onDismissItemReveal={handleDismissItemReveal}
         />
       )}
 
@@ -531,6 +562,8 @@ export default function App() {
         !isPortraitTouch &&
         !settingsOpen &&
         !armoryOpen &&
+        !achievementsOpen &&
+        !cosmeticsOpen &&
         !reportOpen && (
           <TouchControls
             hud={hud}
@@ -639,9 +672,28 @@ export default function App() {
 
       <ArmoryModal
         open={armoryOpen}
+        initialTab={armoryInitialTab}
         language={settings.language}
         keybinds={settings.keybinds}
         onClose={handleCloseArmory}
+        onPlayHover={handlePlayHover}
+        onPlayClick={handlePlayClick}
+      />
+
+      <AchievementsModal
+        open={achievementsOpen}
+        language={settings.language}
+        records={records}
+        onClose={handleCloseAchievements}
+        onPlayHover={handlePlayHover}
+        onPlayClick={handlePlayClick}
+      />
+
+      <CosmeticsModal
+        open={cosmeticsOpen}
+        language={settings.language}
+        onClose={() => setCosmeticsOpen(false)}
+        onCosmeticsChange={() => engineRef.current?.refreshCosmetics()}
         onPlayHover={handlePlayHover}
         onPlayClick={handlePlayClick}
       />

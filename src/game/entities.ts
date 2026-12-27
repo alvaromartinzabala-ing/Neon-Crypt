@@ -370,13 +370,31 @@ export function updatePlayer(
       player.dashDirX = Math.cos(player.aimAngle);
       player.dashDirY = Math.sin(player.aimAngle);
     }
+    callbacks.particles.ring(player.x, player.y, '#67e8f9', player.radius + 10, 0.28);
+    callbacks.particles.ring(player.x, player.y, '#e879f9', player.radius + 4, 0.2);
+    // Directional velocity sparks kicked backward along departure vector
+    for (let i = 0; i < 8; i++) {
+      const spread = (Math.random() - 0.5) * 1.1;
+      const ang = Math.atan2(-player.dashDirY, -player.dashDirX) + spread;
+      const spd = 110 + Math.random() * 190;
+      callbacks.particles.spawn(
+        player.x,
+        player.y,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        i % 2 === 0 ? '#bae6fd' : '#e879f9',
+        2.6 + Math.random() * 2.2,
+        0.18 + Math.random() * 0.16,
+        'spark'
+      );
+    }
     callbacks.particles.burst(
       player.x,
       player.y,
       COLORS.PLAYER,
       10,
-      60,
-      190,
+      70,
+      220,
       2.5,
       5,
       0.16,
@@ -395,8 +413,20 @@ export function updatePlayer(
       x: player.x,
       y: player.y,
       angle: player.aimAngle,
-      alpha: 0.72,
+      alpha: 0.92,
     });
+    if (Math.random() < 0.72) {
+      callbacks.particles.spawn(
+        player.x + (Math.random() - 0.5) * 12,
+        player.y + (Math.random() - 0.5) * 12,
+        -player.dashDirX * (55 + Math.random() * 90),
+        -player.dashDirY * (55 + Math.random() * 90),
+        Math.random() < 0.5 ? '#67e8f9' : '#c084fc',
+        2.2 + Math.random() * 1.8,
+        0.18,
+        'spark'
+      );
+    }
   } else {
     if ((player.frostSlowTimer ?? 0) > 0) {
       player.frostSlowTimer = Math.max(0, (player.frostSlowTimer ?? 0) - dt);

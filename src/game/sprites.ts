@@ -53,7 +53,13 @@ export const ALL_SPRITE_BOSS_IDS: readonly BossId[] = [
   'cryo_seraph',
 ];
 
-export const ALL_SPRITE_WEAPON_IDS: readonly WeaponId[] = ['pulse'];
+export const ALL_SPRITE_WEAPON_IDS: readonly WeaponId[] = [
+  'pulse',
+  'smg',
+  'shotgun',
+  'rail',
+  'plasma_blaster',
+];
 
 export const ALL_SPRITE_RELIC_IDS: readonly OffhandRelicId[] = [
   'healing_potion',
@@ -91,6 +97,10 @@ const SPRITE_SPECS: Record<SpriteEntityKey, SpriteSpec> = {
   crucible: { key: 'crucible', width: 140, height: 140, frameCount: 2, fps: 3.4 },
   cryo_seraph: { key: 'cryo_seraph', width: 144, height: 144, frameCount: 2, fps: 3.8 },
   'weapon:pulse': { key: 'weapon:pulse', width: 64, height: 32, frameCount: 1, fps: 1 },
+  'weapon:smg': { key: 'weapon:smg', width: 64, height: 32, frameCount: 1, fps: 1 },
+  'weapon:shotgun': { key: 'weapon:shotgun', width: 72, height: 32, frameCount: 1, fps: 1 },
+  'weapon:rail': { key: 'weapon:rail', width: 76, height: 32, frameCount: 1, fps: 1 },
+  'weapon:plasma_blaster': { key: 'weapon:plasma_blaster', width: 72, height: 36, frameCount: 1, fps: 1 },
   'relic:healing_potion': { key: 'relic:healing_potion', width: 48, height: 48, frameCount: 1, fps: 1 },
   'relic:aegis_core': { key: 'relic:aegis_core', width: 48, height: 48, frameCount: 1, fps: 1 },
   'relic:immortality_totem': { key: 'relic:immortality_totem', width: 48, height: 48, frameCount: 1, fps: 1 },
@@ -133,1410 +143,992 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
   return c;
 }
 
-function poly(ctx: CanvasRenderingContext2D, pts: ReadonlyArray<readonly [number, number]>): void {
-  ctx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    const [x, y] = pts[i];
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+// Deep retro plum-black comic/pixel ink outline
+const INK = '#0a0514';
+const INK_RGB: readonly [number, number, number] = [10, 5, 20];
+
+/**
+ * Crisp integer-snapped pixel-art surface helper.
+ * Sprites are drawn at half-res (e.g. 36x36 for player, 64x64 for bosses),
+ * auto-outlined with 1px plum-black ink, and upscaled 2x with nearest-neighbor.
+ */
+class PixelPainter {
+  public readonly canvas: HTMLCanvasElement;
+  public readonly ctx: CanvasRenderingContext2D;
+  public readonly w: number;
+  public readonly h: number;
+
+  constructor(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, w: number, h: number) {
+    this.canvas = canvas;
+    this.ctx = ctx;
+    this.w = w;
+    this.h = h;
+    this.ctx.imageSmoothingEnabled = false;
   }
-  ctx.closePath();
+
+  public px(x: number, y: number, color: string): void {
+    this.ctx.fillStyle = color;
+    this.ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+  }
+
+  public rect(x: number, y: number, w: number, h: number, color: string): void {
+    this.ctx.fillStyle = color;
+    this.ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  }
+
+  public line(x0: number, y0: number, x1: number, y1: number, color: string): void {
+    let ix0 = Math.round(x0);
+    let iy0 = Math.round(y0);
+    const ix1 = Math.round(x1);
+    const iy1 = Math.round(y1);
+    const dx = Math.abs(ix1 - ix0);
+    const dy = -Math.abs(iy1 - iy0);
+    const sx = ix0 < ix1 ? 1 : -1;
+    const sy = iy0 < iy1 ? 1 : -1;
+    let err = dx + dy;
+    this.ctx.fillStyle = color;
+    while (true) {
+      this.ctx.fillRect(ix0, iy0, 1, 1);
+      if (ix0 === ix1 && iy0 === iy1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) {
+        err += dy;
+        ix0 += sx;
+      }
+      if (e2 <= dx) {
+        err += dx;
+        iy0 += sy;
+      }
+    }
+  }
+
+  public disc(cx: number, cy: number, r: number, color: string): void {
+    this.ellipse(cx, cy, r, r, color);
+  }
+
+  public ellipse(cx: number, cy: number, rx: number, ry: number, color: string): void {
+    if (rx <= 0 || ry <= 0) return;
+    const icx = Math.round(cx);
+    const icy = Math.round(cy);
+    const irx = Math.ceil(rx);
+    const iry = Math.ceil(ry);
+    this.ctx.fillStyle = color;
+    for (let dy = -iry; dy <= iry; dy++) {
+      for (let dx = -irx; dx <= irx; dx++) {
+        const nx = dx / rx;
+        const ny = dy / ry;
+        if (nx * nx + ny * ny <= 1.0) {
+          this.ctx.fillRect(icx + dx, icy + dy, 1, 1);
+        }
+      }
+    }
+  }
+
+  /** Draws a chunky cel-shaded pixel ellipse with Bayer checkerboard dither bands. */
+  public shadedEllipse(
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    dark: string,
+    mid: string,
+    light: string,
+    specular?: string
+  ): void {
+    if (rx <= 0 || ry <= 0) return;
+    const icx = Math.round(cx);
+    const icy = Math.round(cy);
+    const irx = Math.ceil(rx);
+    const iry = Math.ceil(ry);
+    for (let dy = -iry; dy <= iry; dy++) {
+      for (let dx = -irx; dx <= irx; dx++) {
+        const nx = dx / rx;
+        const ny = dy / ry;
+        const d2 = nx * nx + ny * ny;
+        if (d2 > 1.0) continue;
+        // Top-left directional lighting scalar
+        const shade = -nx * 0.48 - ny * 0.62 + (1 - Math.sqrt(d2)) * 0.42;
+        const dither = ((icx + dx + icy + dy) & 1) === 0 ? 0.09 : -0.09;
+        const v = shade + dither;
+        let col = mid;
+        if (specular && v > 0.72) col = specular;
+        else if (v > 0.34) col = light;
+        else if (v < -0.18) col = dark;
+        this.ctx.fillStyle = col;
+        this.ctx.fillRect(icx + dx, icy + dy, 1, 1);
+      }
+    }
+  }
+
+  public shadedRect(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    dark: string,
+    mid: string,
+    light: string
+  ): void {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    const iw = Math.round(w);
+    const ih = Math.round(h);
+    this.rect(ix, iy, iw, ih, mid);
+    this.rect(ix, iy, iw, Math.max(1, Math.floor(ih * 0.28)), light);
+    this.rect(ix, iy + ih - Math.max(1, Math.floor(ih * 0.28)), iw, Math.max(1, Math.floor(ih * 0.28)), dark);
+    this.rect(ix, iy, 1, ih, light);
+    this.rect(ix + iw - 1, iy, 1, ih, dark);
+  }
+
+  public poly(pts: ReadonlyArray<readonly [number, number]>, color: string): void {
+    if (pts.length < 3) return;
+    let minY = this.h;
+    let maxY = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (pts[i][1] < minY) minY = pts[i][1];
+      if (pts[i][1] > maxY) maxY = pts[i][1];
+    }
+    minY = Math.max(0, Math.floor(minY));
+    maxY = Math.min(this.h - 1, Math.ceil(maxY));
+    this.ctx.fillStyle = color;
+
+    for (let y = minY; y <= maxY; y++) {
+      const scanY = y + 0.5;
+      const xs: number[] = [];
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i][0];
+        const yi = pts[i][1];
+        const xj = pts[j][0];
+        const yj = pts[j][1];
+        if ((yi > scanY) !== (yj > scanY)) {
+          const xInt = xi + ((scanY - yi) * (xj - xi)) / (yj - yi);
+          xs.push(xInt);
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const xStart = Math.max(0, Math.floor(xs[k] + 0.25));
+        const xEnd = Math.min(this.w - 1, Math.floor(xs[k + 1] + 0.25));
+        if (xEnd >= xStart) {
+          this.ctx.fillRect(xStart, y, xEnd - xStart + 1, 1);
+        }
+      }
+    }
+  }
+
+  /** Draws expressive rounded Isaac-inspired eye with bright pupil & dark rim. */
+  public eye(
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    iris: string,
+    glint = '#ffffff',
+    socket = INK
+  ): void {
+    this.ellipse(cx, cy, rx + 0.7, ry + 0.7, socket);
+    this.ellipse(cx, cy, rx, ry, iris);
+    this.px(cx + (rx >= 2 ? 0.5 : 0), cy - (ry >= 2 ? 0.6 : 0), glint);
+  }
+
+  /** Adds a razor-sharp 4-neighbor outer pixel outline around all opaque pixels. */
+  public applyOutline(rgb: readonly [number, number, number] = INK_RGB): void {
+    const img = this.ctx.getImageData(0, 0, this.w, this.h);
+    const src = img.data;
+    const out = new Uint8ClampedArray(src);
+    const w = this.w;
+    const h = this.h;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        if (src[idx + 3] > 20) continue;
+        const left = x > 0 && src[idx - 4 + 3] > 40;
+        const right = x < w - 1 && src[idx + 4 + 3] > 40;
+        const up = y > 0 && src[idx - w * 4 + 3] > 40;
+        const down = y < h - 1 && src[idx + w * 4 + 3] > 40;
+        if (left || right || up || down) {
+          out[idx] = rgb[0];
+          out[idx + 1] = rgb[1];
+          out[idx + 2] = rgb[2];
+          out[idx + 3] = 255;
+        }
+      }
+    }
+    img.data.set(out);
+    this.ctx.putImageData(img, 0, 0);
+  }
 }
 
-function roundRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.lineTo(x + w - rad, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-  ctx.lineTo(x + w, y + h - rad);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-  ctx.lineTo(x + rad, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-  ctx.lineTo(x, y + rad);
-  ctx.quadraticCurveTo(x, y, x + rad, y);
-  ctx.closePath();
-}
-
-const INK = '#070a10';
-
+/**
+ * Player ("The Hooded Crypt Seeker") — expressive chunky chibi silhouette:
+ * Oversized rounded cowl hood, big expressive glowing cyan eyes, cute tucked poncho/scarf,
+ * flapping cape tail, and waddling stubby boots (4 frames).
+ */
 function bakePlayer(
-  b: CanvasRenderingContext2D,
-  e: CanvasRenderingContext2D,
+  b: PixelPainter,
+  e: PixelPainter,
   cx: number,
   cy: number,
   frame: number
 ): void {
-  const stride = frame === 1 ? 4.5 : frame === 3 ? -4.5 : 0;
-  const bob = frame === 1 || frame === 3 ? -1.4 : frame === 2 ? 0.6 : 0;
-  const capeSway = frame === 1 ? -4 : frame === 2 ? 2.5 : frame === 3 ? 4 : -1.5;
+  const stepL = frame === 1 ? -2 : frame === 3 ? 2 : 0;
+  const stepR = -stepL;
+  const bob = frame === 1 || frame === 3 ? -1 : 0;
+  const sway = frame === 1 ? -2 : frame === 2 ? 1 : frame === 3 ? 2 : 0;
 
-  // Flowing cloak / tactical scarf behind hunter
-  b.fillStyle = '#0e7490';
-  b.strokeStyle = INK;
-  b.lineWidth = 2.6;
-  poly(b, [
-    [cx - 10, cy - 8 + bob],
-    [cx - 24, cy + 4 + capeSway * 0.45],
-    [cx - 19, cy + 16 + capeSway],
-    [cx - 7, cy + 11 + bob],
-    [cx - 3, cy + 15 + capeSway * 0.6],
-    [cx + 6, cy + 6 + bob],
-  ]);
-  b.fill();
-  b.stroke();
+  // Flowing tattered scarf tail behind head/shoulders
+  b.poly(
+    [
+      [cx - 5, cy - 1 + bob],
+      [cx - 13, cy + 2 + Math.round(sway * 0.5)],
+      [cx - 14, cy + 8 + sway],
+      [cx - 8, cy + 7 + bob],
+      [cx - 5, cy + 10 + Math.round(sway * 0.6)],
+      [cx - 1, cy + 5 + bob],
+    ],
+    '#0e7490'
+  );
+  b.poly(
+    [
+      [cx - 6, cy + bob],
+      [cx - 11, cy + 3 + Math.round(sway * 0.4)],
+      [cx - 11, cy + 6 + Math.round(sway * 0.8)],
+      [cx - 5, cy + 4 + bob],
+    ],
+    '#22d3ee'
+  );
 
-  b.fillStyle = '#06b6d4';
-  b.globalAlpha = 0.35;
-  poly(b, [
-    [cx - 9, cy - 5 + bob],
-    [cx - 19, cy + 4 + capeSway * 0.35],
-    [cx - 14, cy + 11 + capeSway * 0.7],
-    [cx - 5, cy + 6 + bob],
-  ]);
-  b.fill();
-  b.globalAlpha = 1;
+  // Stubby chunky waddling boots
+  b.shadedRect(cx - 5 + stepL, cy + 7, 4, 5, '#0f172a', '#1e293b', '#475569');
+  b.shadedRect(cx + 1 + stepR, cy + 7, 4, 5, '#0f172a', '#1e293b', '#475569');
 
-  // Articulated armored boots (stride cycle)
-  b.fillStyle = '#1e293b';
-  b.strokeStyle = INK;
-  b.lineWidth = 2.4;
-  roundRectPath(b, cx - 9 + stride, cy + 11 + bob * 0.2, 8, 12, 3);
-  b.fill();
-  b.stroke();
-  roundRectPath(b, cx + 1 - stride, cy + 11 - bob * 0.2, 8, 12, 3);
-  b.fill();
-  b.stroke();
+  // Chunky little hooded cloak torso / poncho
+  b.shadedEllipse(cx, cy + 5 + bob, 7.5, 5.2, '#0c4a6e', '#1e293b', '#334155');
+  // Scarf wrap around neck
+  b.rect(cx - 6, cy + 2 + bob, 12, 3, '#0891b2');
+  b.rect(cx - 5, cy + 2 + bob, 10, 1, '#67e8f9');
+  // Tiny stubby glove hands
+  b.disc(cx - 7, cy + 5 + bob, 2, '#475569');
+  b.disc(cx + 7, cy + 5 + bob, 2, '#64748b');
 
-  // Armor chestplate & shoulder pauldrons
-  const chestGrad = b.createLinearGradient(cx - 14, cy - 8, cx + 14, cy + 14);
-  chestGrad.addColorStop(0, '#334155');
-  chestGrad.addColorStop(1, '#0f172a');
-  b.fillStyle = chestGrad;
-  b.strokeStyle = INK;
-  b.lineWidth = 2.6;
-  roundRectPath(b, cx - 12, cy - 4 + bob, 24, 18, 6);
-  b.fill();
-  b.stroke();
+  // Oversized expressive chibi hood head (~60% of character!)
+  b.shadedEllipse(cx, cy - 4 + bob, 9.2, 8.2, '#1e293b', '#334155', '#64748b', '#94a3b8');
+  // Pointy hood crest curl at back-top
+  b.poly(
+    [
+      [cx - 8, cy - 7 + bob],
+      [cx - 12, cy - 11 + bob],
+      [cx - 3, cy - 12 + bob],
+    ],
+    '#475569'
+  );
+  // Subtle forehead pale rim stitch
+  b.rect(cx - 4, cy - 11 + bob, 8, 1, '#cbd5e1');
 
-  // Shoulder pauldrons
-  b.fillStyle = '#1e3a5f';
-  b.strokeStyle = INK;
-  b.lineWidth = 2.2;
-  b.beginPath();
-  b.ellipse(cx - 13, cy + 1 + bob, 6.5, 7.5, -0.25, 0, Math.PI * 2);
-  b.fill();
-  b.stroke();
-  b.beginPath();
-  b.ellipse(cx + 13, cy + 1 + bob, 6.5, 7.5, 0.25, 0, Math.PI * 2);
-  b.fill();
-  b.stroke();
+  // Deep shadowy hood face opening
+  b.ellipse(cx + 1, cy - 3 + bob, 6.2, 4.8, '#0b0618');
+  b.ellipse(cx + 1, cy - 4 + bob, 5.4, 3.6, '#130b26');
 
-  // Pauldron trim highlights
-  b.strokeStyle = '#38bdf8';
-  b.lineWidth = 1.6;
-  b.beginPath();
-  b.arc(cx - 13, cy - 1 + bob, 4.5, Math.PI, Math.PI * 1.9);
-  b.stroke();
-  b.beginPath();
-  b.arc(cx + 13, cy - 1 + bob, 4.5, Math.PI * 1.1, 0);
-  b.stroke();
+  // Cute rosy/cool cheek ticks inside mask
+  b.px(cx - 3, cy - 1 + bob, '#38bdf8');
+  b.px(cx + 5, cy - 1 + bob, '#38bdf8');
 
-  // Hooded tactical helmet
-  const helmGrad = b.createLinearGradient(cx - 12, cy - 22, cx + 12, cy - 2);
-  helmGrad.addColorStop(0, '#475569');
-  helmGrad.addColorStop(0.55, '#1e293b');
-  helmGrad.addColorStop(1, '#0b1220');
-  b.fillStyle = helmGrad;
-  b.strokeStyle = INK;
-  b.lineWidth = 2.6;
-  poly(b, [
-    [cx - 11, cy - 16 + bob],
-    [cx - 5, cy - 23 + bob],
-    [cx + 6, cy - 23 + bob],
-    [cx + 12, cy - 15 + bob],
-    [cx + 11, cy - 4 + bob],
-    [cx - 11, cy - 4 + bob],
-  ]);
-  b.fill();
-  b.stroke();
+  // Emissive expressive eyes (wide, alive, subtle squint on frame 2)
+  const eyeRy = frame === 2 ? 1.5 : 2.1;
+  e.eye(cx - 1.5, cy - 3.5 + bob, 1.8, eyeRy, '#22d3ee', '#f0f9ff', '#0b0618');
+  e.eye(cx + 3.8, cy - 3.5 + bob, 1.8, eyeRy, '#22d3ee', '#f0f9ff', '#0b0618');
 
-  // Helmet top bevel ridge
-  b.fillStyle = 'rgba(224, 242, 254, 0.24)';
-  b.fillRect(cx - 4, cy - 21 + bob, 9, 2.5);
-
-  // Ear sensor fins
-  b.fillStyle = '#0f172a';
-  b.fillRect(cx - 13, cy - 15 + bob, 3, 7);
-  b.fillRect(cx + 10, cy - 15 + bob, 3, 7);
-
-  // Emissive layer: glowing cyan visor & chest core strip
-  e.fillStyle = '#0ea5e9';
-  roundRectPath(e, cx - 5, cy - 14 + bob, 14, 6.5, 2.5);
-  e.fill();
-  e.fillStyle = '#e0f2fe';
-  e.fillRect(cx - 2, cy - 12.5 + bob, 9, 2.8);
-
-  // Chest reactor core
-  e.fillStyle = '#22d3ee';
-  e.beginPath();
-  e.arc(cx + 1, cy + 4 + bob, 4, 0, Math.PI * 2);
-  e.fill();
-  e.fillStyle = '#f0f9ff';
-  e.beginPath();
-  e.arc(cx + 1, cy + 4 + bob, 1.9, 0, Math.PI * 2);
-  e.fill();
+  // Glowing chest core charm pin
+  e.rect(cx, cy + 5 + bob, 2, 2, '#67e8f9');
+  e.px(cx, cy + 5 + bob, '#ffffff');
 }
 
-function bakeWeapon(
-  b: CanvasRenderingContext2D,
-  e: CanvasRenderingContext2D,
-  _id: WeaponId,
-  _w: number,
-  h: number
-): void {
-  const ox = 10;
-  const cy = h / 2;
-  b.strokeStyle = INK;
-  b.lineWidth = 2.2;
-  b.lineCap = 'round';
-  b.lineJoin = 'round';
+function bakeWeapon(b: PixelPainter, e: PixelPainter, weaponId: WeaponId, cx: number, cy: number): void {
+  if (weaponId === 'smg') {
+    // Compact rapid-fire emerald Viper SMG with extended vertical mag & perforated shroud
+    const ox = cx - 9;
+    b.shadedRect(ox - 2, cy - 3, 5, 4, '#0f172a', '#1e293b', '#475569'); // folding stub stock
+    b.shadedRect(ox + 1, cy - 4, 13, 6, '#0f172a', '#334155', '#64748b'); // compact receiver
+    b.shadedRect(ox + 14, cy - 2, 7, 3, '#1e293b', '#475569', '#94a3b8'); // stub barrel
+    b.rect(ox + 3, cy + 2, 3, 4, '#1e293b'); // grip
+    b.rect(ox + 9, cy + 2, 3, 6, '#0f172a'); // tall curved SMG mag
+    b.rect(ox + 10, cy + 3, 1, 4, '#10b981');
+    b.rect(ox + 6, cy - 5, 4, 1, '#94a3b8'); // reflex dot rail
+    e.rect(ox + 4, cy - 2, 7, 2, '#34d399');
+    e.rect(ox + 6, cy - 2, 4, 1, '#d1fae5');
+    e.rect(ox + 20, cy - 1, 2, 1, '#6ee7b7');
+    return;
+  }
 
-  b.fillStyle = '#1e293b';
-  roundRectPath(b, ox, cy - 5, 36, 10, 2);
-  b.fill();
-  b.stroke();
-  b.fillStyle = '#334155';
-  b.fillRect(ox + 26, cy - 4, 14, 8);
-  b.strokeRect(ox + 26, cy - 4, 14, 8);
-  b.fillStyle = '#0f172a';
-  b.fillRect(ox + 8, cy + 4, 7, 7);
-  e.fillStyle = '#38bdf8';
-  e.fillRect(ox + 6, cy - 2, 18, 3.2);
-  e.fillStyle = '#e0f2fe';
-  e.fillRect(ox + 38, cy - 2.5, 4, 5);
+  if (weaponId === 'shotgun') {
+    // Heavy Crypt Scatter trench shotgun: warm walnut stock, twin wide brass-capped barrel & pump
+    const ox = cx - 12;
+    b.shadedRect(ox - 1, cy - 1, 7, 5, '#451a03', '#78350f', '#b45309'); // wood stock
+    b.shadedRect(ox + 4, cy - 3, 10, 6, '#1e293b', '#475569', '#94a3b8'); // receiver
+    b.shadedRect(ox + 12, cy - 4, 12, 5, '#0f172a', '#334155', '#94a3b8'); // chunky double barrel
+    b.shadedRect(ox + 13, cy + 1, 7, 3, '#451a03', '#92400e', '#d97706'); // wood pump grip
+    b.rect(ox + 22, cy - 4, 2, 5, '#f59e0b'); // brass choke ring
+    e.rect(ox + 7, cy - 1, 5, 2, '#fb923c');
+    e.rect(ox + 23, cy - 3, 2, 3, '#fde047');
+    return;
+  }
+
+  if (weaponId === 'rail') {
+    // Sleek Void Railgun: split twin accelerator prongs & crackling magenta plasma core
+    const ox = cx - 13;
+    b.shadedRect(ox, cy - 2, 8, 5, '#1e1033', '#3b1d5e', '#6d28d9'); // chassis butt
+    b.shadedRect(ox + 6, cy - 3, 11, 6, '#0f172a', '#1e293b', '#64748b'); // capacitor core
+    // Split twin rail prongs leaving glowing gap down center
+    b.shadedRect(ox + 14, cy - 4, 14, 2, '#1e293b', '#475569', '#cbd5e1');
+    b.shadedRect(ox + 14, cy + 2, 14, 2, '#1e293b', '#475569', '#cbd5e1');
+    b.rect(ox + 6, cy + 3, 3, 3, '#1e293b');
+    b.rect(ox + 12, cy - 5, 4, 2, '#a855f7'); // scope node
+    e.rect(ox + 8, cy - 1, 18, 2, '#e879f9');
+    e.rect(ox + 14, cy, 12, 1, '#fdf4ff');
+    e.rect(ox + 26, cy - 1, 2, 2, '#f0abfc');
+    return;
+  }
+
+  if (weaponId === 'plasma_blaster') {
+    // Bulky Inferno Cannon: armored orange-iron drum, twin exhaust vents & blazing core tank
+    const ox = cx - 11;
+    b.shadedRect(ox, cy - 3, 10, 7, '#1c1917', '#44403c', '#78716c'); // rear housing
+    b.shadedRect(ox + 8, cy - 5, 11, 10, '#431407', '#9a3412', '#f97316'); // armored furnace drum
+    b.shadedRect(ox + 18, cy - 4, 6, 8, '#0f172a', '#334155', '#64748b'); // flared mortar nozzle
+    b.rect(ox + 3, cy + 4, 4, 3, '#1c1917');
+    b.rect(ox + 10, cy - 6, 2, 2, '#78716c'); // vent cap
+    b.rect(ox + 14, cy - 6, 2, 2, '#78716c');
+    e.rect(ox + 10, cy - 2, 7, 4, '#ff9914');
+    e.rect(ox + 11, cy - 1, 5, 2, '#fff04d');
+    e.rect(ox + 22, cy - 2, 2, 4, '#ff4229');
+    e.rect(ox + 23, cy - 1, 1, 2, '#fff04d');
+    return;
+  }
+
+  // Chunky retro pixel Pulse Carbine
+  const ox = cx - 10;
+  b.shadedRect(ox, cy - 3, 18, 6, '#0f172a', '#334155', '#64748b');
+  b.shadedRect(ox + 15, cy - 2, 6, 4, '#1e293b', '#475569', '#94a3b8');
+  b.rect(ox + 3, cy + 3, 4, 3, '#1e293b');
+  b.rect(ox + 10, cy + 2, 3, 2, '#0f172a');
+  // Top iron sight nub
+  b.rect(ox + 16, cy - 4, 2, 2, '#94a3b8');
+  // Glowing cyan energy chamber & muzzle core
+  e.rect(ox + 4, cy - 1, 9, 2, '#22d3ee');
+  e.rect(ox + 6, cy - 1, 5, 1, '#e0f2fe');
+  e.rect(ox + 20, cy - 1, 2, 2, '#7dd3fc');
 }
 
 function bakeRelic(
-  b: CanvasRenderingContext2D,
-  e: CanvasRenderingContext2D,
+  b: PixelPainter,
+  e: PixelPainter,
   id: OffhandRelicId,
   cx: number,
   cy: number
 ): void {
-  b.strokeStyle = INK;
-  b.lineWidth = 2.4;
-  b.lineJoin = 'round';
-  b.lineCap = 'round';
-
   if (id === 'healing_potion') {
-    // Glass flask with cork stopper and crimson plasma liquid
-    b.fillStyle = '#92400e';
-    roundRectPath(b, cx - 5, cy - 19, 10, 6, 2);
-    b.fill();
-    b.stroke();
-    b.fillStyle = '#1e293b';
-    b.fillRect(cx - 6, cy - 13, 12, 5);
-    b.strokeRect(cx - 6, cy - 13, 12, 5);
-    const bulb = b.createRadialGradient(cx - 4, cy + 2, 2, cx, cy + 4, 16);
-    bulb.addColorStop(0, '#9f1239');
-    bulb.addColorStop(1, '#4c0519');
-    b.fillStyle = bulb;
-    b.beginPath();
-    b.arc(cx, cy + 5, 13.5, 0, Math.PI * 2);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#fb7185';
-    e.beginPath();
-    e.arc(cx, cy + 6, 9.5, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#ffe4e6';
-    e.fillRect(cx - 1.8, cy + 1, 3.6, 10);
-    e.fillRect(cx - 5, cy + 4.2, 10, 3.6);
+    // Chunky bubbly pixel health flask with heart highlight
+    b.shadedRect(cx - 2, cy - 9, 4, 3, '#78350f', '#b45309', '#d97706');
+    b.rect(cx - 3, cy - 6, 6, 2, '#94a3b8');
+    b.shadedEllipse(cx, cy + 2, 6.5, 6.5, '#4c0519', '#9f1239', '#e11d48', '#fda4af');
+    e.ellipse(cx, cy + 3, 4.5, 4.2, '#fb7185');
+    e.rect(cx - 1, cy + 1, 2, 5, '#fff1f2');
+    e.rect(cx - 3, cy + 2, 6, 2, '#fff1f2');
+    // Glossy glass bubble gleam
+    b.rect(cx - 4, cy - 1, 2, 2, '#ffe4e6');
   } else if (id === 'aegis_core') {
-    // Hexagonal cyan hard-light shield generator core
-    const grad = b.createLinearGradient(cx - 15, cy - 16, cx + 15, cy + 16);
-    grad.addColorStop(0, '#0284c7');
-    grad.addColorStop(0.55, '#0f172a');
-    grad.addColorStop(1, '#082f49');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 18],
-      [cx + 15, cy - 10],
-      [cx + 13, cy + 7],
-      [cx, cy + 19],
-      [cx - 13, cy + 7],
-      [cx - 15, cy - 10],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.strokeStyle = '#38bdf8';
-    e.lineWidth = 2.6;
-    poly(e, [
-      [cx, cy - 11],
-      [cx + 8, cy - 5],
-      [cx + 7, cy + 4],
-      [cx, cy + 11],
-      [cx - 7, cy + 4],
-      [cx - 8, cy - 5],
-    ]);
-    e.stroke();
-    e.fillStyle = '#e0f2fe';
-    e.beginPath();
-    e.arc(cx, cy - 1, 4.2, 0, Math.PI * 2);
-    e.fill();
+    // Chunky retro hexagonal shield gem
+    b.poly(
+      [
+        [cx, cy - 9],
+        [cx + 8, cy - 4],
+        [cx + 6, cy + 5],
+        [cx, cy + 9],
+        [cx - 6, cy + 5],
+        [cx - 8, cy - 4],
+      ],
+      '#0369a1'
+    );
+    b.poly(
+      [
+        [cx, cy - 7],
+        [cx + 6, cy - 3],
+        [cx + 5, cy + 4],
+        [cx, cy + 7],
+        [cx - 5, cy + 4],
+        [cx - 6, cy - 3],
+      ],
+      '#0ea5e9'
+    );
+    b.rect(cx - 3, cy - 5, 3, 2, '#bae6fd');
+    e.disc(cx, cy, 3.2, '#38bdf8');
+    e.rect(cx - 1, cy - 1, 2, 2, '#f0f9ff');
   } else if (id === 'immortality_totem') {
-    // Golden winged relic totem with radiant emerald/gold core
-    const goldGrad = b.createLinearGradient(cx - 14, cy - 18, cx + 14, cy + 18);
-    goldGrad.addColorStop(0, '#fde68a');
-    goldGrad.addColorStop(0.5, '#d97706');
-    goldGrad.addColorStop(1, '#78350f');
-    b.fillStyle = goldGrad;
-    // Outstretched wing arms
-    poly(b, [
-      [cx - 19, cy - 6],
-      [cx - 7, cy - 2],
-      [cx - 9, cy + 5],
-      [cx - 17, cy + 1],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 19, cy - 6],
-      [cx + 7, cy - 2],
-      [cx + 9, cy + 5],
-      [cx + 17, cy + 1],
-    ]);
-    b.fill();
-    b.stroke();
-    // Central idol torso & crown
-    poly(b, [
-      [cx, cy - 19],
-      [cx + 9, cy - 12],
-      [cx + 7, cy + 14],
-      [cx, cy + 19],
-      [cx - 7, cy + 14],
-      [cx - 9, cy - 12],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#fef08a';
-    e.beginPath();
-    e.arc(cx, cy - 7, 3.6, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#34d399';
-    e.fillRect(cx - 4.5, cy - 11, 2.8, 2.8);
-    e.fillRect(cx + 1.7, cy - 11, 2.8, 2.8);
-    e.fillStyle = '#fef9c3';
-    poly(e, [
-      [cx, cy - 1],
-      [cx + 4.5, cy + 5],
-      [cx, cy + 11],
-      [cx - 4.5, cy + 5],
-    ]);
-    e.fill();
+    // Chunky cute golden winged idol with crying emerald eyes
+    b.poly([[cx - 9, cy - 3], [cx - 3, cy - 1], [cx - 4, cy + 3], [cx - 9, cy + 1]], '#fbbf24');
+    b.poly([[cx + 9, cy - 3], [cx + 3, cy - 1], [cx + 4, cy + 3], [cx + 9, cy + 1]], '#fbbf24');
+    b.shadedRect(cx - 4, cy - 7, 8, 14, '#78350f', '#d97706', '#fde68a');
+    b.rect(cx - 3, cy - 8, 6, 2, '#fef08a');
+    e.rect(cx - 3, cy - 4, 2, 2, '#34d399');
+    e.rect(cx + 1, cy - 4, 2, 2, '#34d399');
+    e.rect(cx - 1, cy + 1, 2, 3, '#fef9c3');
   } else {
-    // emp_pulse: violet capacitor grenade/coil emitter
-    b.fillStyle = '#2e1065';
-    b.beginPath();
-    b.arc(cx, cy, 13.5, 0, Math.PI * 2);
-    b.fill();
-    b.stroke();
-    // Side coil fins
-    b.fillStyle = '#64748b';
-    b.fillRect(cx - 18, cy - 4, 6, 8);
-    b.strokeRect(cx - 18, cy - 4, 6, 8);
-    b.fillRect(cx + 12, cy - 4, 6, 8);
-    b.strokeRect(cx + 12, cy - 4, 6, 8);
-    b.fillRect(cx - 4, cy - 18, 8, 6);
-    b.strokeRect(cx - 4, cy - 18, 8, 6);
-    b.fillRect(cx - 4, cy + 12, 8, 6);
-    b.strokeRect(cx - 4, cy + 12, 8, 6);
-
-    e.strokeStyle = '#d946ef';
-    e.lineWidth = 2.4;
-    e.beginPath();
-    e.arc(cx, cy, 8.5, 0, Math.PI * 2);
-    e.stroke();
-    e.fillStyle = '#f5d0fe';
-    poly(e, [
-      [cx + 2, cy - 6],
-      [cx - 4, cy + 1],
-      [cx, cy + 1],
-      [cx - 2, cy + 6],
-      [cx + 4, cy - 1],
-      [cx, cy - 1],
-    ]);
-    e.fill();
+    // emp_pulse: chunky purple spark bomb coil
+    b.shadedEllipse(cx, cy, 6.2, 6.2, '#2e1065', '#6b21a8', '#a855f7', '#e9d5ff');
+    b.rect(cx - 9, cy - 2, 3, 4, '#64748b');
+    b.rect(cx + 6, cy - 2, 3, 4, '#64748b');
+    b.rect(cx - 2, cy - 9, 4, 3, '#64748b');
+    b.rect(cx - 2, cy + 6, 4, 3, '#64748b');
+    e.disc(cx, cy, 3.2, '#e879f9');
+    e.line(cx + 1, cy - 3, cx - 2, cy, '#ffffff');
+    e.line(cx - 2, cy, cx + 1, cy, '#ffffff');
+    e.line(cx + 1, cy, cx - 1, cy + 3, '#ffffff');
   }
 }
 
 function bakeCommonEnemy(
-  b: CanvasRenderingContext2D,
-  e: CanvasRenderingContext2D,
+  b: PixelPainter,
+  e: PixelPainter,
   kind: Exclude<EnemyKind, 'boss'>,
   cx: number,
   cy: number,
   frame: number
 ): void {
-  const pulse = frame === 1 ? 1.5 : frame === 2 ? -1.2 : 0;
-  b.strokeStyle = INK;
-  b.lineWidth = 2.4;
-  b.lineCap = 'round';
-  b.lineJoin = 'round';
+  const bob = frame === 1 ? -1 : frame === 2 ? 1 : 0;
 
   if (kind === 'rusher') {
-    // Crimson assault drone / mechanical hound
-    const leg = frame === 1 ? 5 : frame === 2 ? -5 : 0;
-    b.strokeStyle = '#4c0519';
-    b.lineWidth = 4;
-    b.beginPath();
-    b.moveTo(cx - 8, cy + 6);
-    b.lineTo(cx - 16 - leg * 0.5, cy + 15);
-    b.moveTo(cx + 8, cy + 6);
-    b.lineTo(cx + 16 + leg * 0.5, cy + 15);
-    b.moveTo(cx - 10, cy - 4);
-    b.lineTo(cx - 18 + leg * 0.4, cy - 11);
-    b.moveTo(cx + 10, cy - 4);
-    b.lineTo(cx + 18 - leg * 0.4, cy - 11);
-    b.stroke();
-
-    const grad = b.createLinearGradient(cx - 16, cy - 14, cx + 16, cy + 14);
-    grad.addColorStop(0, '#fb7185');
-    grad.addColorStop(0.5, '#be123c');
-    grad.addColorStop(1, '#4c0519');
-    b.fillStyle = grad;
-    b.strokeStyle = INK;
-    b.lineWidth = 2.4;
-    poly(b, [
-      [cx + 18, cy],
-      [cx + 2, cy - 14],
-      [cx - 16, cy - 8],
-      [cx - 10, cy],
-      [cx - 16, cy + 8],
-      [cx + 2, cy + 14],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#fecdd3';
-    poly(e, [
-      [cx + 11, cy],
-      [cx + 2, cy - 4],
-      [cx + 2, cy + 4],
-    ]);
-    e.fill();
-    e.fillStyle = '#ff2a5f';
-    e.fillRect(cx - 7, cy - 2, 7, 4);
+    // Faces RIGHT (+X): frenzied horned crimson imp-hound with wild bulging eyes & toothy grin
+    const leg = frame === 1 ? 2 : frame === 2 ? -2 : 0;
+    // Stubby charging legs
+    b.rect(cx - 8 + leg, cy + 5, 4, 4, '#4c0519');
+    b.rect(cx - 8 - leg, cy - 9, 4, 4, '#4c0519');
+    b.rect(cx + 1 - leg, cy + 6, 4, 4, '#881337');
+    b.rect(cx + 1 + leg, cy - 10, 4, 4, '#881337');
+    // Swept bone horns pointing back
+    b.poly([[cx - 2, cy - 7], [cx - 10, cy - 12], [cx - 6, cy - 4]], '#fef3c7');
+    b.poly([[cx - 2, cy + 7], [cx - 10, cy + 12], [cx - 6, cy + 4]], '#fef3c7');
+    // Chunky round crimson body/head
+    b.shadedEllipse(cx, cy, 9.2, 8.2, '#4c0519', '#be123c', '#f43f5e', '#fda4af');
+    // Wide manic toothy grin on right front
+    b.ellipse(cx + 5, cy, 4.2, 5.2, '#1c050d');
+    b.px(cx + 6, cy - 3, '#ffffff');
+    b.px(cx + 6, cy, '#ffffff');
+    b.px(cx + 6, cy + 3, '#ffffff');
+    // Bulging furious yellow eyes
+    e.eye(cx + 2, cy - 4.2, 2.2, 2, '#fde047', '#ffffff');
+    e.eye(cx + 2, cy + 4.2, 2.2, 2, '#fde047', '#ffffff');
   } else if (kind === 'sniper') {
-    // Tall slender violet sentinel with laser lens
-    const hover = frame === 1 ? -2.2 : 0;
-    b.fillStyle = '#3b0764';
-    poly(b, [
-      [cx - 14, cy + 12 + hover],
-      [cx - 6, cy - 18 + hover],
-      [cx + 6, cy - 18 + hover],
-      [cx + 14, cy + 12 + hover],
-      [cx, cy + 19 + hover],
-    ]);
-    b.fill();
-    b.stroke();
-
-    b.fillStyle = '#6d28d9';
-    poly(b, [
-      [cx - 7, cy - 12 + hover],
-      [cx + 7, cy - 12 + hover],
-      [cx + 9, cy + 8 + hover],
-      [cx - 9, cy + 8 + hover],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Long side focus antenna
-    b.fillStyle = '#1e1b4b';
-    b.fillRect(cx + 8, cy - 10 + hover, 15, 5);
-    b.strokeRect(cx + 8, cy - 10 + hover, 15, 5);
-
-    e.fillStyle = '#f0abfc';
-    e.beginPath();
-    e.arc(cx, cy - 4 + hover, 5.2, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#ffffff';
-    e.beginPath();
-    e.arc(cx + 1.5, cy - 4 + hover, 2.2, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#e879f9';
-    e.fillRect(cx + 21, cy - 9 + hover, 3.5, 3);
+    // Tall pointy-hooded pale cyclops watcher with giant staring violet eye
+    b.poly(
+      [
+        [cx - 8, cy + 9],
+        [cx - 7, cy - 3 + bob],
+        [cx, cy - 12 + bob],
+        [cx + 7, cy - 3 + bob],
+        [cx + 8, cy + 9],
+        [cx + 3, cy + 7 + (frame === 1 ? 1 : 0)],
+        [cx, cy + 10],
+        [cx - 3, cy + 7],
+      ],
+      '#3b0764'
+    );
+    b.poly(
+      [
+        [cx - 5, cy + 6],
+        [cx - 5, cy - 3 + bob],
+        [cx, cy - 9 + bob],
+        [cx + 5, cy - 3 + bob],
+        [cx + 5, cy + 6],
+      ],
+      '#6d28d9'
+    );
+    // Pointy hood highlight
+    b.line(cx - 4, cy - 3 + bob, cx, cy - 9 + bob, '#c084fc');
+    // Side brass spyglass lens tube
+    b.shadedRect(cx + 5, cy - 2 + bob, 8, 3, '#1e1b4b', '#475569', '#94a3b8');
+    // Huge creepy peeking cyclops eye
+    b.ellipse(cx, cy - 1 + bob, 4.4, 4.1, '#0b0618');
+    e.eye(cx, cy - 1 + bob, 3.2, 3.1, '#f0abfc', '#ffffff', '#0b0618');
+    e.px(cx + 12, cy - 1 + bob, '#e879f9');
   } else if (kind === 'shotgunner') {
-    // Heavy orange bruiser mech with wide dual barrel
-    const step = frame === 1 ? 2 : 0;
-    b.fillStyle = '#292524';
-    roundRectPath(b, cx - 15, cy + 8 + step * 0.4, 10, 11, 3);
-    b.fill();
-    b.stroke();
-    roundRectPath(b, cx + 5, cy + 8 - step * 0.4, 10, 11, 3);
-    b.fill();
-    b.stroke();
-
-    const grad = b.createLinearGradient(cx - 19, cy - 16, cx + 19, cy + 14);
-    grad.addColorStop(0, '#fb923c');
-    grad.addColorStop(0.55, '#c2410c');
-    grad.addColorStop(1, '#431407');
-    b.fillStyle = grad;
-    roundRectPath(b, cx - 18, cy - 16, 36, 28, 7);
-    b.fill();
-    b.stroke();
-
-    // Heavy twin barrels protruding right
-    b.fillStyle = '#1e293b';
-    b.fillRect(cx + 12, cy - 8, 12, 6);
-    b.strokeRect(cx + 12, cy - 8, 12, 6);
-    b.fillRect(cx + 12, cy + 2, 12, 6);
-    b.strokeRect(cx + 12, cy + 2, 12, 6);
-
-    e.fillStyle = '#fde047';
-    roundRectPath(e, cx - 9, cy - 8, 18, 6, 2);
-    e.fill();
-    e.fillStyle = '#ffffff';
-    e.fillRect(cx - 4, cy - 6.5, 8, 2.5);
+    // Chunky bulbous orange furnace-toad brute with puffed cheeks & twin wide blunderbusses
+    const step = frame === 1 ? 1 : 0;
+    b.shadedRect(cx - 8, cy + 7 + step, 5, 4, '#292524', '#44403c', '#78716c');
+    b.shadedRect(cx + 3, cy + 7 - step, 5, 4, '#292524', '#44403c', '#78716c');
+    b.shadedEllipse(cx - 1, cy + bob, 9.8, 9.0, '#7c2d12', '#c2410c', '#fb923c', '#fed7aa');
+    // Twin heavy wide snout cannons protruding right
+    b.shadedRect(cx + 6, cy - 5 + bob, 7, 4, '#0f172a', '#334155', '#94a3b8');
+    b.shadedRect(cx + 6, cy + 1 + bob, 7, 4, '#0f172a', '#334155', '#94a3b8');
+    // Puffed grumpy cheeks & furrowed unibrow
+    b.rect(cx - 7, cy - 5 + bob, 11, 2, '#431407');
+    b.ellipse(cx - 5, cy + 2 + bob, 2.5, 2, '#f97316');
+    // Angry glowing yellow eyes
+    e.eye(cx - 4, cy - 2 + bob, 2.1, 1.8, '#fde047', '#ffffff');
+    e.eye(cx + 2, cy - 2 + bob, 2.1, 1.8, '#fde047', '#ffffff');
+    e.px(cx + 12, cy - 3 + bob, '#fbbf24');
+    e.px(cx + 12, cy + 3 + bob, '#fbbf24');
   } else if (kind === 'orbiter') {
-    // Levitating octo-core with orbiting thruster pods
-    const rot = frame === 1 ? 0.35 : 0;
-    const grad = b.createRadialGradient(cx - 6, cy - 6, 2, cx, cy, 20);
-    grad.addColorStop(0, '#38bdf8');
-    grad.addColorStop(0.6, '#0369a1');
-    grad.addColorStop(1, '#082f49');
-    b.fillStyle = grad;
-    b.beginPath();
-    b.arc(cx, cy, 17, 0, Math.PI * 2);
-    b.fill();
-    b.stroke();
-
-    // 4 armored shell petals
-    b.fillStyle = '#1e293b';
+    // Floating wide-eyed cyan eyeball-orb with cracked metal eyelids & orbiting beads
+    const orbitOff = frame === 1 ? 1 : 0;
+    // Outer metal eyelid petals
     for (let i = 0; i < 4; i++) {
-      const a = rot + (i * Math.PI) / 2;
-      const px = cx + Math.cos(a) * 21;
-      const py = cy + Math.sin(a) * 21;
-      b.beginPath();
-      b.arc(px, py, 5.5, 0, Math.PI * 2);
-      b.fill();
-      b.stroke();
-      e.fillStyle = '#67e8f9';
-      e.beginPath();
-      e.arc(px, py, 2.4, 0, Math.PI * 2);
-      e.fill();
+      const ang = (i * Math.PI) / 2 + (frame === 1 ? 0.25 : 0);
+      const bx = cx + Math.cos(ang) * (11 + orbitOff);
+      const by = cy + Math.sin(ang) * (11 + orbitOff);
+      b.disc(bx, by, 2.5, '#334155');
+      e.px(bx, by, '#67e8f9');
     }
-
-    e.fillStyle = '#bae6fd';
-    e.beginPath();
-    e.arc(cx, cy, 7.5, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#ffffff';
-    e.beginPath();
-    e.arc(cx, cy, 3.6, 0, Math.PI * 2);
-    e.fill();
+    // Giant glossy floating eyeball head
+    b.shadedEllipse(cx, cy + bob * 0.5, 9, 8.6, '#082f49', '#cbd5e1', '#f8fafc', '#ffffff');
+    // Armored upper & lower eyelid caps
+    b.poly([[cx - 9, cy - 2 + bob * 0.5], [cx - 5, cy - 8 + bob * 0.5], [cx + 5, cy - 8 + bob * 0.5], [cx + 9, cy - 2 + bob * 0.5]], '#1e293b');
+    b.poly([[cx - 8, cy + 5 + bob * 0.5], [cx, cy + 9 + bob * 0.5], [cx + 8, cy + 5 + bob * 0.5]], '#0f172a');
+    // Giant staring cyan iris
+    e.disc(cx, cy + 1 + bob * 0.5, 4.4, '#0284c7');
+    e.disc(cx, cy + 1 + bob * 0.5, 3.0, '#38bdf8');
+    e.disc(cx + 0.5, cy + 1 + bob * 0.5, 1.4, '#082f49');
+    e.rect(cx - 2, cy - 1 + bob * 0.5, 2, 2, '#ffffff');
   } else if (kind === 'shieldbearer') {
-    // Stout armored soldier (curved frontal shield drawn dynamically at e.aimAngle)
-    const bob = frame === 1 ? -1.4 : 0;
-    b.fillStyle = '#334155';
-    roundRectPath(b, cx - 12, cy + 7 + bob * 0.4, 9, 12, 2.5);
-    b.fill();
-    b.stroke();
-    roundRectPath(b, cx + 3, cy + 7 - bob * 0.4, 9, 12, 2.5);
-    b.fill();
-    b.stroke();
-
-    const grad = b.createLinearGradient(cx - 16, cy - 16, cx + 16, cy + 12);
-    grad.addColorStop(0, '#94a3b8');
-    grad.addColorStop(0.6, '#475569');
-    grad.addColorStop(1, '#1e293b');
-    b.fillStyle = grad;
-    roundRectPath(b, cx - 16, cy - 15 + bob, 32, 25, 6);
-    b.fill();
-    b.stroke();
-
-    b.fillStyle = '#f59e0b';
-    b.fillRect(cx - 6, cy - 20 + bob, 12, 6);
-    b.strokeRect(cx - 6, cy - 20 + bob, 12, 6);
-
-    e.fillStyle = '#fbbf24';
-    e.fillRect(cx - 6, cy - 9 + bob, 16, 5);
-    e.fillStyle = '#fef3c7';
-    e.fillRect(cx - 1, cy - 8 + bob, 8, 2.5);
+    // Dumpy round iron pot-knight dumpling with tuft plume & bright peeking visor eyes
+    const step = frame === 1 ? 1 : 0;
+    b.shadedRect(cx - 7, cy + 8 + step, 5, 4, '#0f172a', '#334155', '#64748b');
+    b.shadedRect(cx + 2, cy + 8 - step, 5, 4, '#0f172a', '#334155', '#64748b');
+    // Chunky iron plume crest
+    b.poly([[cx - 2, cy - 9 + bob], [cx + 1, cy - 14 + bob], [cx + 5, cy - 10 + bob], [cx + 2, cy - 8 + bob]], '#f59e0b');
+    // Big round pot-helm body
+    b.shadedEllipse(cx, cy + bob, 9.5, 9.5, '#1e293b', '#475569', '#94a3b8', '#e2e8f0');
+    // Visor slit
+    b.rect(cx - 7, cy - 3 + bob, 14, 4, '#0a0514');
+    // Peeking intense amber eyes
+    e.rect(cx - 4, cy - 2 + bob, 3, 2, '#fbbf24');
+    e.rect(cx + 2, cy - 2 + bob, 3, 2, '#fbbf24');
+    e.px(cx - 3, cy - 2 + bob, '#fef3c7');
+    e.px(cx + 3, cy - 2 + bob, '#fef3c7');
   } else if (kind === 'predictor') {
-    // Angular cyber-seer automaton with floating triangular crown
-    const floatY = frame === 1 ? -2.4 : 0;
-    b.fillStyle = '#701a75';
-    poly(b, [
-      [cx, cy - 22 + floatY],
-      [cx + 18, cy + 2 + floatY],
-      [cx, cy + 18 + floatY],
-      [cx - 18, cy + 2 + floatY],
-    ]);
-    b.fill();
-    b.stroke();
-
-    b.fillStyle = '#a21caf';
-    poly(b, [
-      [cx, cy - 13 + floatY],
-      [cx + 11, cy + 1 + floatY],
-      [cx - 11, cy + 1 + floatY],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#f472b6';
-    e.beginPath();
-    e.arc(cx, cy + 2 + floatY, 6, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fdf2f8';
-    e.beginPath();
-    e.arc(cx + 1, cy + 2 + floatY, 2.5, 0, Math.PI * 2);
-    e.fill();
+    // Floating gilded-purple oracle mask with hypnotic magenta third eye
+    const flt = frame === 1 ? -1.5 : 0.5;
+    // Dangling scarf ribbons underneath
+    b.poly([[cx - 6, cy + 5 + flt], [cx - 8, cy + 12], [cx - 4, cy + 10 + flt]], '#4a044e');
+    b.poly([[cx + 6, cy + 5 + flt], [cx + 8, cy + 12], [cx + 4, cy + 10 + flt]], '#4a044e');
+    // Triangular mask silhouette
+    b.poly(
+      [
+        [cx, cy - 11 + flt],
+        [cx + 10, cy + 2 + flt],
+        [cx, cy + 10 + flt],
+        [cx - 10, cy + 2 + flt],
+      ],
+      '#701a75'
+    );
+    b.poly(
+      [
+        [cx, cy - 8 + flt],
+        [cx + 7, cy + 1 + flt],
+        [cx, cy + 7 + flt],
+        [cx - 7, cy + 1 + flt],
+      ],
+      '#a21caf'
+    );
+    b.poly(
+      [
+        [cx, cy - 8 + flt],
+        [cx + 3, cy - 1 + flt],
+        [cx - 3, cy - 1 + flt],
+      ],
+      '#e879f9'
+    );
+    // Big hypnotic glowing pink eye + side oracle dots
+    e.eye(cx, cy + 1 + flt, 3.0, 2.8, '#f472b6', '#fdf2f8');
+    e.px(cx - 5, cy + 2 + flt, '#fde047');
+    e.px(cx + 5, cy + 2 + flt, '#fde047');
   } else if (kind === 'hex_caster') {
-    // Floating robed void cultist with rune staff
-    const sway = frame === 1 ? -2 : frame === 2 ? 2 : 0;
-    const grad = b.createLinearGradient(cx, cy - 20, cx, cy + 20);
-    grad.addColorStop(0, '#581c87');
-    grad.addColorStop(1, '#1e1b4b');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 20],
-      [cx + 14, cy - 4],
-      [cx + 18 + sway, cy + 19],
-      [cx + 6, cy + 13],
-      [cx + sway * 0.5, cy + 21],
-      [cx - 6, cy + 13],
-      [cx - 18 + sway, cy + 19],
-      [cx - 14, cy - 4],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Rune staff
-    b.strokeStyle = '#94a3b8';
-    b.lineWidth = 2.6;
-    b.beginPath();
-    b.moveTo(cx + 16, cy + 18);
-    b.lineTo(cx + 18, cy - 16);
-    b.stroke();
-    e.fillStyle = '#d946ef';
-    e.beginPath();
-    e.arc(cx + 18, cy - 18, 5, 0, Math.PI * 2);
-    e.fill();
-
-    // Hood eyes
-    e.fillStyle = '#f0abfc';
-    e.fillRect(cx - 6, cy - 9, 4, 3);
-    e.fillRect(cx + 2, cy - 9, 4, 3);
+    // Squat wide-brimmed violet cultist-mage blob with glowing orb staff
+    const sway = frame === 1 ? -1 : frame === 2 ? 1 : 0;
+    // Robed bell body
+    b.poly(
+      [
+        [cx - 7, cy - 2],
+        [cx + 7, cy - 2],
+        [cx + 10 + sway, cy + 11],
+        [cx + 4, cy + 9],
+        [cx + sway, cy + 12],
+        [cx - 4, cy + 9],
+        [cx - 10 + sway, cy + 11],
+      ],
+      '#2e1065'
+    );
+    b.poly(
+      [
+        [cx - 5, cy],
+        [cx + 5, cy],
+        [cx + 6 + sway, cy + 8],
+        [cx - 6 + sway, cy + 8],
+      ],
+      '#5b21b6'
+    );
+    // Oversized floppy pointed mage hat
+    b.ellipse(cx, cy - 3, 10.5, 3.5, '#4c1d95');
+    b.poly([[cx - 6, cy - 4], [cx - 1, cy - 12], [cx + 5, cy - 10], [cx + 6, cy - 4]], '#6d28d9');
+    b.rect(cx - 5, cy - 5, 10, 1, '#c084fc');
+    // Crooked cursed staff
+    b.line(cx + 9, cy + 10, cx + 10, cy - 8, '#94a3b8');
+    e.disc(cx + 10, cy - 9, 2.5, '#e879f9');
+    e.px(cx + 10, cy - 10, '#ffffff');
+    // Glowing twinkling eyes beneath brim
+    e.rect(cx - 4, cy - 1, 2, 2, '#f0abfc');
+    e.rect(cx + 2, cy - 1, 2, 2, '#f0abfc');
   } else if (kind === 'chispa') {
-    // Fast electric delta interceptor drone with twin copper spark prongs
-    const sparkJitter = frame === 1 ? 3 : frame === 2 ? -3 : 0;
-    b.fillStyle = '#0f172a';
-    b.fillRect(cx - 21, cy - 9, 10, 4);
-    b.fillRect(cx - 21, cy + 5, 10, 4);
-
-    const grad = b.createLinearGradient(cx - 16, cy - 12, cx + 18, cy + 12);
-    grad.addColorStop(0, '#38bdf8');
-    grad.addColorStop(0.5, '#0284c7');
-    grad.addColorStop(1, '#082f49');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx + 19, cy],
-      [cx - 8, cy - 15],
-      [cx - 16, cy - 7],
-      [cx - 10, cy],
-      [cx - 16, cy + 7],
-      [cx - 8, cy + 15],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.strokeStyle = '#67e8f9';
-    e.lineWidth = 2.2;
-    e.beginPath();
-    e.moveTo(cx - 16, cy - 7);
-    e.lineTo(cx - 26, cy - 4 + sparkJitter);
-    e.moveTo(cx - 16, cy + 7);
-    e.lineTo(cx - 26, cy + 4 - sparkJitter);
-    e.stroke();
-    e.fillStyle = '#fef08a';
-    e.beginPath();
-    e.arc(cx + 5, cy, 4.5, 0, Math.PI * 2);
-    e.fill();
+    // Faces RIGHT (+X): hyperactive electric battery-gremlin bug
+    const z = frame === 1 ? 1 : frame === 2 ? -1 : 0;
+    // Crackling rear prongs
+    b.line(cx - 8, cy - 4, cx - 13, cy - 6 + z, '#fde047');
+    b.line(cx - 8, cy + 4, cx - 13, cy + 6 - z, '#fde047');
+    // Tiny buzz legs
+    b.rect(cx - 4, cy - 8, 3, 3, '#0e7490');
+    b.rect(cx - 4, cy + 5, 3, 3, '#0e7490');
+    // Plump oval lightning body
+    b.shadedEllipse(cx, cy, 8.8, 7.2, '#082f49', '#0284c7', '#38bdf8', '#bae6fd');
+    // Copper battery cap back stripe
+    b.rect(cx - 7, cy - 5, 3, 10, '#f59e0b');
+    // Huge manic sparking eyes facing right
+    e.eye(cx + 3, cy - 3.2, 2.4, 2.1, '#fef08a', '#ffffff');
+    e.eye(cx + 3, cy + 3.2, 2.4, 2.1, '#fef08a', '#ffffff');
+    e.px(cx - 13, cy - 6 + z, '#67e8f9');
+    e.px(cx - 13, cy + 6 - z, '#67e8f9');
   } else if (kind === 'artillero') {
-    // Bipedal mortar turret walker with elevated amber tube
-    const crouch = frame === 1 ? 2 : 0;
-    b.fillStyle = '#1e293b';
-    roundRectPath(b, cx - 18, cy + 4, 9, 15, 3);
-    b.fill();
-    b.stroke();
-    roundRectPath(b, cx + 9, cy + 4, 9, 15, 3);
-    b.fill();
-    b.stroke();
-
-    const grad = b.createLinearGradient(cx - 16, cy - 14, cx + 16, cy + 10);
-    grad.addColorStop(0, '#f59e0b');
-    grad.addColorStop(0.6, '#b45309');
-    grad.addColorStop(1, '#451a03');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx - 14, cy - 12 + crouch],
-      [cx + 14, cy - 12 + crouch],
-      [cx + 18, cy + 8 + crouch],
-      [cx - 18, cy + 8 + crouch],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Overhead mortar tube
-    b.fillStyle = '#334155';
-    b.beginPath();
-    b.arc(cx, cy - 12 + crouch, 9.5, 0, Math.PI * 2);
-    b.fill();
-    b.stroke();
-    e.fillStyle = '#fef08a';
-    e.beginPath();
-    e.arc(cx, cy - 12 + crouch, 4.6, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fb923c';
-    e.fillRect(cx - 9, cy + crouch, 18, 3.5);
+    // Chubby brass bomb-belly pot-golem with smoking fuse crown
+    const bounce = frame === 1 ? 1 : 0;
+    b.shadedRect(cx - 8, cy + 6 + bounce, 5, 5, '#1e293b', '#475569', '#94a3b8');
+    b.shadedRect(cx + 3, cy + 6 - bounce, 5, 5, '#1e293b', '#475569', '#94a3b8');
+    // Round pot belly mortar body
+    b.shadedEllipse(cx, cy + 1 + bounce, 9.6, 8.8, '#451a03', '#b45309', '#f59e0b', '#fde68a');
+    // Dark iron belt band
+    b.rect(cx - 9, cy + 3 + bounce, 18, 2, '#1e293b');
+    // Top cannon mouth + lit fuse spark
+    b.rect(cx - 4, cy - 9 + bounce, 8, 4, '#334155');
+    b.line(cx, cy - 9 + bounce, cx + 3, cy - 13 + bounce, '#d97706');
+    e.disc(cx + 3, cy - 13 + bounce, frame === 1 ? 2.1 : 1.5, '#fef08a');
+    // Grumpy squinting glowing eyes & wide jaw line
+    e.rect(cx - 5, cy - 1 + bounce, 3, 2, '#fef08a');
+    e.rect(cx + 2, cy - 1 + bounce, 3, 2, '#fef08a');
+    b.rect(cx - 4, cy + 2 + bounce, 8, 1, '#451a03');
   } else if (kind === 'blindado') {
-    // Heavy industrial juggernaut with sloped front plates & bright glowing emerald rear core
-    const stom = frame === 1 ? 1.5 : 0;
-    b.fillStyle = '#1e293b';
-    roundRectPath(b, cx - 18, cy + 12 + stom, 12, 12, 3);
-    b.fill();
-    b.stroke();
-    roundRectPath(b, cx + 6, cy + 12 - stom, 12, 12, 3);
-    b.fill();
-    b.stroke();
-
-    const grad = b.createLinearGradient(cx - 22, cy - 18, cx + 22, cy + 14);
-    grad.addColorStop(0, '#94a3b8');
-    grad.addColorStop(0.45, '#475569');
-    grad.addColorStop(1, '#1e293b');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx + 22, cy - 12],
-      [cx + 26, cy],
-      [cx + 22, cy + 12],
-      [cx - 16, cy + 18],
-      [cx - 24, cy + 8],
-      [cx - 24, cy - 8],
-      [cx - 16, cy - 18],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Heavy front armor bevel
-    b.fillStyle = '#cbd5e1';
-    b.fillRect(cx + 12, cy - 10, 7, 20);
-    b.strokeRect(cx + 12, cy - 10, 7, 20);
-
-    // Highly visible rear weak-point emerald core
-    e.fillStyle = '#10b981';
-    e.beginPath();
-    e.arc(cx - 16, cy, 8, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#d1fae5';
-    e.beginPath();
-    e.arc(cx - 16, cy, 4, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fbbf24';
-    e.fillRect(cx + 4, cy - 4, 6, 8);
+    // Huge grumpy armored beetle-brute facing RIGHT; bright emerald glowing weak-point rump LEFT
+    const stom = frame === 1 ? 1 : 0;
+    b.shadedRect(cx - 8, cy + 8 + stom, 6, 5, '#0f172a', '#334155', '#64748b');
+    b.shadedRect(cx + 2, cy + 8 - stom, 6, 5, '#0f172a', '#334155', '#64748b');
+    // Massive pulsing emerald weak-point rear orb
+    b.disc(cx - 9, cy + 1, 5.2, '#065f46');
+    e.disc(cx - 9, cy + 1, 3.8, '#10b981');
+    e.rect(cx - 10, cy - 1, 2, 2, '#d1fae5');
+    // Heavy domed steel carapace
+    b.shadedEllipse(cx + 2, cy, 11.2, 9.6, '#1e293b', '#475569', '#94a3b8', '#e2e8f0');
+    // Thick sloped brow plate on front right
+    b.shadedRect(cx + 8, cy - 6, 5, 12, '#334155', '#94a3b8', '#e2e8f0');
+    // Angry tiny glowing amber eyes peeking under brow
+    e.rect(cx + 5, cy - 3, 3, 2, '#fbbf24');
+    e.rect(cx + 5, cy + 2, 3, 2, '#fbbf24');
   } else if (kind === 'sombra') {
-    // Hooded void wraith assassin with wispy trails
-    const tail = frame === 1 ? -4 : frame === 2 ? 4 : 0;
-    const grad = b.createLinearGradient(cx, cy - 22, cx, cy + 20);
-    grad.addColorStop(0, '#4c1d95');
-    grad.addColorStop(0.6, '#1e1b4b');
-    grad.addColorStop(1, '#090612');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 21],
-      [cx + 15, cy - 5],
-      [cx + 13 + tail, cy + 18],
-      [cx + 4, cy + 11],
-      [cx - 2 + tail * 0.6, cy + 21],
-      [cx - 8, cy + 12],
-      [cx - 16 + tail, cy + 17],
-      [cx - 15, cy - 5],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#f472b6';
-    poly(e, [
-      [cx - 7, cy - 9],
-      [cx - 2, cy - 7],
-      [cx - 6, cy - 5],
-    ]);
-    e.fill();
-    poly(e, [
-      [cx + 7, cy - 9],
-      [cx + 2, cy - 7],
-      [cx + 6, cy - 5],
-    ]);
-    e.fill();
-    e.strokeStyle = '#c084fc';
-    e.lineWidth = 1.6;
-    e.beginPath();
-    e.arc(cx, cy + 3, 6 + pulse * 0.4, 0, Math.PI * 2);
-    e.stroke();
+    // Creepy-cute tattered plum-ink sheet-phantom with expressive tilted pink eyes
+    const wave = frame === 1 ? -2 : frame === 2 ? 2 : 0;
+    b.poly(
+      [
+        [cx, cy - 11],
+        [cx + 8, cy - 5],
+        [cx + 9 + wave * 0.5, cy + 9],
+        [cx + 4, cy + 6],
+        [cx + wave * 0.4, cy + 11],
+        [cx - 4, cy + 6],
+        [cx - 9 + wave * 0.5, cy + 9],
+        [cx - 8, cy - 5],
+      ],
+      '#1e1b4b'
+    );
+    b.shadedEllipse(cx, cy - 2, 7.6, 8.2, '#1e1b4b', '#4c1d95', '#7e22ce', '#c084fc');
+    // Hollow tilted spooky cute eyes
+    e.eye(cx - 3.2, cy - 3, 2.0, 2.6, '#f472b6', '#fdf2f8');
+    e.eye(cx + 3.2, cy - 3, 2.0, 2.6, '#f472b6', '#fdf2f8');
+    // Wailing tiny pixel O mouth
+    b.ellipse(cx, cy + 2, 1.6, 2.1, '#0a0514');
   } else if (kind === 'devorador') {
-    // Abyssal maw-ringed horror with gravitational vortex core
-    const jaw = frame === 1 ? 4 : frame === 2 ? -2 : 1;
-    const grad = b.createRadialGradient(cx, cy, 4, cx, cy, 26);
-    grad.addColorStop(0, '#090612');
-    grad.addColorStop(0.55, '#581c87');
-    grad.addColorStop(1, '#1e1b4b');
-    b.fillStyle = grad;
-    b.beginPath();
-    b.arc(cx, cy, 24, 0, Math.PI * 2);
-    b.fill();
-    b.stroke();
-
-    // Jagged chitin teeth ring
-    b.fillStyle = '#e2e8f0';
-    for (let t = 0; t < 8; t++) {
-      const a = (t * Math.PI * 2) / 8 + frame * 0.14;
-      const rOut = 24 + (t % 2 === 0 ? jaw * 0.4 : 0);
-      const rIn = 12 + jaw * 0.3;
-      poly(b, [
-        [cx + Math.cos(a - 0.16) * rOut, cy + Math.sin(a - 0.16) * rOut],
-        [cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn],
-        [cx + Math.cos(a + 0.16) * rOut, cy + Math.sin(a + 0.16) * rOut],
-      ]);
-      b.fill();
+    // Round squishy abyssal maw-blob with giant grinning teeth & vortex belly
+    const jaw = frame === 1 ? 1.5 : frame === 2 ? -0.5 : 0;
+    b.shadedEllipse(cx, cy, 12.2, 11.4, '#1e1b4b', '#581c87', '#9333ea', '#e879f9');
+    // Huge grinning mouth cavity across center
+    b.ellipse(cx, cy + 2, 8.2, 4.6 + jaw * 0.5, '#090312');
+    // Chunky pixel teeth top & bottom
+    for (let tx = -6; tx <= 6; tx += 3) {
+      b.rect(cx + tx - 1, cy - 2, 2, 2, '#f8fafc');
+      b.rect(cx + tx - 1, cy + 4, 2, 2, '#e2e8f0');
     }
-
-    e.strokeStyle = '#d946ef';
-    e.lineWidth = 2.6;
-    e.beginPath();
-    e.arc(cx, cy, 10 + pulse * 0.6, 0, Math.PI * 2);
-    e.stroke();
-    e.fillStyle = '#f5d0fe';
-    e.beginPath();
-    e.arc(cx, cy, 4.2, 0, Math.PI * 2);
-    e.fill();
+    // Wide ringed crazy eyes
+    e.eye(cx - 4.8, cy - 5.2, 2.4, 2.3, '#f472b6', '#ffffff');
+    e.eye(cx + 4.8, cy - 5.2, 2.4, 2.3, '#f472b6', '#ffffff');
+    e.disc(cx, cy + 2, 2.2, '#d946ef');
   } else if (kind === 'forjador') {
-    // Heavy foundry smith automaton with slag pauldrons & glowing magma hammer
-    const heave = frame === 1 ? -2 : 1;
-    const grad = b.createLinearGradient(cx - 22, cy - 22, cx + 22, cy + 22);
-    grad.addColorStop(0, '#573022');
-    grad.addColorStop(0.55, '#3b1f16');
-    grad.addColorStop(1, '#1a0e0a');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx - 18, cy - 18 + heave],
-      [cx + 18, cy - 18 + heave],
-      [cx + 26, cy - 2],
-      [cx + 20, cy + 20],
-      [cx - 20, cy + 20],
-      [cx - 26, cy - 2],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Heavy iron forge hammer on right arm
-    b.fillStyle = '#475569';
-    b.fillRect(cx + 16, cy - 20 + heave, 8, 28);
-    b.strokeRect(cx + 16, cy - 20 + heave, 8, 28);
-    b.fillStyle = '#334155';
-    b.fillRect(cx + 10, cy - 24 + heave, 20, 12);
-    b.strokeRect(cx + 10, cy - 24 + heave, 20, 12);
-
-    // Molten anvil chest grate
-    e.fillStyle = '#ea580c';
-    b.fillStyle = '#1c0f0a';
-    b.fillRect(cx - 10, cy - 8, 20, 16);
-    e.fillRect(cx - 8, cy - 5, 16, 3.5);
-    e.fillRect(cx - 8, cy + 1.5, 16, 3.5);
-    e.fillStyle = '#fbbf24';
-    e.fillRect(cx - 5, cy - 14 + heave, 10, 3);
-    e.fillRect(cx + 12, cy - 21 + heave, 16, 6);
+    // Stout soot-stained blacksmith imp-golem with molten grin & heavy hammer
+    const heave = frame === 1 ? -1 : 1;
+    b.shadedRect(cx - 8, cy + 8, 5, 5, '#1a0e0a', '#44403c', '#78716c');
+    b.shadedRect(cx + 3, cy + 8, 5, 5, '#1a0e0a', '#44403c', '#78716c');
+    // Big blocky iron forge hammer held beside body
+    b.rect(cx + 9, cy - 8 + heave, 3, 14, '#78716c');
+    b.shadedRect(cx + 6, cy - 11 + heave, 9, 6, '#1e293b', '#475569', '#94a3b8');
+    // Chunky squat smith torso-head
+    b.shadedEllipse(cx - 1, cy + heave * 0.4, 10.6, 9.6, '#1f110d', '#573022', '#7c2d12', '#c2410c');
+    // Heavy iron brow bar
+    b.rect(cx - 8, cy - 5 + heave * 0.4, 14, 2, '#334155');
+    // Blazing molten grate-mouth & fierce eyes
+    e.rect(cx - 5, cy - 2 + heave * 0.4, 3, 2, '#fef08a');
+    e.rect(cx + 1, cy - 2 + heave * 0.4, 3, 2, '#fef08a');
+    e.rect(cx - 5, cy + 3 + heave * 0.4, 9, 3, '#ea580c');
+    b.rect(cx - 2, cy + 3 + heave * 0.4, 1, 3, '#1f110d');
+    b.rect(cx + 1, cy + 3 + heave * 0.4, 1, 3, '#1f110d');
+    e.px(cx + 10, cy - 9 + heave, '#fb923c');
   } else if (kind === 'piroclasto') {
-    // Armored pyromancer with dual pressurized fuel tanks & plasma nozzle
-    const pulse = frame === 1 ? 1.5 : -0.5;
-    b.fillStyle = '#2b1915';
-    b.fillRect(cx - 18, cy - 12, 9, 24);
-    b.strokeRect(cx - 18, cy - 12, 9, 24);
-    b.fillRect(cx + 9, cy - 12, 9, 24);
-    b.strokeRect(cx + 9, cy - 12, 9, 24);
-
-    const grad = b.createRadialGradient(cx, cy - 4, 2, cx, cy, 18);
-    grad.addColorStop(0, '#7c2d12');
-    grad.addColorStop(0.6, '#431407');
-    grad.addColorStop(1, '#1c0d08');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 18],
-      [cx + 14, cy - 6],
-      [cx + 12, cy + 14],
-      [cx - 12, cy + 14],
-      [cx - 14, cy - 6],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Forward flame nozzle
-    b.fillStyle = '#475569';
-    b.fillRect(cx - 5, cy + 10, 10, 11);
-    b.strokeRect(cx - 5, cy + 10, 10, 11);
-
-    e.fillStyle = '#f97316';
-    e.fillRect(cx - 15, cy - 8, 3, 16);
-    e.fillRect(cx + 12, cy - 8, 3, 16);
-    e.fillStyle = '#fbbf24';
-    e.beginPath();
-    e.arc(cx, cy - 4, 6 + pulse * 0.5, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fef3c7';
-    e.beginPath();
-    e.arc(cx, cy + 21, 3 + pulse * 0.4, 0, Math.PI * 2);
-    e.fill();
+    // Puff-cheeked terracotta flame-puffer with dual fuel tanks
+    const puff = frame === 1 ? 0.8 : 0;
+    b.shadedRect(cx - 11, cy - 5, 4, 10, '#431407', '#b91c1c', '#f97316');
+    b.shadedRect(cx + 7, cy - 5, 4, 10, '#431407', '#b91c1c', '#f97316');
+    b.shadedEllipse(cx, cy, 8.2 + puff, 8.2, '#431407', '#9a3412', '#ea580c', '#fb923c');
+    // Forward flame snout
+    b.shadedRect(cx - 3, cy + 5, 6, 5, '#1e293b', '#475569', '#94a3b8');
+    // Glowing fuel gauges
+    e.rect(cx - 10, cy - 2, 2, 4, '#fbbf24');
+    e.rect(cx + 8, cy - 2, 2, 4, '#fbbf24');
+    // Expressive puffy eyes
+    e.eye(cx - 3.5, cy - 2, 2.0, 2.0, '#fef08a', '#ffffff');
+    e.eye(cx + 3.5, cy - 2, 2.0, 2.0, '#fef08a', '#ffffff');
+    e.rect(cx - 1, cy + 9, 2, 2, '#fef08a');
   } else if (kind === 'brasa') {
-    // Agile jagged ember shard with trailing flame sparks
-    const flicker = frame === 1 ? 3 : frame === 2 ? -2 : 0;
-    const grad = b.createRadialGradient(cx, cy, 2, cx, cy, 18);
-    grad.addColorStop(0, '#fef08a');
-    grad.addColorStop(0.55, '#f97316');
-    grad.addColorStop(1, '#9a3412');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 17 - flicker * 0.5],
-      [cx + 10, cy - 6],
-      [cx + 16, cy + 3],
-      [cx + 7, cy + 14],
-      [cx, cy + 9 + flicker * 0.5],
-      [cx - 7, cy + 14],
-      [cx - 16, cy + 3],
-      [cx - 10, cy - 6],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#fde047';
-    poly(e, [
-      [cx, cy - 12],
-      [cx + 7, cy + 1],
-      [cx, cy + 8],
-      [cx - 7, cy + 1],
-    ]);
-    e.fill();
-    e.fillStyle = '#fffbeb';
-    e.beginPath();
-    e.arc(cx, cy - 1, 3.2, 0, Math.PI * 2);
-    e.fill();
+    // Hyperactive grinning teardrop ember-sprite with dancing flame hair
+    const fl = frame === 1 ? -2 : frame === 2 ? 2 : 0;
+    b.rect(cx - 4, cy + 6, 3, 3, '#7c2d12');
+    b.rect(cx + 1, cy + 6, 3, 3, '#7c2d12');
+    // Dancing crown flame hair
+    b.poly([[cx - 6, cy - 2], [cx - 3 + fl * 0.4, cy - 12], [cx + 1, cy - 5]], '#f97316');
+    b.poly([[cx - 1, cy - 4], [cx + 3 - fl * 0.4, cy - 11], [cx + 6, cy - 2]], '#fbbf24');
+    b.shadedEllipse(cx, cy, 7.6, 7.2, '#9a3412', '#f97316', '#fde047', '#fef9c3');
+    // Big mischievous eyes & tiny grin
+    e.eye(cx - 2.8, cy - 1, 2.0, 2.1, '#ffffff', '#fef9c3', '#431407');
+    e.eye(cx + 2.8, cy - 1, 2.0, 2.1, '#ffffff', '#fef9c3', '#431407');
+    b.rect(cx - 2, cy + 3, 4, 1, '#431407');
   } else if (kind === 'prisma') {
-    // Faceted crystalline octahedron emitter with refracting halo shards
-    const shift = frame === 1 ? 2 : -1;
-    const grad = b.createLinearGradient(cx - 16, cy - 20, cx + 16, cy + 20);
-    grad.addColorStop(0, '#e0f2fe');
-    grad.addColorStop(0.5, '#0284c7');
-    grad.addColorStop(1, '#082f49');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 21 - shift * 0.4],
-      [cx + 15, cy - 3],
-      [cx + 11, cy + 16],
-      [cx, cy + 21],
-      [cx - 11, cy + 16],
-      [cx - 15, cy - 3],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.strokeStyle = '#bae6fd';
-    e.lineWidth = 2.2;
-    poly(e, [
-      [cx, cy - 13],
-      [cx + 8, cy],
-      [cx, cy + 13],
-      [cx - 8, cy],
-    ]);
-    e.stroke();
-    e.fillStyle = '#f0f9ff';
-    e.beginPath();
-    e.arc(cx, cy, 4, 0, Math.PI * 2);
-    e.fill();
+    // Chubby faceted ice-gemling skull with big glassy eyes & floating ear crystals
+    const shift = frame === 1 ? 1 : 0;
+    b.poly([[cx - 11, cy - 2 - shift], [cx - 8, cy - 6 - shift], [cx - 7, cy + 2 - shift]], '#7dd3fc');
+    b.poly([[cx + 11, cy - 2 + shift], [cx + 8, cy - 6 + shift], [cx + 7, cy + 2 + shift]], '#7dd3fc');
+    b.poly(
+      [
+        [cx, cy - 10],
+        [cx + 8, cy - 3],
+        [cx + 6, cy + 8],
+        [cx, cy + 10],
+        [cx - 6, cy + 8],
+        [cx - 8, cy - 3],
+      ],
+      '#0284c7'
+    );
+    b.poly(
+      [
+        [cx, cy - 8],
+        [cx + 6, cy - 2],
+        [cx + 4, cy + 6],
+        [cx - 4, cy + 6],
+        [cx - 6, cy - 2],
+      ],
+      '#7dd3fc'
+    );
+    b.poly([[cx, cy - 8], [cx + 4, cy - 2], [cx - 4, cy - 2]], '#e0f2fe');
+    // Big glassy cute eyes
+    e.eye(cx - 3, cy, 2.0, 2.2, '#ffffff', '#e0f2fe', '#082f49');
+    e.eye(cx + 3, cy, 2.0, 2.2, '#ffffff', '#e0f2fe', '#082f49');
   } else if (kind === 'glaciar') {
-    // Heavy frosted monolith automaton with ice shoulder spikes & lance crest
-    const heave = frame === 1 ? -1.5 : 1.5;
-    const grad = b.createLinearGradient(cx - 22, cy - 20, cx + 22, cy + 20);
-    grad.addColorStop(0, '#7dd3fc');
-    grad.addColorStop(0.5, '#1e3a5f');
-    grad.addColorStop(1, '#082032');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx - 16, cy - 20 + heave],
-      [cx + 16, cy - 20 + heave],
-      [cx + 24, cy - 4],
-      [cx + 18, cy + 20],
-      [cx - 18, cy + 20],
-      [cx - 24, cy - 4],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Shoulder glacier spikes
-    b.fillStyle = '#bae6fd';
-    poly(b, [
-      [cx - 20, cy - 10],
-      [cx - 28, cy - 24 + heave],
-      [cx - 11, cy - 18],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 20, cy - 10],
-      [cx + 28, cy - 24 + heave],
-      [cx + 11, cy - 18],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#38bdf8';
-    e.fillRect(cx - 10, cy - 6, 20, 12);
-    e.fillStyle = '#e0f2fe';
-    e.fillRect(cx - 6, cy - 3, 12, 6);
+    // Hulking round frosted yeti-lump with shaggy ice brow & twin icicle horns
+    const heave = frame === 1 ? -1 : 0;
+    b.shadedRect(cx - 9, cy + 8, 6, 5, '#082032', '#1e3a5f', '#38bdf8');
+    b.shadedRect(cx + 3, cy + 8, 6, 5, '#082032', '#1e3a5f', '#38bdf8');
+    // Twin jagged icicle horns
+    b.poly([[cx - 9, cy - 7 + heave], [cx - 12, cy - 14 + heave], [cx - 4, cy - 10 + heave]], '#bae6fd');
+    b.poly([[cx + 9, cy - 7 + heave], [cx + 12, cy - 14 + heave], [cx + 4, cy - 10 + heave]], '#bae6fd');
+    b.shadedEllipse(cx, cy + heave * 0.5, 11.4, 10.2, '#0c4a6e', '#1e3a5f', '#38bdf8', '#e0f2fe');
+    // Shaggy frost unibrow
+    b.rect(cx - 8, cy - 5 + heave * 0.5, 16, 3, '#e0f2fe');
+    // Peeking bright cyan eyes
+    e.rect(cx - 5, cy - 1 + heave * 0.5, 3, 2, '#7dd3fc');
+    e.rect(cx + 2, cy - 1 + heave * 0.5, 3, 2, '#7dd3fc');
+    e.px(cx - 4, cy - 1 + heave * 0.5, '#ffffff');
+    e.px(cx + 3, cy - 1 + heave * 0.5, '#ffffff');
   } else if (kind === 'serafin') {
-    // Floating geometric astral sentinel with golden halo wings
-    const wingLift = frame === 1 ? -3 : 2;
-    b.fillStyle = '#164e63';
-    poly(b, [
-      [cx - 26, cy - 10 + wingLift],
-      [cx - 8, cy - 2],
-      [cx - 22, cy + 12],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 26, cy - 10 + wingLift],
-      [cx + 8, cy - 2],
-      [cx + 22, cy + 12],
-    ]);
-    b.fill();
-    b.stroke();
-
-    const grad = b.createRadialGradient(cx, cy, 2, cx, cy, 16);
-    grad.addColorStop(0, '#fef9c3');
-    grad.addColorStop(0.55, '#0ea5e9');
-    grad.addColorStop(1, '#082f49');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 20],
-      [cx + 12, cy],
-      [cx, cy + 20],
-      [cx - 12, cy],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.strokeStyle = '#fde68a';
-    e.lineWidth = 2.4;
-    e.beginPath();
-    e.arc(cx, cy, 9, 0, Math.PI * 2);
-    e.stroke();
-    e.fillStyle = '#fffbeb';
-    e.beginPath();
-    e.arc(cx, cy, 3.8, 0, Math.PI * 2);
-    e.fill();
+    // Eerie-cute winged ivory/cyan cherub mask with golden halo & single staring eye
+    const flap = frame === 1 ? -2 : 1;
+    // Outstretched pixel angel wings
+    b.poly([[cx - 14, cy - 4 + flap], [cx - 5, cy - 1], [cx - 12, cy + 6], [cx - 7, cy + 2]], '#38bdf8');
+    b.poly([[cx + 14, cy - 4 + flap], [cx + 5, cy - 1], [cx + 12, cy + 6], [cx + 7, cy + 2]], '#38bdf8');
+    b.poly([[cx - 13, cy - 5 + flap], [cx - 6, cy - 2], [cx - 10, cy + 1 + flap]], '#e0f2fe');
+    b.poly([[cx + 13, cy - 5 + flap], [cx + 6, cy - 2], [cx + 10, cy + 1 + flap]], '#e0f2fe');
+    // Golden halo ring above mask
+    e.ellipse(cx, cy - 10, 6, 2, '#fde68a');
+    b.ellipse(cx, cy - 10, 3.8, 1, '#082f49');
+    // Ivory mask diamond head
+    b.shadedEllipse(cx, cy, 7.2, 8.2, '#0284c7', '#bae6fd', '#f8fafc', '#ffffff');
+    // Single serene staring golden eye
+    e.eye(cx, cy - 1, 3.2, 2.8, '#fde047', '#ffffff', '#082f49');
   } else {
-    // eco: fractured crystal construct with orbiting shard fragments
-    const split = frame === 1 ? 3 : 0;
-    const grad = b.createLinearGradient(cx - 14, cy - 18, cx + 14, cy + 18);
-    grad.addColorStop(0, '#a5f3fc');
-    grad.addColorStop(0.5, '#0891b2');
-    grad.addColorStop(1, '#164e63');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 19],
-      [cx + 12, cy - 4],
-      [cx + 8, cy + 15],
-      [cx - 8, cy + 15],
-      [cx - 12, cy - 4],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Floating side shard crystals
-    b.fillStyle = '#22d3ee';
-    poly(b, [
-      [cx - 19 - split, cy - 6],
-      [cx - 13 - split, cy - 12],
-      [cx - 12 - split, cy + 4],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 19 + split, cy - 6],
-      [cx + 13 + split, cy - 12],
-      [cx + 12 + split, cy + 4],
-    ]);
-    b.fill();
-    b.stroke();
-
-    e.fillStyle = '#ecfeff';
-    poly(e, [
-      [cx, cy - 9],
-      [cx + 5, cy + 1],
-      [cx, cy + 9],
-      [cx - 5, cy + 1],
-    ]);
-    e.fill();
+    // eco: floating cracked twin-lobed turquoise spirit-mask with orbiting baby shards
+    const split = frame === 1 ? 1.5 : 0;
+    b.poly([[cx - 11 - split, cy - 2], [cx - 8 - split, cy - 6], [cx - 7 - split, cy + 3]], '#2dd4bf');
+    b.poly([[cx + 11 + split, cy - 2], [cx + 8 + split, cy - 6], [cx + 7 + split, cy + 3]], '#2dd4bf');
+    b.shadedEllipse(cx, cy, 7.8, 9.2, '#115e59', '#0891b2', '#22d3ee', '#cffafe');
+    // Center hairline split crack
+    b.line(cx, cy - 8, cx - 1, cy - 2, '#082f49');
+    b.line(cx - 1, cy - 2, cx + 1, cy + 3, '#082f49');
+    b.line(cx + 1, cy + 3, cx, cy + 8, '#082f49');
+    // Hollow crying cyan spirit eyes
+    e.eye(cx - 3.5, cy - 1, 1.9, 2.5, '#cffafe', '#ffffff', '#082f49');
+    e.eye(cx + 3.5, cy - 1, 1.9, 2.5, '#cffafe', '#ffffff', '#082f49');
   }
 }
 
 function bakeBoss(
-  b: CanvasRenderingContext2D,
-  e: CanvasRenderingContext2D,
+  b: PixelPainter,
+  e: PixelPainter,
   bossId: BossId,
   cx: number,
   cy: number,
   frame: number
 ): void {
-  const breathe = frame === 1 ? 2.5 : 0;
-  b.strokeStyle = INK;
-  b.lineWidth = 3.2;
-  b.lineJoin = 'round';
-  b.lineCap = 'round';
+  const breathe = frame === 1 ? 1 : 0;
 
   if (bossId === 'warden') {
-    // Obsidian & bronze citadel guardian
-    const grad = b.createLinearGradient(cx - 42, cy - 44, cx + 42, cy + 44);
-    grad.addColorStop(0, '#44403c');
-    grad.addColorStop(0.5, '#1c1917');
-    grad.addColorStop(1, '#090b10');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx - 26, cy - 44 - breathe],
-      [cx - 10, cy - 34],
-      [cx + 10, cy - 34],
-      [cx + 26, cy - 44 - breathe],
-      [cx + 42, cy - 18],
-      [cx + 38, cy + 20],
-      [cx + 18, cy + 40 + breathe],
-      [cx - 18, cy + 40 + breathe],
-      [cx - 38, cy + 20],
-      [cx - 42, cy - 18],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Bronze chest trim & horned crown
-    b.fillStyle = '#b45309';
-    b.fillRect(cx - 24, cy - 26, 48, 8);
-    b.strokeRect(cx - 24, cy - 26, 48, 8);
-    poly(b, [
-      [cx - 18, cy + 16],
-      [cx + 18, cy + 16],
-      [cx + 12, cy + 32],
-      [cx - 12, cy + 32],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Heavy armored shoulder pauldrons
-    b.fillStyle = '#292524';
-    roundRectPath(b, cx - 50, cy - 20, 18, 34, 6);
-    b.fill();
-    b.stroke();
-    roundRectPath(b, cx + 32, cy - 20, 18, 34, 6);
-    b.fill();
-    b.stroke();
-
-    // Emissive furnace core & glowing eye slits
-    e.fillStyle = '#f43f5e';
-    e.beginPath();
-    e.arc(cx, cy - 2, 16 + breathe * 0.5, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fde047';
-    e.beginPath();
-    e.arc(cx, cy - 2, 8.5, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fffbeb';
-    e.beginPath();
-    e.arc(cx, cy - 2, 4, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fb7185';
-    e.fillRect(cx - 18, cy - 24, 12, 4);
-    e.fillRect(cx + 6, cy - 24, 12, 4);
-  } else if (bossId === 'ibera_lord') {
-    // Hydrothermal biomechanical leviathan with voltaic crest & side turbines
-    const grad = b.createRadialGradient(cx, cy - 10, 8, cx, cy, 52);
-    grad.addColorStop(0, '#0e7490');
-    grad.addColorStop(0.55, '#164e63');
-    grad.addColorStop(1, '#082f49');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 48 - breathe],
-      [cx + 30, cy - 30],
-      [cx + 46, cy + 2],
-      [cx + 36, cy + 34],
-      [cx, cy + 46 + breathe],
-      [cx - 36, cy + 34],
-      [cx - 46, cy + 2],
-      [cx - 30, cy - 30],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Armored dorsal fins / voltaic crest
-    b.fillStyle = '#334155';
-    poly(b, [
-      [cx - 18, cy - 40],
-      [cx - 28, cy - 54 - breathe],
-      [cx - 8, cy - 44],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 18, cy - 40],
-      [cx + 28, cy - 54 - breathe],
-      [cx + 8, cy - 44],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Side hydrothermal turbine housings
-    b.fillStyle = '#0f172a';
-    b.beginPath();
-    b.arc(cx - 42, cy + 2, 14, 0, Math.PI * 2);
-    b.fill();
-    b.stroke();
-    b.beginPath();
-    b.arc(cx + 42, cy + 2, 14, 0, Math.PI * 2);
-    b.fill();
-    b.stroke();
-
-    // Emissive coolant conduits & reactor core
-    e.strokeStyle = '#67e8f9';
-    e.lineWidth = 4;
-    e.beginPath();
-    e.moveTo(cx - 36, cy + 2);
-    e.lineTo(cx, cy - 2);
-    e.lineTo(cx + 36, cy + 2);
-    e.moveTo(cx, cy - 38);
-    e.lineTo(cx, cy + 34);
-    e.stroke();
-
-    e.fillStyle = '#22d3ee';
-    e.beginPath();
-    e.arc(cx, cy - 2, 15 + breathe * 0.4, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#ecfeff';
-    e.beginPath();
-    e.arc(cx, cy - 2, 7.5, 0, Math.PI * 2);
-    e.fill();
-  } else if (bossId === 'nameless') {
-    // Nameless: astral/abyssal monolith with crowned spectral torso & eye fissure
-    const sway = frame === 1 ? 3 : -2;
-    const grad = b.createLinearGradient(cx, cy - 54, cx, cy + 54);
-    grad.addColorStop(0, '#581c87');
-    grad.addColorStop(0.55, '#2e1065');
-    grad.addColorStop(1, '#090612');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 54 - breathe],
-      [cx + 22, cy - 28],
-      [cx + 42, cy - 10],
-      [cx + 28, cy + 20],
-      [cx + 34 + sway, cy + 50],
-      [cx + 10, cy + 38],
-      [cx, cy + 54 + breathe],
-      [cx - 10, cy + 38],
-      [cx - 34 + sway, cy + 50],
-      [cx - 28, cy + 20],
-      [cx - 42, cy - 10],
-      [cx - 22, cy - 28],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Jagged monolith shoulder shards
-    b.fillStyle = '#3b0764';
-    poly(b, [
-      [cx - 36, cy - 36 - breathe],
-      [cx - 50, cy - 8],
-      [cx - 32, cy + 4],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 36, cy - 36 - breathe],
-      [cx + 50, cy - 8],
-      [cx + 32, cy + 4],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Central dimensional eye fissure
-    e.strokeStyle = '#d946ef';
-    e.lineWidth = 3.5;
-    poly(e, [
-      [cx, cy - 28],
-      [cx + 14, cy - 2],
-      [cx, cy + 22],
-      [cx - 14, cy - 2],
-    ]);
-    e.stroke();
-    e.fillStyle = '#e879f9';
-    e.beginPath();
-    e.ellipse(cx, cy - 2, 10, 18, 0, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#090612';
-    e.beginPath();
-    e.ellipse(cx, cy - 2, 3.6, 13, 0, 0, Math.PI * 2);
-    e.fill();
-    e.fillStyle = '#fdf4ff';
-    e.beginPath();
-    e.arc(cx, cy - 4, 2.5, 0, Math.PI * 2);
-    e.fill();
-  } else if (bossId === 'crucible') {
-    // The Crucible: colossal blast-furnace juggernaut with smokestacks & molten heart grate
-    const heave = frame === 1 ? -2 : 2;
-    const grad = b.createRadialGradient(cx, cy - 8, 10, cx, cy, 56);
-    grad.addColorStop(0, '#7c2d12');
-    grad.addColorStop(0.55, '#3b1d14');
-    grad.addColorStop(1, '#140b09');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx - 32, cy - 46 + heave],
-      [cx + 32, cy - 46 + heave],
-      [cx + 50, cy - 22],
-      [cx + 52, cy + 18],
-      [cx + 34, cy + 48 - heave],
-      [cx - 34, cy + 48 - heave],
-      [cx - 52, cy + 18],
-      [cx - 50, cy - 22],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Twin upper exhaust smokestacks
-    b.fillStyle = '#291813';
-    b.fillRect(cx - 42, cy - 58 + heave, 16, 22);
-    b.strokeRect(cx - 42, cy - 58 + heave, 16, 22);
-    b.fillRect(cx + 26, cy - 58 + heave, 16, 22);
-    b.strokeRect(cx + 26, cy - 58 + heave, 16, 22);
-
-    // Reinforced shoulder plates
-    b.fillStyle = '#475569';
-    b.fillRect(cx - 58, cy - 20, 18, 42);
-    b.strokeRect(cx - 58, cy - 20, 18, 42);
-    b.fillRect(cx + 40, cy - 20, 18, 42);
-    b.strokeRect(cx + 40, cy - 20, 18, 42);
-
-    // Furnace mouth / core grate
-    b.fillStyle = '#0c0705';
-    b.fillRect(cx - 24, cy - 16, 48, 36);
-    e.fillStyle = '#ea580c';
-    e.fillRect(cx - 20, cy - 12, 40, 28);
-    e.fillStyle = '#fbbf24';
-    e.fillRect(cx - 16, cy - 8, 32, 16);
-    b.fillStyle = '#1f1411';
-    for (let gx = cx - 12; gx <= cx + 12; gx += 8) {
-      b.fillRect(gx - 2, cy - 16, 4, 36);
+    // Colossal horned obsidian-and-bone citadel skull-juggernaut (64x64)
+    // Heavy iron shoulder pauldrons
+    b.shadedEllipse(cx - 21, cy + 2 + breathe, 8, 12, '#090b10', '#292524', '#57534e');
+    b.shadedEllipse(cx + 21, cy + 2 + breathe, 8, 12, '#090b10', '#292524', '#57534e');
+    // Sweeping bone horns
+    b.poly([[cx - 11, cy - 15 - breathe], [cx - 23, cy - 25 - breathe], [cx - 18, cy - 10]], '#d6d3d1');
+    b.poly([[cx + 11, cy - 15 - breathe], [cx + 23, cy - 25 - breathe], [cx + 18, cy - 10]], '#d6d3d1');
+    b.poly([[cx - 12, cy - 15 - breathe], [cx - 21, cy - 23 - breathe], [cx - 14, cy - 13]], '#fef3c7');
+    b.poly([[cx + 12, cy - 15 - breathe], [cx + 21, cy - 23 - breathe], [cx + 14, cy - 13]], '#fef3c7');
+    // Massive rounded skull-chest torso
+    b.shadedEllipse(cx, cy + breathe * 0.5, 20, 19, '#0c0a09', '#1c1917', '#44403c', '#78716c');
+    // Bronze brow crown
+    b.shadedRect(cx - 13, cy - 14, 26, 4, '#78350f', '#b45309', '#fbbf24');
+    // Fierce blazing eye sockets
+    e.eye(cx - 8, cy - 7, 4.5, 3.2, '#f43f5e', '#fef08a', '#0a0514');
+    e.eye(cx + 8, cy - 7, 4.5, 3.2, '#f43f5e', '#fef08a', '#0a0514');
+    // Giant furnace rib-cage grin belly
+    b.ellipse(cx, cy + 6 + breathe, 11, 7.5, '#0a0514');
+    e.ellipse(cx, cy + 6 + breathe, 8.5, 5.2, '#f97316');
+    e.ellipse(cx, cy + 6 + breathe, 5.5, 3.2, '#fde047');
+    e.disc(cx, cy + 6 + breathe, 2.2, '#ffffff');
+    // Iron jaw teeth bars
+    for (let gx = -6; gx <= 6; gx += 4) {
+      b.rect(cx + gx - 1, cy + 1 + breathe, 2, 10, '#1c1917');
     }
-
-    // Glowing furnace exhaust cores & visor slits
-    e.fillStyle = '#fb923c';
-    e.fillRect(cx - 39, cy - 56 + heave, 10, 4);
-    e.fillRect(cx + 29, cy - 56 + heave, 10, 4);
-    e.fillStyle = '#fef08a';
-    e.fillRect(cx - 20, cy - 32 + heave, 14, 5);
-    e.fillRect(cx + 6, cy - 32 + heave, 14, 5);
-    e.beginPath();
-    e.arc(cx, cy, 7 + Math.abs(heave) * 0.5, 0, Math.PI * 2);
-    e.fill();
-  } else if (bossId === 'cryo_seraph') {
-    // Cryo-Seraph: final astral-glacial seraph with crystal wings, golden halo & star core
-    const lift = frame === 1 ? -3 : 2;
-
-    // Outer glacial crystal pinions
-    b.fillStyle = '#0c4a6e';
-    poly(b, [
-      [cx - 58, cy - 30 + lift],
-      [cx - 16, cy - 10],
-      [cx - 48, cy + 20],
-      [cx - 26, cy + 8],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 58, cy - 30 + lift],
-      [cx + 16, cy - 10],
-      [cx + 48, cy + 20],
-      [cx + 26, cy + 8],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Inner pale-ice wing blades
-    b.fillStyle = '#38bdf8';
-    poly(b, [
-      [cx - 48, cy - 42 + lift],
-      [cx - 10, cy - 18],
-      [cx - 32, cy - 2],
-    ]);
-    b.fill();
-    b.stroke();
-    poly(b, [
-      [cx + 48, cy - 42 + lift],
-      [cx + 10, cy - 18],
-      [cx + 32, cy - 2],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Central marble-prism diamond torso
-    const grad = b.createLinearGradient(cx, cy - 52, cx, cy + 52);
-    grad.addColorStop(0, '#e0f2fe');
-    grad.addColorStop(0.5, '#0284c7');
-    grad.addColorStop(1, '#082f49');
-    b.fillStyle = grad;
-    poly(b, [
-      [cx, cy - 54 - lift * 0.5],
-      [cx + 24, cy - 18],
-      [cx + 28, cy + 14],
-      [cx, cy + 52 + lift * 0.5],
-      [cx - 28, cy + 14],
-      [cx - 24, cy - 18],
-    ]);
-    b.fill();
-    b.stroke();
-
-    // Golden crown halo & radiant astral core
-    e.strokeStyle = '#fde68a';
-    e.lineWidth = 3.5;
-    e.beginPath();
-    e.arc(cx, cy - 4, 24, 0, Math.PI * 2);
-    e.stroke();
-    e.fillStyle = '#bae6fd';
-    poly(e, [
-      [cx, cy - 24],
-      [cx + 14, cy - 4],
-      [cx, cy + 16],
-      [cx - 14, cy - 4],
-    ]);
-    e.fill();
-    e.fillStyle = '#fffbeb';
-    e.beginPath();
-    e.arc(cx, cy - 4, 7.5, 0, Math.PI * 2);
-    e.fill();
+  } else if (bossId === 'ibera_lord') {
+    // Bloated hydrothermal swamp-leviathan boss (66x66; turbine housings at cx ± 21, cy + 1)
+    // Copper antler coils
+    b.poly([[cx - 10, cy - 20], [cx - 17, cy - 29 - breathe], [cx - 6, cy - 23]], '#d97706');
+    b.poly([[cx + 10, cy - 20], [cx + 17, cy - 29 - breathe], [cx + 6, cy - 23]], '#d97706');
+    // Side turbine ear-vents locked to (±21, +1) -> (±42, +2) in 132x132
+    b.shadedEllipse(cx - 21, cy + 1, 7.5, 7.5, '#0f172a', '#1e293b', '#475569');
+    b.shadedEllipse(cx + 21, cy + 1, 7.5, 7.5, '#0f172a', '#1e293b', '#475569');
+    // Massive round bloated leviathan head-belly
+    b.shadedEllipse(cx, cy + breathe * 0.5, 22, 21, '#082f49', '#0e7490', '#06b6d4', '#67e8f9');
+    // Belly conduit glow lines
+    e.line(cx - 17, cy + 1, cx, cy - 1, '#22d3ee');
+    e.line(cx + 17, cy + 1, cx, cy - 1, '#22d3ee');
+    e.line(cx, cy - 16, cx, cy + 15, '#67e8f9');
+    // Giant staring luminous eyes
+    e.eye(cx - 9, cy - 7, 5.2, 4.6, '#67e8f9', '#ffffff', '#082f49');
+    e.eye(cx + 9, cy - 7, 5.2, 4.6, '#67e8f9', '#ffffff', '#082f49');
+    // Wide grinning jagged toothy swamp maw
+    b.ellipse(cx, cy + 8, 12, 6, '#082f49');
+    for (let tx = -8; tx <= 8; tx += 4) {
+      b.poly([[cx + tx - 1, cy + 3], [cx + tx + 1, cy + 3], [cx + tx, cy + 6]], '#e0f2fe');
+      b.poly([[cx + tx - 1, cy + 13], [cx + tx + 1, cy + 13], [cx + tx, cy + 10]], '#bae6fd');
+    }
+    e.disc(cx, cy - 1, 4.2, '#22d3ee');
+    e.disc(cx, cy - 1, 2.0, '#ecfeff');
+  } else if (bossId === 'nameless') {
+    // Eerie weeping porcelain void mask over tattered astral robes (68x68; eye fissure centered cx, cy-1)
+    const sway = frame === 1 ? 1.5 : -1.5;
+    // Tattered flowing astral cloak tendrils
+    b.poly(
+      [
+        [cx - 18, cy - 2],
+        [cx + 18, cy - 2],
+        [cx + 22 + sway, cy + 25],
+        [cx + 10, cy + 18],
+        [cx + sway, cy + 27 + breathe],
+        [cx - 10, cy + 18],
+        [cx - 22 + sway, cy + 25],
+      ],
+      '#1e1b4b'
+    );
+    // Floating monolith crown shards
+    b.poly([[cx - 16, cy - 18 - breathe], [cx - 24, cy - 4], [cx - 13, cy + 2]], '#581c87');
+    b.poly([[cx + 16, cy - 18 - breathe], [cx + 24, cy - 4], [cx + 13, cy + 2]], '#581c87');
+    b.poly([[cx - 6, cy - 22 - breathe], [cx, cy - 30 - breathe], [cx + 6, cy - 22 - breathe]], '#9333ea');
+    // Pale-violet oval porcelain mask face
+    b.shadedEllipse(cx, cy - 1, 16, 20, '#3b0764', '#581c87', '#a855f7', '#e9d5ff');
+    // Weeping dimensional tear streaks
+    e.line(cx - 8, cy + 3, cx - 9, cy + 15, '#c084fc');
+    e.line(cx + 8, cy + 3, cx + 9, cy + 15, '#c084fc');
+    // Central vertical void eye fissure (matches tracking iris in renderer.ts)
+    b.ellipse(cx, cy - 1, 6.2, 10.5, '#090612');
+    e.ellipse(cx, cy - 1, 4.6, 8.8, '#e879f9');
+    b.ellipse(cx, cy - 1, 2.0, 6.2, '#090612');
+    e.px(cx, cy - 3, '#fdf4ff');
+  } else if (bossId === 'crucible') {
+    // Hulking round blast-furnace cauldron-beast with belching chimney ears & molten grin (70x70)
+    const heave = frame === 1 ? -1 : 1;
+    // Belching twin exhaust smokestack ears
+    b.shadedRect(cx - 20, cy - 28 + heave, 8, 13, '#1c0d08', '#44403c', '#78716c');
+    b.shadedRect(cx + 12, cy - 28 + heave, 8, 13, '#1c0d08', '#44403c', '#78716c');
+    e.rect(cx - 18, cy - 27 + heave, 4, 2, '#fb923c');
+    e.rect(cx + 14, cy - 27 + heave, 4, 2, '#fb923c');
+    // Massive cauldron juggernaut body
+    b.shadedEllipse(cx, cy + heave * 0.5, 24, 22, '#140b09', '#3b1d14', '#7c2d12', '#c2410c');
+    // Reinforced iron shoulder rivets
+    b.shadedRect(cx - 28, cy - 9, 9, 20, '#0f172a', '#334155', '#64748b');
+    b.shadedRect(cx + 19, cy - 9, 9, 20, '#0f172a', '#334155', '#64748b');
+    // Fierce glowing furnace visor eyes
+    e.eye(cx - 9, cy - 11 + heave * 0.5, 5, 3.2, '#fef08a', '#ffffff', '#140b09');
+    e.eye(cx + 9, cy - 11 + heave * 0.5, 5, 3.2, '#fef08a', '#ffffff', '#140b09');
+    // Giant molten furnace grate-maw belly
+    b.shadedRect(cx - 14, cy - 2, 28, 17, '#0c0705', '#1f1411', '#44403c');
+    e.rect(cx - 11, cy, 22, 12, '#ea580c');
+    e.rect(cx - 8, cy + 2, 16, 7, '#fbbf24');
+    e.rect(cx - 4, cy + 4, 8, 4, '#fef9c3');
+    for (let gx = -8; gx <= 8; gx += 5) {
+      b.rect(cx + gx - 1, cy - 2, 2, 17, '#140b09');
+    }
+    // Molten tear drips from furnace chin
+    e.rect(cx - 9, cy + 15, 2, 3, '#f97316');
+    e.rect(cx + 6, cy + 15, 2, 4, '#fbbf24');
+  } else {
+    // cryo_seraph: serene-yet-unsettling glacial cherub-sovereign (72x72)
+    const lift = frame === 1 ? -1.5 : 1.0;
+    // Four crystalline angel pinions
+    b.poly([[cx - 32, cy - 12 + lift], [cx - 8, cy - 4], [cx - 26, cy + 10], [cx - 15, cy + 4]], '#0c4a6e');
+    b.poly([[cx + 32, cy - 12 + lift], [cx + 8, cy - 4], [cx + 26, cy + 10], [cx + 15, cy + 4]], '#0c4a6e');
+    b.poly([[cx - 26, cy - 20 + lift], [cx - 6, cy - 8], [cx - 18, cy - 1]], '#38bdf8');
+    b.poly([[cx + 26, cy - 20 + lift], [cx + 6, cy - 8], [cx + 18, cy - 1]], '#38bdf8');
+    b.poly([[cx - 23, cy - 19 + lift], [cx - 8, cy - 9], [cx - 16, cy - 4]], '#e0f2fe');
+    b.poly([[cx + 23, cy - 19 + lift], [cx + 8, cy - 9], [cx + 16, cy - 4]], '#e0f2fe');
+    // Outer golden halo ring
+    e.ellipse(cx, cy - 2, 16, 16, '#fde68a');
+    b.ellipse(cx, cy - 2, 13.5, 13.5, '#082f49');
+    // Central weeping pale marble cherub body
+    b.shadedEllipse(cx, cy, 13, 21, '#0284c7', '#7dd3fc', '#e0f2fe', '#ffffff');
+    // Frost tear streaks
+    e.line(cx - 5, cy + 3, cx - 6, cy + 12, '#38bdf8');
+    e.line(cx + 5, cy + 3, cx + 6, cy + 12, '#38bdf8');
+    // Huge serene starlight eye-core
+    e.eye(cx, cy - 3, 6.2, 5.4, '#bae6fd', '#ffffff', '#082f49');
+    e.disc(cx, cy - 3, 2.8, '#fde68a');
+    e.px(cx, cy - 4, '#fffbeb');
   }
 }
 
@@ -1551,25 +1143,34 @@ export function getSpriteFrameAsset(
   const existing = SPRITE_CACHE.get(cacheKey);
   if (existing) return existing;
 
+  // Bake on half-resolution crisp pixel-art grid, auto-outline, then upscale 2x nearest-neighbor
+  const pw = Math.max(16, Math.round(spec.width / 2));
+  const ph = Math.max(16, Math.round(spec.height / 2));
+  const pBase = makeCanvas(pw, ph);
+  const pEmis = makeCanvas(pw, ph);
   const base = makeCanvas(spec.width, spec.height);
   const emissive = makeCanvas(spec.width, spec.height);
   const flash = makeCanvas(spec.width, spec.height);
-  if (!base || !emissive || !flash) return null;
+  if (!pBase || !pEmis || !base || !emissive || !flash) return null;
 
+  const pbctx = pBase.getContext('2d');
+  const pectx = pEmis.getContext('2d');
   const bctx = base.getContext('2d');
   const ectx = emissive.getContext('2d');
   const fctx = flash.getContext('2d');
-  if (!bctx || !ectx || !fctx) return null;
+  if (!pbctx || !pectx || !bctx || !ectx || !fctx) return null;
 
-  const cx = spec.width / 2;
-  const cy = spec.height / 2;
+  const bp = new PixelPainter(pBase, pbctx, pw, ph);
+  const ep = new PixelPainter(pEmis, pectx, pw, ph);
+  const cx = Math.floor(pw / 2);
+  const cy = Math.floor(ph / 2);
 
   if (key === 'player') {
-    bakePlayer(bctx, ectx, cx, cy, safeFrame);
+    bakePlayer(bp, ep, cx, cy, safeFrame);
   } else if (key.startsWith('weapon:')) {
-    bakeWeapon(bctx, ectx, key.slice(7) as WeaponId, spec.width, spec.height);
+    bakeWeapon(bp, ep, key.slice(7) as WeaponId, cx, cy);
   } else if (key.startsWith('relic:')) {
-    bakeRelic(bctx, ectx, key.slice(6) as OffhandRelicId, cx, cy);
+    bakeRelic(bp, ep, key.slice(6) as OffhandRelicId, cx, cy);
   } else if (
     key === 'warden' ||
     key === 'ibera_lord' ||
@@ -1577,12 +1178,22 @@ export function getSpriteFrameAsset(
     key === 'crucible' ||
     key === 'cryo_seraph'
   ) {
-    bakeBoss(bctx, ectx, key, cx, cy, safeFrame);
+    bakeBoss(bp, ep, key, cx, cy, safeFrame);
   } else {
-    bakeCommonEnemy(bctx, ectx, key as Exclude<EnemyKind, 'boss'>, cx, cy, safeFrame);
+    bakeCommonEnemy(bp, ep, key as Exclude<EnemyKind, 'boss'>, cx, cy, safeFrame);
   }
 
+  // Crisp 1-pixel retro plum-ink outline around every base silhouette
+  bp.applyOutline(INK_RGB);
+
+  // Upscale nearest-neighbor into final asset canvases
+  bctx.imageSmoothingEnabled = false;
+  bctx.drawImage(pBase, 0, 0, spec.width, spec.height);
+  ectx.imageSmoothingEnabled = false;
+  ectx.drawImage(pEmis, 0, 0, spec.width, spec.height);
+
   // Pre-bake pure white hit-flash silhouette once from base + emissive
+  fctx.imageSmoothingEnabled = false;
   fctx.drawImage(base, 0, 0);
   fctx.drawImage(emissive, 0, 0);
   fctx.globalCompositeOperation = 'source-in';
@@ -1616,7 +1227,7 @@ export function drawSpriteAsset(
   if (options?.flipX || options?.flipY) {
     ctx.scale(options.flipX ? -1 : 1, options.flipY ? -1 : 1);
   }
-  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingEnabled = false;
   if (options?.flash) {
     ctx.drawImage(asset.flash, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
   } else {
@@ -1625,3 +1236,5 @@ export function drawSpriteAsset(
   }
   ctx.restore();
 }
+
+export { INK as SPRITE_INK_HEX };
